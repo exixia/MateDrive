@@ -1,5 +1,5 @@
 # Use the official Node.js image as the base image for building
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 # Set the working directory inside the container
 WORKDIR /app
@@ -20,7 +20,7 @@ RUN mkdir -p public
 RUN npm run build
 
 # Use a smaller image for the final stage
-FROM node:18-alpine AS runner
+FROM node:22-alpine AS runner
 
 # Set the working directory
 WORKDIR /app
