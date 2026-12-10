@@ -1,8 +1,6 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
 import '../../app/globals.css'
-
-const inter = Inter({ subsets: ['latin'] })
+import AppFrame from '@/components/AppFrame'
 
 export const metadata: Metadata = {
   title: 'Tesla 行程详情',
@@ -16,7 +14,7 @@ export default function TripLayout({
 }) {
   return (
     <div className="min-h-screen bg-background">
-      {children}
+      <AppFrame>{children}</AppFrame>
     </div>
   )
 }

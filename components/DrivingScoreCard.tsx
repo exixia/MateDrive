@@ -1,14 +1,5 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { 
-  Trophy, 
-  ArrowUp, 
-  ArrowDown, 
-  TrendingUp, 
-  Battery,
-  Activity
-} from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 interface DrivingScore {
@@ -30,205 +21,77 @@ interface DrivingScoreResponse {
   tripId: number
   dataPoints: number
   score: DrivingScore
-  calculatedAt: string
 }
 
-interface DrivingScoreCardProps {
-  tripId: number
-}
-
-function getScoreColor(score: number): string {
-  if (score >= 90) return 'text-green-500'
-  if (score >= 80) return 'text-blue-500'
-  if (score >= 70) return 'text-yellow-500'
-  if (score >= 60) return 'text-orange-500'
-  return 'text-red-500'
-}
-
-function getScoreLevel(score: number): string {
+function level(score: number): string {
   if (score >= 90) return '优秀'
   if (score >= 80) return '良好'
   if (score >= 70) return '一般'
   return '需改进'
 }
 
-export default function DrivingScoreCard({ tripId }: DrivingScoreCardProps) {
+function one(value: number) {
+  return value.toFixed(1).replace(/\.0$/, '')
+}
+
+export default function DrivingScoreCard({ tripId }: { tripId: number }) {
   const [scoreData, setScoreData] = useState<DrivingScoreResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    async function fetchScore() {
-      try {
-        const response = await fetch(`/api/trips/${tripId}/score`)
-        if (!response.ok) {
-          throw new Error('获取评分失败')
-        }
-        const data = await response.json()
-        setScoreData(data)
-      } catch (err: any) {
-        setError(err.message)
-      } finally {
-        setLoading(false)
-      }
+    let cancelled = false
+    fetch(`/api/trips/${tripId}/score`)
+      .then((response) => {
+        if (!response.ok) throw new Error('获取评分失败')
+        return response.json()
+      })
+      .then((data) => {
+        if (!cancelled) setScoreData(data)
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-
-    fetchScore()
   }, [tripId])
 
-  if (loading) {
-    return (
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2 text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>
-            <Trophy className="h-5 w-5" />
-            驾驶评分
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-center py-4">
-            <div className="text-sm text-muted-foreground">正在计算评分...</div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  if (error || !scoreData) {
-    return (
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2 text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>
-            <Trophy className="h-5 w-5" />
-            驾驶评分
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="text-center py-4">
-            <div className="text-sm text-muted-foreground">
-              {error || '无法计算评分'}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
+  if (loading) return <p className="mt-8 text-sm text-neutral-400">正在计算评分</p>
+  if (error || !scoreData) return <p className="mt-8 text-sm text-neutral-400">{error || '无法计算评分'}</p>
 
   const { score } = scoreData
-  const level = getScoreLevel(score.overall)
-
   return (
-    <Card>
-      <CardHeader className="pb-4">
-        <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>
-            <Trophy className="h-5 w-5" />
-            驾驶评分
-          </CardTitle>
-          <div className={`text-lg font-bold ${getScoreColor(score.overall)}`}>
-            {score.overall.toFixed(1)}
-          </div>
+    <div className="mt-8">
+      <div className="flex items-end justify-between">
+        <div>
+          <div className="text-4xl font-medium tabular-nums">{one(score.overall)}</div>
+          <div className="mt-1 text-xs text-neutral-400">驾驶评分 · {level(score.overall)}</div>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">{level}</span>
-          <span className="text-xs text-muted-foreground">
-            {scoreData.dataPoints} 个数据点
-          </span>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* 第一行：急加速次数 和 加速表现 */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex items-center gap-2">
-            <ArrowUp className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">急加速次数</p>
-              <p className="font-medium text-sm text-black">
-                {score.details.hardAccelerations} 次
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <ArrowUp className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">加速表现</p>
-              <p className={`font-medium text-sm ${getScoreColor(score.acceleration)}`}>
-                {score.acceleration.toFixed(1)}
-              </p>
-            </div>
-          </div>
-        </div>
+        <div className="text-xs text-neutral-400">{scoreData.dataPoints.toLocaleString('zh-CN')} 个点</div>
+      </div>
+      <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5">
+        <Item label="急加速" value={`${score.details.hardAccelerations} 次`} />
+        <Item label="加速" value={one(score.acceleration)} />
+        <Item label="急刹车" value={`${score.details.hardBrakings} 次`} />
+        <Item label="制动" value={one(score.braking)} />
+        <Item label="速度变化" value={`${one(score.details.avgSpeedVariation)} (km/h)/s`} />
+        <Item label="平稳" value={one(score.smoothness)} />
+        <Item label="能效比" value={score.details.powerEfficiency > 0 ? score.details.powerEfficiency.toFixed(2) : '—'} />
+        <Item label="能效" value={one(score.efficiency)} />
+      </div>
+    </div>
+  )
+}
 
-        {/* 第二行：急刹车次数 和 制动表现 */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex items-center gap-2">
-            <ArrowDown className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">急刹车次数</p>
-              <p className="font-medium text-sm text-black">
-                {score.details.hardBrakings} 次
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <ArrowDown className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">制动表现</p>
-              <p className={`font-medium text-sm ${getScoreColor(score.braking)}`}>
-                {score.braking.toFixed(1)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 第三行：平均速度变化 和 驾驶平稳性 */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">平均速度变化率</p>
-              <p className="font-medium text-sm text-black">
-                {score.details.avgSpeedVariation.toFixed(1)} (km/h)/s
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">驾驶平稳性</p>
-              <p className={`font-medium text-sm ${getScoreColor(score.smoothness)}`}>
-                {score.smoothness.toFixed(1)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 第四行：能效数据 和 能效表现 */}
-        <div className="grid grid-cols-2 gap-4">
-          <div className="flex items-center gap-2">
-            <Battery className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">能效比率</p>
-              <p className="font-medium text-sm text-black">
-                {score.details.powerEfficiency > 0 ? score.details.powerEfficiency.toFixed(2) : 'N/A'}
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex items-center gap-2">
-            <Battery className="h-4 w-4 text-muted-foreground" />
-            <div>
-              <p className="text-xs text-muted-foreground">能效表现</p>
-              <p className={`font-medium text-sm ${getScoreColor(score.efficiency)}`}>
-                {score.efficiency.toFixed(1)}
-              </p>
-            </div>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+function Item({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-lg tabular-nums">{value}</div>
+      <div className="text-xs text-neutral-400">{label}</div>
+    </div>
   )
 }

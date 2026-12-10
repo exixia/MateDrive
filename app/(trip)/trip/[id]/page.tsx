@@ -1,268 +1,106 @@
 import { notFound } from 'next/navigation'
-import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import BackLink from '@/components/BackLink'
 import { getTripById, getTripPositions } from '@/lib/database'
-import { getCarById } from '@/lib/car-info'
-import { format } from 'date-fns'
-import { zhCN } from 'date-fns/locale'
-import { 
-  ArrowLeft, 
-  MapPin, 
-  Clock, 
-  Zap, 
-  Thermometer, 
-  BarChart3, 
-  Table,
-  Navigation,
-  Route,
-  Gauge,
-  Battery,
-  Car
-} from 'lucide-react'
 import TripMap from '@/components/TripMap'
-import TripCharts from '@/components/TripCharts'
 import DrivingScoreCard from '@/components/DrivingScoreCard'
-import { formatDuration, calculateDistance, formatDateWithTimezone } from '@/lib/utils'
-import { generateTripTitle } from '@/lib/server-utils'
+import { formatDuration, calculateDistance } from '@/lib/utils'
 
-// 安全的数字格式化函数
-function safeToFixed(value: any, digits: number = 1): string {
-  const num = Number(value)
-  return !isNaN(num) && isFinite(num) ? num.toFixed(digits) : 'N/A'
+export const dynamic = 'force-dynamic'
+
+function one(value: unknown) {
+  const num = globalThis.Number(value)
+  return globalThis.Number.isFinite(num) ? num.toFixed(1).replace(/\.0$/, '') : '—'
 }
 
-// 计算电量消耗效率
-function calculateEfficiency(energyConsumed: number, distance: number): { diff: number; isEfficient: boolean } {
-  // 各自先保留一位小数，再做减法
-  const roundedEnergyConsumed = Math.round(energyConsumed * 10) / 10
-  const roundedDistance = Math.round(distance * 10) / 10
-  const diff = roundedEnergyConsumed - roundedDistance
-  
-  return {
-    diff: Math.abs(diff),
-    isEfficient: diff <= 0 // 电量消耗小于等于行驶距离则为高效
-  }
+function shanghai(value: Date | string | null, options: Intl.DateTimeFormatOptions) {
+  if (!value) return ''
+  return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, ...options })
 }
 
-interface TripDetailPageProps {
-  params: {
-    id: string
-  }
-}
-
-export default async function TripDetailPage({ params }: TripDetailPageProps) {
-  const tripId = parseInt(params.id)
-  
-  if (isNaN(tripId)) {
-    notFound()
-  }
+export default async function TripDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const tripId = parseInt(id)
+  if (isNaN(tripId)) notFound()
 
   const trip = await getTripById(tripId)
-  if (!trip) {
-    notFound()
-  }
+  if (!trip) notFound()
 
   const positions = await getTripPositions(tripId)
-  
-  // 获取车辆信息
-  const car = await getCarById(trip.car_id)
-
-  const tripTitle = await generateTripTitle(
-    trip.start_address,
-    trip.end_address,
-    trip.start_longitude,
-    trip.start_latitude,
-    trip.end_longitude,
-    trip.end_latitude
-  )
-
   const distance = trip.distance || calculateDistance(trip.start_km, trip.end_km)
-  const energyConsumed = trip.start_rated_range_km && trip.end_rated_range_km 
-    ? trip.start_rated_range_km - trip.end_rated_range_km 
+  const energy = trip.start_rated_range_km != null && trip.end_rated_range_km != null
+    ? globalThis.Number(trip.start_rated_range_km) - globalThis.Number(trip.end_rated_range_km)
     : null
-
-  // 计算效率
-  const efficiency = distance && energyConsumed 
-    ? calculateEfficiency(energyConsumed, distance)
-    : null
+  const saved = energy != null && energy < 0
 
   return (
-    <>
-      {/* 行程详情页专用头部，不显示车辆选择器 */}
-      <header className="border-b">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex flex-start gap-4">
-            <Link href="/">
-              <Button variant="outline" size="icon">
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-            </Link>
-            <div className="min-w-0 flex-1">
-            <h1 className="text-xl md:text-3xl font-bold tracking-tight leading-tight break-words" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>{tripTitle}</h1>
-            {car && (
-              <div className="flex items-center gap-1 mt-1 text-sm text-muted-foreground">
-                <Car className="h-4 w-4" />
-                <span>{car.name || `车辆 ${car.id}`}</span>
-              </div>
-            )}
-          </div>
-          </div>
+    <main className="pt-3 text-foreground">
+      <div className="mb-2 flex items-center justify-between">
+        <BackLink href="/" />
+        <p className="text-sm text-neutral-400">
+          {shanghai(trip.start_date, { month: 'numeric', day: 'numeric' })}
+        </p>
+      </div>
+
+      <div className="h-72 overflow-hidden">
+        <TripMap positions={positions} />
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-6">
+        <div>
+          <div className="text-xs text-neutral-400">出发 {shanghai(trip.start_date, { hour: '2-digit', minute: '2-digit' })}</div>
+          <div className="mt-1 text-lg">{trip.start_address || '出发地'}</div>
         </div>
-      </header>
-      
-      <main className="container mx-auto px-4 py-8 space-y-4 md:space-y-6">
-        <div className="grid gap-4 md:gap-6 lg:grid-cols-2">
-          {/* 行程信息卡片 */}
-          <Card>
-            <CardHeader className="pb-4">
-              <CardTitle className="flex items-center gap-2 text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>
-                <MapPin className="h-5 w-5" />
-                行程信息
-              </CardTitle>
-              <CardDescription className="text-sm">
-                {trip.start_date && format(formatDateWithTimezone(trip.start_date), 'yyyy年MM月dd日 HH:mm', { locale: zhCN })}
-                {trip.end_date && ` - ${format(formatDateWithTimezone(trip.end_date), 'HH:mm', { locale: zhCN })}`}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                {/* 第一行：行驶时间和最高速度 */}
-                <div className="flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">行驶时间</p>
-                    <p className="font-medium text-sm">{formatDuration(trip.duration_min)}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Gauge className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">最高速度</p>
-                    <p className="font-medium text-sm">
-                      {trip.speed_max ? `${trip.speed_max} km/h` : 'N/A'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                {/* 第二行：行驶距离和电量消耗（含效率） */}
-                <div className="flex items-center gap-2">
-                  <Route className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">行驶距离</p>
-                    <p className="font-medium text-sm">
-                      {distance ? `${safeToFixed(distance)} km` : 'N/A'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Battery className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">电量消耗</p>
-                    <div className="font-medium text-sm">
-                      {energyConsumed ? (
-                        <div className="flex items-center gap-1">
-                          <span>{safeToFixed(energyConsumed)} km</span>
-                          {efficiency && (
-                            <span 
-                            className={`text-xs ${
-                              efficiency.isEfficient ? 'text-green-500' : 'text-red-500'
-                            }`}
-                          >
-                            ({efficiency.isEfficient ? '省' : '耗'}{safeToFixed(efficiency.diff)}km)
-                          </span>
-                          )}
-                        </div>
-                      ) : (
-                        'N/A'
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 可选的温度和功率信息 */}
-              {(trip.outside_temp_avg !== null || trip.inside_temp_avg !== null) && (
-                <div className="grid grid-cols-2 gap-4 pt-2 border-t">
-                  {trip.outside_temp_avg !== null && trip.outside_temp_avg !== undefined && (
-                    <div className="flex items-center gap-2">
-                      <Thermometer className="h-4 w-4 text-muted-foreground" />
-                      <div>
-                        <p className="text-xs text-muted-foreground">外部温度</p>
-                        <p className="font-medium text-sm">{safeToFixed(trip.outside_temp_avg)}°C</p>
-                      </div>
-                    </div>
-                  )}
-                  {trip.inside_temp_avg !== null && trip.inside_temp_avg !== undefined && (
-                    <div className="flex items-center gap-2">
-                      <Thermometer className="h-4 w-4 text-muted-foreground" />
-                      <div>
-                        <p className="text-xs text-muted-foreground">内部温度</p>
-                        <p className="font-medium text-sm">{safeToFixed(trip.inside_temp_avg)}°C</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {(trip.power_min !== null || trip.power_max !== null) && (
-                <div className="grid grid-cols-2 gap-4 pt-2 border-t">
-                  {trip.power_max !== null && (
-                    <div className="flex items-center gap-2">
-                      <Zap className="h-4 w-4 text-muted-foreground" />
-                      <div>
-                        <p className="text-xs text-muted-foreground">最大功率</p>
-                        <p className="font-medium text-sm">{safeToFixed(trip.power_max)} kW</p>
-                      </div>
-                    </div>
-                  )}
-                  {trip.power_min !== null && (
-                    <div className="flex items-center gap-2">
-                      <Zap className="h-4 w-4 text-muted-foreground" />
-                      <div>
-                        <p className="text-xs text-muted-foreground">最小功率</p>
-                        <p className="font-medium text-sm">{safeToFixed(trip.power_min)} kW</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+        <div className="text-right">
+          <div className="text-xs text-neutral-400">到达 {shanghai(trip.end_date, { hour: '2-digit', minute: '2-digit' })}</div>
+          <div className="mt-1 text-lg">{trip.end_address || '到达地'}</div>
         </div>
+      </div>
 
-        {/* 驾驶评分卡片 */}
-        <DrivingScoreCard tripId={tripId} />
+      <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-4">
+        <Stat value={distance ? `${one(distance)}` : '—'} unit="km" label="行驶距离" />
+        <Stat value={formatDuration(trip.duration_min)} label="行驶时间" />
+        <Stat value={trip.speed_max ? String(Math.round(globalThis.Number(trip.speed_max))) : '—'} unit="km/h" label="最高速度" />
+        <Stat
+          value={energy == null ? '—' : one(Math.abs(energy))}
+          unit="km"
+          label={saved ? '省电' : '耗电'}
+          tone={energy == null ? undefined : saved ? 'good' : 'bad'}
+        />
+      </div>
 
-        {/* 地图卡片 */}
-        <Card>
-          <CardHeader className="pb-4">
-            <CardTitle className="text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>行驶轨迹</CardTitle>
-            <CardDescription className="text-sm">基于GPS数据的行驶路线</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64 md:h-96 rounded-lg overflow-hidden">
-              <TripMap positions={positions} />
-            </div>
-          </CardContent>
-        </Card>
+      <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-4">
+        <Stat value={one(trip.outside_temp_avg)} unit="°" label="车外" small />
+        <Stat value={one(trip.inside_temp_avg)} unit="°" label="车内" small />
+        <Stat value={one(trip.power_max)} unit="kW" label="最大功率" small />
+        <Stat value={one(trip.power_min)} unit="kW" label="最小功率" small />
+      </div>
 
-        {/* 数据分析标签页 */}
-        {positions.length > 0 && (
-          <Card>
-            <CardHeader className="pb-4">
-              <CardTitle className="text-lg" style={{ fontFamily: 'AlibabaPuHuiTi, sans-serif' }}>数据分析</CardTitle>
-              <CardDescription className="text-sm">行程中的详细数据和趋势分析</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <TripCharts positions={positions} />
-            </CardContent>
-          </Card>
-        )}
-      </main>
-    </>
+      <DrivingScoreCard tripId={tripId} />
+    </main>
   )
-} 
+}
+
+function Stat({
+  value,
+  unit,
+  label,
+  small,
+  tone,
+}: {
+  value: string
+  unit?: string
+  label: string
+  small?: boolean
+  tone?: 'good' | 'bad'
+}) {
+  const color = tone === 'good' ? 'text-green-600' : tone === 'bad' ? 'text-red-500' : ''
+  return (
+    <div>
+      <div className={`${small ? 'text-2xl' : 'text-4xl'} font-medium tabular-nums ${color}`}>
+        {value}
+        {unit ? <span className="ml-1 text-base font-normal text-neutral-400">{unit}</span> : null}
+      </div>
+      <div className="mt-1 text-xs text-neutral-400">{label}</div>
+    </div>
+  )
+}
