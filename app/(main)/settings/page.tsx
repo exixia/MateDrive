@@ -1,9 +1,11 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import InstallPrompt from '@/components/InstallPrompt'
 
 export default function SettingsPage() {
+  const router = useRouter()
   const [amap, setAmap] = useState({ jsKeyMask: null as string | null, securityConfigured: false, webConfigured: false })
   const [message, setMessage] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
@@ -87,7 +89,8 @@ export default function SettingsPage() {
         className="text-sm text-neutral-400"
         onClick={async () => {
           await fetch('/api/auth/logout', { method: 'POST' })
-          window.location.href = '/login'
+          router.replace('/login')
+          router.refresh()
         }}
       >
         退出登录

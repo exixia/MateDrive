@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Position } from '@/lib/database'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
 import { loadAmap, mapStyle } from '@/components/load-amap'
@@ -23,7 +23,7 @@ export default function TripMap({ positions }: TripMapProps) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstance = useRef<any>(null)
 
-  const createMap = (container: HTMLDivElement) => {
+  const createMap = useCallback((container: HTMLDivElement) => {
     if (!container || positions.length === 0) return null
 
     // 获取第一个位置点用于设置地图中心
@@ -108,7 +108,7 @@ export default function TripMap({ positions }: TripMapProps) {
     map.setFitView([startMarker, polyline])
 
     return map
-  }
+  }, [positions])
 
   useEffect(() => {
     let cancelled = false
@@ -121,9 +121,12 @@ export default function TripMap({ positions }: TripMapProps) {
 
     return () => {
       cancelled = true
-      if (mapInstance.current) mapInstance.current.destroy()
+      if (mapInstance.current) {
+        mapInstance.current.destroy()
+        mapInstance.current = null
+      }
     }
-  }, [positions])
+  }, [createMap])
 
   if (positions.length === 0) {
     return (

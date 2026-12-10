@@ -107,6 +107,7 @@ export default function HomePage() {
         onClick={() => setDetailsOpen((open) => !open)}
       >
         {cutout ? (
+          // eslint-disable-next-line @next/next/no-img-element -- 动态外链车型图需配合 onError 本地回退
           <img
             src={cutout}
             alt={modelTitle(car?.model || null)}
