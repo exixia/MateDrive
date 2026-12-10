@@ -1,5 +1,13 @@
-// 高德地图API服务
-const AMAP_KEY = process.env.NEXT_PUBLIC_AMAP_KEY || ''
+async function webServiceKey(): Promise<string> {
+  const { decryptSecret, getSetting } = await import('./settings')
+  const stored = await getSetting('amap_web_key')
+  if (!stored) return ''
+  try {
+    return decryptSecret(stored)
+  } catch {
+    return ''
+  }
+}
 
 // 地理编码响应接口
 interface AmapGeoResponse {
@@ -45,9 +53,29 @@ function normalizeCoordinate(coord: number): number {
  * @param latitude 纬度（数字或字符串）
  * @returns 详细地址字符串
  */
+const formattedCache = new Map<string, string>()
+
+export async function getFormattedAddress(longitude: number, latitude: number): Promise<string | null> {
+  const amapKey = await webServiceKey()
+  if (!amapKey) return null
+  const [gcjLng, gcjLat] = wgs84ToGcj02(latitude, longitude)
+  const cacheKey = `${gcjLng.toFixed(5)},${gcjLat.toFixed(5)}`
+  const cached = formattedCache.get(cacheKey)
+  if (cached) return cached
+
+  const url = `https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(amapKey)}&location=${gcjLng},${gcjLat}&radius=1000&extensions=base`
+  const response = await fetch(url, { headers: { 'User-Agent': 'MateDrive/1.0' } })
+  if (!response.ok) return null
+  const data: AmapGeoResponse = await response.json()
+  const formatted = data.status === '1' ? data.regeocode?.formatted_address?.replace(/^中国/, '').trim() : ''
+  if (!formatted) return null
+  formattedCache.set(cacheKey, formatted)
+  return formatted
+}
+
 export async function getAddressByCoordinate(longitude: number | string, latitude: number | string): Promise<string> {
-  if (!AMAP_KEY) {
-    console.warn('NEXT_PUBLIC_AMAP_KEY 未配置，无法使用高德地图地址查询')
+  const amapKey = await webServiceKey()
+  if (!amapKey) {
     return '未知位置'
   }
 
@@ -69,19 +97,12 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
   }
   try {
     // 使用转换后的坐标构建URL
-    const url = `https://restapi.amap.com/v3/geocode/regeo?key=${AMAP_KEY}&location=${gcjLng},${gcjLat}&radius=1000&extensions=all&batch=false&roadlevel=1`
-
-    // 添加调试日志
-    console.log('逆地理编码请求:', {
-      original: { longitude, latitude },
-      converted: { gcjLng, gcjLat },
-      url
-    });
+    const url = `https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(amapKey)}&location=${gcjLng},${gcjLat}&radius=1000&extensions=all&batch=false&roadlevel=1`
 
     const response = await fetch(url, {
       method: 'GET',
       headers: {
-        'User-Agent': 'Tesla-Dashboard/1.0'
+        'User-Agent': 'MateDrive/1.0'
       }
     })
 
@@ -90,15 +111,6 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
     }
 
     const data: AmapGeoResponse = await response.json()
-
-    // 添加响应日志
-    console.log('逆地理编码响应:', {
-      original: { longitude, latitude },
-      converted: { gcjLng, gcjLat },
-      status: data.status,
-      address: data.regeocode?.formatted_address,
-      pois: data.regeocode?.pois?.slice(0, 5) // 只显示前5个POI以避免日志过长
-    });
 
     if (data.status === '1' && data.regeocode) {
       const regeocode = data.regeocode
