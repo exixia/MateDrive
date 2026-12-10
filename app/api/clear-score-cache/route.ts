@@ -24,7 +24,7 @@ export async function DELETE() {
   } catch (error: any) {
     console.error('清除驾驶评分缓存失败:', error)
     return NextResponse.json(
-      { error: '清除评分缓存失败', message: error.message },
+      { error: '清除评分缓存失败' },
       { status: 500 }
     )
   }

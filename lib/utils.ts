@@ -7,39 +7,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-// 时区配置
-export const TIMEZONE = process.env.TZ || process.env.TIMEZONE || 'Asia/Shanghai'
-
-// 处理时区显示的函数
 export function formatDateWithTimezone(date: Date | string): Date {
-  const dateObj = new Date(date)
-  
-  // 如果是UTC时间，需要转换为本地时间
-  // TeslaMate通常存储UTC时间，需要根据配置的时区进行调整
-  const offset = getTimezoneOffset(TIMEZONE)
-  const localTime = new Date(dateObj.getTime() + offset * 60 * 60 * 1000)
-  
-  return localTime
-}
-
-// 获取时区偏移量（小时）
-function getTimezoneOffset(timezone: string): number {
-  const timezoneMap: { [key: string]: number } = {
-    'Asia/Shanghai': 8,
-    'Asia/Hong_Kong': 8,
-    'Asia/Taipei': 8,
-    'Asia/Tokyo': 9,
-    'Asia/Seoul': 9,
-    'Asia/Singapore': 8,
-    'America/New_York': -5, // 标准时间，夏令时需要调整
-    'America/Los_Angeles': -8,
-    'Europe/London': 0,
-    'Europe/Paris': 1,
-    'Europe/Berlin': 1,
-    'UTC': 0,
-  }
-  
-  return timezoneMap[timezone] || 8 // 默认东八区
+  return new Date(date)
 }
 
 // 简化地址显示

@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server'
 import { getTripsPaginated } from '@/lib/database'
+import { resolveHomeRange } from '@/lib/periods'
 import { z } from 'zod'
 
 const querySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   carId: z.string().optional(),
+  preset: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
 })
 
 export async function GET(request: Request) {
@@ -16,14 +20,12 @@ export async function GET(request: Request) {
     // 验证查询参数
     const parsed = querySchema.parse(queryParams)
     
-    const page = parseInt(parsed.page || '1')
-    const limit = parseInt(parsed.limit || '10')
+    const page = Math.max(1, parseInt(parsed.page || '1') || 1)
+    const limit = Math.min(50, Math.max(1, parseInt(parsed.limit || '10') || 10))
     const carId = parsed.carId ? parseInt(parsed.carId) : undefined
-    
-    console.log('API请求参数:', { page, limit, carId });
-    
-    // 获取行程数据
-    const tripsData = await getTripsPaginated(page, limit, carId)
+    const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
+
+    const tripsData = await getTripsPaginated(page, limit, carId, range)
     
     return NextResponse.json(tripsData)
   } catch (error: any) {
@@ -37,7 +39,7 @@ export async function GET(request: Request) {
     }
     
     return NextResponse.json(
-      { error: '获取行程列表失败', message: error.message },
+      { error: '获取行程列表失败' },
       { status: 500 }
     )
   }

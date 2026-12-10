@@ -1,7 +1,11 @@
-import { Pool, PoolClient } from 'pg'
+import { Pool, PoolClient, defaults, types } from 'pg'
 import { getAddressesWithCache } from './address-cache'
 import { simplifyAddress } from './utils'
 import { wgs84ToGcj02 } from './coordinate-transform'
+
+// TeslaMate 把 UTC 存在 timestamp without time zone 里。按本地时区解析会少 8 小时。
+defaults.parseInputDatesAsUTC = true
+types.setTypeParser(1114, (value: string) => new Date(value.replace(' ', 'T') + 'Z'))
 
 // 数据库连接配置
 let pool: Pool;
@@ -404,7 +408,12 @@ export async function getTrips(carId?: number): Promise<Trip[]> {
 }
 
 // 分页获取行程列表
-export async function getTripsPaginated(page: number = 1, limit: number = 10, carId?: number): Promise<PaginatedTrips> {
+export async function getTripsPaginated(
+  page: number = 1,
+  limit: number = 10,
+  carId?: number,
+  range?: { start: Date | null; end: Date | null }
+): Promise<PaginatedTrips> {
   // 构建时返回空数据
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return {
@@ -430,6 +439,14 @@ export async function getTripsPaginated(page: number = 1, limit: number = 10, ca
     if (carId !== undefined) {
       countQuery += ` AND d.car_id = $1`;
       countParams.push(carId);
+    }
+    if (range?.start) {
+      countParams.push(range.start);
+      countQuery += ` AND d.start_date >= $${countParams.length}`;
+    }
+    if (range?.end) {
+      countParams.push(range.end);
+      countQuery += ` AND d.start_date < $${countParams.length}`;
     }
     
     const countResult = await client.query(countQuery, countParams);
@@ -512,8 +529,18 @@ export async function getTripsPaginated(page: number = 1, limit: number = 10, ca
       dataQuery += ` AND d.car_id = $1`;
       dataParams.push(carId);
     }
+    if (range?.start) {
+      dataParams.push(range.start);
+      dataQuery += ` AND d.start_date >= $${dataParams.length}`;
+    }
+    if (range?.end) {
+      dataParams.push(range.end);
+      dataQuery += ` AND d.start_date < $${dataParams.length}`;
+    }
     
-    dataQuery += ` ORDER BY d.start_date DESC LIMIT $2 OFFSET $3`;
+    const limitIndex = dataParams.length + 1
+    const offsetIndex = dataParams.length + 2
+    dataQuery += ` ORDER BY d.start_date DESC LIMIT $${limitIndex} OFFSET $${offsetIndex}`;
     dataParams.push(limit, offset);
     
     const result = await client.query(dataQuery, dataParams);

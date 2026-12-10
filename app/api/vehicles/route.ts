@@ -4,12 +4,12 @@ import { getAllCars } from '@/lib/car-info'
 export async function GET() {
   try {
     const cars = await getAllCars()
-    console.log('获取到的车辆列表:', cars);
-    return NextResponse.json(cars)
+    const visible = cars.map(({ vin: _vin, eid: _eid, vid: _vid, ...car }) => car)
+    return NextResponse.json(visible)
   } catch (error: any) {
     console.error('获取车辆列表失败:', error)
     return NextResponse.json(
-      { error: '获取车辆列表失败', message: error.message },
+      { error: '获取车辆列表失败' },
       { status: 500 }
     )
   }

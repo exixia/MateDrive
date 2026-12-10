@@ -9,11 +9,10 @@ const paramsSchema = z.object({
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   try {
-    // 验证参数
-    const parsed = paramsSchema.parse(params)
+    const parsed = paramsSchema.parse(await context.params)
     const tripId = parseInt(parsed.id)
 
     if (isNaN(tripId)) {
@@ -23,12 +22,8 @@ export async function GET(
       )
     }
 
-    console.log('正在获取行程评分:', { tripId });
-
-    // 1. 先检查缓存
     const cachedScore = await getCachedTripScore(tripId);
     if (cachedScore) {
-      console.log('使用缓存的评分:', cachedScore);
       return NextResponse.json({
         tripId,
         dataPoints: cachedScore.data_points,
@@ -64,12 +59,7 @@ export async function GET(
       )
     }
 
-    console.log('获取到位置数据点数:', positions.length);
-
-    // 3. 计算驾驶评分
     const score = calculateDrivingScore(positions, trip)
-
-    console.log('计算完成的评分:', score);
 
     // 4. 异步缓存评分结果（不等待完成）
     cacheTripScore(tripId, score, positions.length).catch(error => {
@@ -95,7 +85,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: '计算驾驶评分失败', message: error.message },
+      { error: '计算驾驶评分失败' },
       { status: 500 }
     )
   }
