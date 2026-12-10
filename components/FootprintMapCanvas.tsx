@@ -3,9 +3,9 @@
 import { useEffect, useRef, useCallback } from 'react'
 import { Position } from '@/lib/database'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
-import { loadAmap, mapStyle } from '@/components/load-amap'
+import { loadAmap, mapStyle } from '@/lib/amap-client'
 
-interface FootprintMapProps {
+interface FootprintMapCanvasProps {
   positions: Position[]
   loaded?: boolean
 }
@@ -24,7 +24,7 @@ declare global {
 let isMapApiLoaded = false
 let mapApiLoadPromise: Promise<void> | null = null
 
-export default function FootprintMap({ positions, loaded = false }: FootprintMapProps) {
+export default function FootprintMapCanvas({ positions, loaded = false }: FootprintMapCanvasProps) {
   const mapRef = useRef<HTMLDivElement>(null)
   const mapInstance = useRef<any>(null)
   const polylinesRef = useRef<any[]>([]) // 保存轨迹线的引用

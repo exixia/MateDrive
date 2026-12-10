@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import DateFilters from '@/components/DateFilters'
 import FootprintMap from '@/components/FootprintMap'
-import { useSelectedCar } from '@/components/use-selected-car'
+import { useSelectedCar } from '@/hooks/use-selected-car'
 
 const PRESETS = [
   { id: '7d', label: '近7天' },

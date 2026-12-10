@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import DateFilters from '@/components/DateFilters'
-import { useSelectedCar } from '@/components/use-selected-car'
+import { useSelectedCar } from '@/hooks/use-selected-car'
 import { formatDuration } from '@/lib/utils'
 import type { ChargeRecord } from '@/lib/vehicle-data'
 

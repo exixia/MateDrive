@@ -44,7 +44,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
 export async function ensureInitialPassword(): Promise<boolean> {
   const existing = await getSetting('password_hash')
   if (existing) return true
-  const initial = process.env.DASHBOARD_PASSWORD
+  const initial = process.env.MATEDRIVE_PASSWORD || process.env.DASHBOARD_PASSWORD
   if (!initial) return false
   await setSetting('password_hash', hashPassword(initial))
   return true
@@ -53,18 +53,19 @@ export async function ensureInitialPassword(): Promise<boolean> {
 let warnedFallbackSecret = false
 
 function encryptionKey(): Buffer | null {
-  const secret = process.env.DASHBOARD_SECRET || process.env.DASHBOARD_PASSWORD || ''
+  const primary = process.env.MATEDRIVE_SECRET || process.env.DASHBOARD_SECRET
+  const secret = primary || process.env.MATEDRIVE_PASSWORD || process.env.DASHBOARD_PASSWORD || ''
   if (!secret) return null
-  if (!process.env.DASHBOARD_SECRET && !warnedFallbackSecret) {
+  if (!primary && !warnedFallbackSecret) {
     warnedFallbackSecret = true
-    console.warn('[MateDrive] 未配置 DASHBOARD_SECRET，正回退使用 DASHBOARD_PASSWORD 加密密钥；请在环境变量中持久化 DASHBOARD_SECRET。')
+    console.warn('[MateDrive] 未配置 MATEDRIVE_SECRET，正回退使用登录密码环境变量作为加密密钥；请在环境变量中持久化 MATEDRIVE_SECRET。')
   }
   return createHash('sha256').update(secret).digest()
 }
 
 export function encryptSecret(plain: string): string {
   const key = encryptionKey()
-  if (!key) throw new Error('未配置 DASHBOARD_SECRET，无法保存密钥')
+  if (!key) throw new Error('未配置 MATEDRIVE_SECRET，无法保存密钥')
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
   const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
@@ -74,7 +75,7 @@ export function encryptSecret(plain: string): string {
 
 export function decryptSecret(stored: string): string {
   const key = encryptionKey()
-  if (!key) throw new Error('未配置 DASHBOARD_SECRET，无法读取密钥')
+  if (!key) throw new Error('未配置 MATEDRIVE_SECRET，无法读取密钥')
   const [ivPart, tagPart, dataPart] = stored.split('.')
   if (!ivPart || !tagPart || !dataPart) throw new Error('密钥格式无效')
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64url'))

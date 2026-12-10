@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { Position } from '@/lib/database'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
-import { loadAmap, mapStyle } from '@/components/load-amap'
+import { loadAmap, mapStyle } from '@/lib/amap-client'
 
 interface TripMapProps {
   positions: Position[]

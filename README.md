@@ -12,7 +12,7 @@ MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端�
 - **充电记录与功率曲线**：按周期汇总充入电量，详情页展示交互式功率/电量双曲线、电表用电量、续航增加与费用。
 - **行车足迹**：结合高德地图展示城市访问统计与行车轨迹，针对百万级 `positions` 表优化了索引查询。
 - **安全与自托管友好**：
-  - 单密码登录 + HMAC-SHA256 `HttpOnly` 会话 Cookie，登录接口支持反向代理真实 IP 识别与限流；
+  - 单密码登录 + HMAC-SHA256 `HttpOnly` 会话 Cookie（`md_session`），登录接口支持反向代理真实 IP 识别与限流；
   - 高德 JS API Key、安全密钥与 Web 服务 Key 均在登录后通过设置页配置，服务端使用 AES-256-GCM 加密持久化至 PostgreSQL；
   - 高德安全密钥通过 `/_AMapService/*` 服务端代理注入，不暴露到前端代码。
 
@@ -25,13 +25,14 @@ MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端�
 启动前请先设置并**持久化保存**登录密码和加密主密钥（建议写入同级 `.env` 文件）：
 
 ```bash
-export DASHBOARD_PASSWORD='你的初始登录密码'
-export DASHBOARD_SECRET='一串足够长的随机字符串_请持久化保存切勿随意修改'
+export MATEDRIVE_PASSWORD='你的初始登录密码'
+export MATEDRIVE_SECRET='一串足够长的随机字符串_请持久化保存切勿随意修改'
 ```
 
-> **关于 `DASHBOARD_SECRET` 的持久化说明**：
-> - `DASHBOARD_PASSWORD` 仅在首次启动、数据库 `dashboard_settings` 表中尚无密码时写入；之后修改密码请直接在面板「设置」页操作。
-> - `DASHBOARD_SECRET` 作为 AES-256-GCM 主密钥用于加密保存在数据库中的高德密钥，同时用于签名登录会话。**容器重建或升级时必须保持该值不变**，否则数据库里已加密的高德密钥将无法解密（需在设置页重新填写）。
+> **关于 `MATEDRIVE_SECRET` 的持久化说明**：
+> - `MATEDRIVE_PASSWORD` 仅在首次启动、数据库 `dashboard_settings` 表中尚无密码时写入；之后修改密码请直接在面板「设置」页操作。
+> - `MATEDRIVE_SECRET` 作为 AES-256-GCM 主密钥用于加密保存在数据库中的高德密钥，同时用于签名登录会话。**容器重建或升级时必须保持该值不变**，否则数据库里已加密的高德密钥将无法解密（需在设置页重新填写）。
+> - 代码层同时向后兼容旧环境变量名 `DASHBOARD_PASSWORD` / `DASHBOARD_SECRET`。
 
 ```yaml
 services:
@@ -49,8 +50,8 @@ services:
       - DB_NAME=teslamate
       - DB_USER=teslamate
       - DB_PASSWORD=your_teslamate_db_password
-      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD}
-      - DASHBOARD_SECRET=${DASHBOARD_SECRET:?set DASHBOARD_SECRET}
+      - MATEDRIVE_PASSWORD=${MATEDRIVE_PASSWORD:?set MATEDRIVE_PASSWORD}
+      - MATEDRIVE_SECRET=${MATEDRIVE_SECRET:?set MATEDRIVE_SECRET}
       - TZ=Asia/Shanghai
 ```
 
@@ -75,8 +76,8 @@ docker run -d \
   -e DB_NAME=teslamate \
   -e DB_USER=teslamate \
   -e DB_PASSWORD=your_password \
-  -e DASHBOARD_PASSWORD=your_login_password \
-  -e DASHBOARD_SECRET=your_long_random_secret \
+  -e MATEDRIVE_PASSWORD=your_login_password \
+  -e MATEDRIVE_SECRET=your_long_random_secret \
   -e TZ=Asia/Shanghai \
   matedrive:local
 ```
@@ -100,6 +101,42 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
+## 环境变量说明
+
+| 变量名 | 必填 | 说明 |
+| --- | --- | --- |
+| `DB_HOST` | 是 | TeslaMate PostgreSQL 主机地址（Docker 内通常为 `database`） |
+| `DB_PORT` | 否 | 数据库端口，默认 `5432` |
+| `DB_NAME` | 否 | 数据库名，默认 `teslamate` |
+| `DB_USER` | 否 | 数据库用户名，默认 `teslamate` |
+| `DB_PASSWORD` | 是 | 数据库密码 |
+| `MATEDRIVE_PASSWORD` | 是 | 首次启动写入数据库的初始登录密码（兼容 `DASHBOARD_PASSWORD`） |
+| `MATEDRIVE_SECRET` | 是 | AES-256-GCM 主密钥与会话签名密钥，需持久化保存（兼容 `DASHBOARD_SECRET`） |
+| `ALLOWED_DEV_ORIGINS` | 否 | 开发模式允许访问的来源，逗号分隔，默认 `127.0.0.1` |
+| `TZ` | 否 | 时区，建议 `Asia/Shanghai` |
+
+## 项目目录结构
+
+```text
+.
+├── app/                   # Next.js App Router 页面与 API 路由
+│   ├── (main)/            # 主视图（首页 / 充电 / 足迹 / 设置）
+│   ├── (trip)/            # 行程详情页
+│   ├── amap-service/      # 高德安全密钥服务端代理
+│   ├── api/               # 后端数据与认证接口
+│   └── login/             # 登录页
+├── components/            # 页面 UI 组件（地图、胎压、充电曲线、筛选等）
+├── hooks/                 # 客户端 React Hooks（车辆选择状态等）
+├── lib/                   # 数据库查询、高德封装、加密、会话与评分算法
+├── public/                # 静态资源（车型本地回退图、字体、PWA 图标与 sw.js）
+├── docs/                  # 架构与接口说明文档
+├── proxy.ts               # 全站登录态拦截与 API 缓存控制
+├── docker-compose.yml     # Docker Compose 部署编排示例
+└── Dockerfile             # 多阶段 Node 22 Alpine 生产镜像构建文件
+```
+
+更多模块说明、API 清单与安全/缓存设计请参阅 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 ## 技术栈
 
 - **框架**：Next.js 16 (App Router / Turbopack) + React 19
@@ -119,6 +156,11 @@ cp .env.example .env
 
 # 启动开发服务器
 npm run dev
+
+# 代码检查与构建验证
+npm run lint
+npx tsc --noEmit
+SKIP_DB_CONNECTION=true npm run build
 ```
 
 ## 致谢与许可证

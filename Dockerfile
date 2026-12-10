@@ -16,8 +16,8 @@ COPY . .
 # Create public directory if it doesn't exist
 RUN mkdir -p public
 
-# Build the Next.js application
-RUN npm run build
+# Build the Next.js application without requiring a live database connection
+RUN SKIP_DB_CONNECTION=true npm run build
 
 # Use a smaller image for the final stage
 FROM node:22-alpine AS runner

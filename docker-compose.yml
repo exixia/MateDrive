@@ -72,10 +72,10 @@ services:
       - DB_USER=teslamate
       - DB_PASSWORD=123456
       # 首次启动时写入数据库的登录密码，后续可在设置页修改
-      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD}
+      - MATEDRIVE_PASSWORD=${MATEDRIVE_PASSWORD:?set MATEDRIVE_PASSWORD}
       # AES-256-GCM 主密钥（用于加密存储在数据库中的高德密钥及签发会话）
       # 请务必在 .env 或编排配置中持久化保存，容器重建时不可变动，否则已保存的高德密钥将无法解密
-      - DASHBOARD_SECRET=${DASHBOARD_SECRET:?set DASHBOARD_SECRET}
+      - MATEDRIVE_SECRET=${MATEDRIVE_SECRET:?set MATEDRIVE_SECRET}
       - TZ=Asia/Shanghai
 
 volumes:
