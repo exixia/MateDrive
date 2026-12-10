@@ -4,13 +4,7 @@ const SESSION_MS = 14 * 24 * 60 * 60 * 1000
 export { COOKIE_NAME, SESSION_MS }
 
 export function getSessionSecret(): string {
-  return (
-    process.env.MATEDRIVE_SECRET ||
-    process.env.DASHBOARD_SECRET ||
-    process.env.MATEDRIVE_PASSWORD ||
-    process.env.DASHBOARD_PASSWORD ||
-    ''
-  )
+  return process.env.MATEDRIVE_SECRET || process.env.MATEDRIVE_PASSWORD || ''
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {

@@ -44,7 +44,7 @@ export async function setSetting(key: string, value: string): Promise<void> {
 export async function ensureInitialPassword(): Promise<boolean> {
   const existing = await getSetting('password_hash')
   if (existing) return true
-  const initial = process.env.MATEDRIVE_PASSWORD || process.env.DASHBOARD_PASSWORD
+  const initial = process.env.MATEDRIVE_PASSWORD
   if (!initial) return false
   await setSetting('password_hash', hashPassword(initial))
   return true
@@ -53,12 +53,11 @@ export async function ensureInitialPassword(): Promise<boolean> {
 let warnedFallbackSecret = false
 
 function encryptionKey(): Buffer | null {
-  const primary = process.env.MATEDRIVE_SECRET || process.env.DASHBOARD_SECRET
-  const secret = primary || process.env.MATEDRIVE_PASSWORD || process.env.DASHBOARD_PASSWORD || ''
+  const secret = process.env.MATEDRIVE_SECRET || process.env.MATEDRIVE_PASSWORD || ''
   if (!secret) return null
-  if (!primary && !warnedFallbackSecret) {
+  if (!process.env.MATEDRIVE_SECRET && !warnedFallbackSecret) {
     warnedFallbackSecret = true
-    console.warn('[MateDrive] 未配置 MATEDRIVE_SECRET，正回退使用登录密码环境变量作为加密密钥；请在环境变量中持久化 MATEDRIVE_SECRET。')
+    console.warn('[MateDrive] 未配置 MATEDRIVE_SECRET，正回退使用 MATEDRIVE_PASSWORD 作为加密密钥；请在环境变量中持久化 MATEDRIVE_SECRET。')
   }
   return createHash('sha256').update(secret).digest()
 }

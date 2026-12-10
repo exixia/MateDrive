@@ -70,7 +70,7 @@ MateDrive 直连 TeslaMate 既有 PostgreSQL 数据库，只读访问 `cars`、`
 
 1. **会话与密钥加密**：
    - 会话使用 HMAC-SHA256 签名，有效期 14 天，`HttpOnly` + `SameSite=Lax`，在 HTTPS 或反向代理 `X-Forwarded-Proto: https` 下自动启用 `Secure`。
-   - 加密主密钥取自 `MATEDRIVE_SECRET`（向后兼容 `DASHBOARD_SECRET`），必须持久化保存，容器重建不可变更。
+   - 加密主密钥取自 `MATEDRIVE_SECRET`，必须持久化保存，容器重建不可变更。
 2. **PWA 缓存策略（`public/sw.js`）**：
    - 显式跳过 `/api/*`、`/_AMapService*`、`/amap-service*`、`/login`、`/settings` 以及 Next.js RSC 请求，杜绝敏感数据或旧登录态缓存。
    - 页面导航始终使用 `fetch(request, { cache: 'no-store' })`，仅在断网时回退到静态 `/offline.html`。

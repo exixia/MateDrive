@@ -32,7 +32,6 @@ export MATEDRIVE_SECRET='一串足够长的随机字符串_请持久化保存切
 > **关于 `MATEDRIVE_SECRET` 的持久化说明**：
 > - `MATEDRIVE_PASSWORD` 仅在首次启动、数据库 `dashboard_settings` 表中尚无密码时写入；之后修改密码请直接在面板「设置」页操作。
 > - `MATEDRIVE_SECRET` 作为 AES-256-GCM 主密钥用于加密保存在数据库中的高德密钥，同时用于签名登录会话。**容器重建或升级时必须保持该值不变**，否则数据库里已加密的高德密钥将无法解密（需在设置页重新填写）。
-> - 代码层同时向后兼容旧环境变量名 `DASHBOARD_PASSWORD` / `DASHBOARD_SECRET`。
 
 ```yaml
 services:
@@ -110,8 +109,8 @@ proxy_set_header X-Forwarded-Proto $scheme;
 | `DB_NAME` | 否 | 数据库名，默认 `teslamate` |
 | `DB_USER` | 否 | 数据库用户名，默认 `teslamate` |
 | `DB_PASSWORD` | 是 | 数据库密码 |
-| `MATEDRIVE_PASSWORD` | 是 | 首次启动写入数据库的初始登录密码（兼容 `DASHBOARD_PASSWORD`） |
-| `MATEDRIVE_SECRET` | 是 | AES-256-GCM 主密钥与会话签名密钥，需持久化保存（兼容 `DASHBOARD_SECRET`） |
+| `MATEDRIVE_PASSWORD` | 是 | 首次启动写入数据库的初始登录密码 |
+| `MATEDRIVE_SECRET` | 是 | AES-256-GCM 主密钥与会话签名密钥，需持久化保存 |
 | `ALLOWED_DEV_ORIGINS` | 否 | 开发模式允许访问的来源，逗号分隔，默认 `127.0.0.1` |
 | `TZ` | 否 | 时区，建议 `Asia/Shanghai` |
 
