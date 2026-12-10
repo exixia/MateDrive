@@ -33,7 +33,7 @@ services:
       - ./config/postgresql.conf:/etc/postgresql/postgresql.conf
       - ./config/pg_hba.conf:/etc/postgresql/pg_hba.conf
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
-    
+
   grafana:
     image: ccr.ccs.tencentyun.com/dhuar/grafana:latest
     restart: always
@@ -57,23 +57,25 @@ services:
       - mosquitto-conf:/mosquitto/config
       - mosquitto-data:/mosquitto/data
 
-  tesla-dashboard:
-    image: hushaopeng/tesla-dashboard-lite:amd64
+  matedrive:
+    build: .
+    image: matedrive:local
+    restart: always
+    depends_on:
+      - database
     ports:
       - "3333:3333"
     environment:
-      - SKIP_DB_CONNECTION=false
-      # 数据库配置
       - DB_HOST=database
       - DB_PORT=5432
       - DB_NAME=teslamate
       - DB_USER=teslamate
       - DB_PASSWORD=123456
-
-      # 高德地图 API 配置 修改为自己的高德API
-      - NEXT_PUBLIC_AMAP_KEY=xxxxx
-
-      # 时区配置
+      # 首次启动时写入数据库的登录密码，后续可在设置页修改
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD}
+      # AES-256-GCM 主密钥（用于加密存储在数据库中的高德密钥及签发会话）
+      # 请务必在 .env 或编排配置中持久化保存，容器重建时不可变动，否则已保存的高德密钥将无法解密
+      - DASHBOARD_SECRET=${DASHBOARD_SECRET:?set DASHBOARD_SECRET}
       - TZ=Asia/Shanghai
 
 volumes:

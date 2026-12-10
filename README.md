@@ -1,201 +1,128 @@
-# Tesla Dashboard
+# MateDrive
 
-[![Docker Pulls](https://img.shields.io/docker/pulls/hushaopeng/tesla-dashboard-lite)](https://hub.docker.com/r/hushaopeng/tesla-dashboard-lite)
-[![GitHub](https://img.shields.io/github/license/hushaopeng/tesla-dashboard)](LICENSE)
+MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端面板，直连现有 TeslaMate PostgreSQL 数据库，提供简洁直观的实时车况、行程轨迹、驾驶评分、充电曲线与行车足迹体验，并支持 PWA 安装到手机主屏幕。
 
-Tesla Dashboard 是一个现代化的 Tesla 仪表板，为 TeslaMate 用户提供更直观、更好用的可视化体验。与 TeslaMate Grafana 面板相比，我们专注于用户体验和实用性，使用现代化UI展示数据，结合高德API优化行程展示。
+> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，在保留原有 TeslaMate 行程查询、驾驶评分算法与高德坐标转换等核心逻辑的基础上，升级至 Next.js 16 + React 19，并全面重绘了移动端界面，新增单密码登录认证、数据库加密密钥管理、高德安全密钥服务端代理、充电记录与功率曲线、车况与四轮胎压以及 PWA 支持。
 
-![Tesla Dashboard Screenshot](screenshot.png)
+## 核心特性
 
-## 特性
-
-### 与 TeslaMate Grafana 的区别
-
-| 特性 | TeslaMate Grafana | Tesla Dashboard |
-|------|------------------|-----------------|
-| 定位 | 专业通用的数据可视化平台 | 聚焦于日常使用和易用性 |
-| 用户体验 | 功能强大但学习成本高 | 简洁直观，开箱即用 |
-| 行程标题 | 基础地址信息 | 高德地图API智能地址解析 |
-| 轨迹展示 | 基础地图显示 | 高德地图深度集成，更清晰的轨迹展示 |
-| 移动端适配 | 基础响应式 | 专为移动端优化的UI |
-| 数据展示 | 图表为主 | 图表+地图结合，信息更丰富 |
-
-### 核心优势
-
-1. **智能地址解析** - 利用高德地图API将GPS坐标转换为详细地址，让行程标题更清晰易懂
-2. **优化的轨迹展示** - 基于高德地图的轨迹展示更加清晰，支持缩放和详细查看
-3. **移动端优化** - 专为手机使用场景设计，界面简洁直观
-4. **轻量级部署** - 镜像大小仅150MB左右，部署快速
-5. **中文友好** - 完全中文化界面，符合国内用户使用习惯
+- **极简移动端体验与 PWA**：专为手机日常查看设计的卡片式布局，支持添加到主屏幕，离线时自动展示友好提示且绝不缓存敏感接口与认证页面。
+- **实时车况与多车切换**：直观展示车辆外观图（含本地图片回退）、电量与续航、车内外温度、四轮胎压与低压提示、总里程与软件版本；多车账号自动显示车辆切换器。
+- **行程与驾驶评分**：支持今日/昨日/近7日/本月/上月/全部/自定义周期统计，结合高德地图绘制行程轨迹、解析中文地址并计算驾驶评分。
+- **充电记录与功率曲线**：按周期汇总充入电量，详情页展示交互式功率/电量双曲线、电表用电量、续航增加与费用。
+- **行车足迹**：结合高德地图展示城市访问统计与行车轨迹，针对百万级 `positions` 表优化了索引查询。
+- **安全与自托管友好**：
+  - 单密码登录 + HMAC-SHA256 `HttpOnly` 会话 Cookie，登录接口支持反向代理真实 IP 识别与限流；
+  - 高德 JS API Key、安全密钥与 Web 服务 Key 均在登录后通过设置页配置，服务端使用 AES-256-GCM 加密持久化至 PostgreSQL；
+  - 高德安全密钥通过 `/_AMapService/*` 服务端代理注入，不暴露到前端代码。
 
 ## 快速开始
 
-### 使用 Docker Compose 一键部署（推荐）
+### 1. Docker Compose 部署（推荐）
 
-创建 `docker-compose.yml` 文件，仅需要调整NEXT_PUBLIC_AMAP_KEY（高德开放API的密钥），申请可参考[高德开放平台](https://lbs.amap.com/api/javascript-api-v2/prerequisites)：
+如果你已经在运行 TeslaMate，只需将下面的 `matedrive` 服务加入现有 `docker-compose.yml`，并将 `DB_HOST`、`DB_PASSWORD` 指向已有的 TeslaMate 数据库即可（无需重复启动 PostgreSQL，也无需将数据库端口暴露到宿主机）。
+
+启动前请先设置并**持久化保存**登录密码和加密主密钥（建议写入同级 `.env` 文件）：
+
+```bash
+export DASHBOARD_PASSWORD='你的初始登录密码'
+export DASHBOARD_SECRET='一串足够长的随机字符串_请持久化保存切勿随意修改'
+```
+
+> **关于 `DASHBOARD_SECRET` 的持久化说明**：
+> - `DASHBOARD_PASSWORD` 仅在首次启动、数据库 `dashboard_settings` 表中尚无密码时写入；之后修改密码请直接在面板「设置」页操作。
+> - `DASHBOARD_SECRET` 作为 AES-256-GCM 主密钥用于加密保存在数据库中的高德密钥，同时用于签名登录会话。**容器重建或升级时必须保持该值不变**，否则数据库里已加密的高德密钥将无法解密（需在设置页重新填写）。
 
 ```yaml
-version: "3"
-
 services:
-  teslamate:
-    image: teslamate/teslamate:latest
+  matedrive:
+    build: .
+    image: matedrive:local
     restart: always
-    environment:
-      - ENCRYPTION_KEY=change_this_key
-      - DATABASE_USER=teslamate
-      - DATABASE_PASS=123456
-      - DATABASE_NAME=teslamate
-      - DATABASE_HOST=database
-      - MQTT_HOST=mosquitto
-      - TZ=Asia/Shanghai
-    ports:
-      - 4000:4000
-    volumes:
-      - ./import:/opt/app/import
-    cap_drop:
-      - all
-
-  database:
-    image: postgres:16.7
-    restart: always
-    environment:
-      - POSTGRES_USER=teslamate
-      - POSTGRES_PASSWORD=123456
-      - POSTGRES_DB=teslamate
-    volumes:
-      - teslamate-db:/var/lib/postgresql/data
-      - ./config/postgresql.conf:/etc/postgresql/postgresql.conf
-      - ./config/pg_hba.conf:/etc/postgresql/pg_hba.conf
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
-    
-  grafana:
-    image: grafana/grafana:latest
-    restart: always
-    environment:
-      - DATABASE_USER=teslamate
-      - DATABASE_PASS=123456
-      - DATABASE_NAME=teslamate
-      - DATABASE_HOST=database
-    ports:
-      - 3000:3000
-    volumes:
-      - teslamate-grafana-data:/var/lib/grafana
-
-  mosquitto:
-    image: eclipse-mosquitto:2
-    restart: always
-    command: mosquitto -c /mosquitto-no-auth.conf
-    volumes:
-      - mosquitto-conf:/mosquitto/config
-      - mosquitto-data:/mosquitto/data
-
-  tesla-dashboard:
-    image: hushaopeng/tesla-dashboard-lite:amd64
+    depends_on:
+      - database
     ports:
       - "3333:3333"
     environment:
-      - SKIP_DB_CONNECTION=false
       - DB_HOST=database
       - DB_PORT=5432
       - DB_NAME=teslamate
       - DB_USER=teslamate
-      - DB_PASSWORD=123456
-
-      # 高德地图 API 配置（请替换为自己的高德API Key）
-      - NEXT_PUBLIC_AMAP_KEY=your_amap_api_key_here
-
-      # 时区配置
+      - DB_PASSWORD=your_teslamate_db_password
+      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD}
+      - DASHBOARD_SECRET=${DASHBOARD_SECRET:?set DASHBOARD_SECRET}
       - TZ=Asia/Shanghai
-
-volumes:
-  teslamate-db:
-  teslamate-grafana-data:
-  mosquitto-conf:
-  mosquitto-data:
 ```
 
-然后运行：
+构建并启动：
 
 ```bash
-# 拉取所有镜像
-docker-compose pull
-# 部分nas命令为
-# docker compose pull
-
-# 启动所有服务
-docker-compose up -d
-# 部分nas命令为
-# docker compose up -d
-
-# 查看日志
-docker-compose logs -f
-# 部分nas命令为
-# docker compose logs -f
+docker compose up -d --build
+docker compose logs -f matedrive
 ```
 
+完整编排示例可参考仓库根目录的 [docker-compose.yml](docker-compose.yml)。
 
-### 独立部署 Tesla Dashboard
-
-如果你已经有运行中的 TeslaMate 实例，可以直接部署 Tesla Dashboard：
+### 2. 独立 Docker 运行
 
 ```bash
+docker build -t matedrive:local .
 docker run -d \
-  --name tesla-dashboard \
+  --name matedrive \
   -p 3333:3333 \
   -e DB_HOST=your_database_host \
   -e DB_PORT=5432 \
   -e DB_NAME=teslamate \
   -e DB_USER=teslamate \
   -e DB_PASSWORD=your_password \
-  -e NEXT_PUBLIC_AMAP_KEY=your_amap_api_key \
-  hushaopeng/tesla-dashboard-lite:latest
+  -e DASHBOARD_PASSWORD=your_login_password \
+  -e DASHBOARD_SECRET=your_long_random_secret \
+  -e TZ=Asia/Shanghai \
+  matedrive:local
 ```
 
-## 访问各服务界面
+### 3. 配置高德地图密钥
 
-启动服务后，可以通过以下地址访问各个组件：
+启动后访问 `http://localhost:3333` 登录，进入右上角「设置」页填写：
 
-- **TeslaMate**: http://localhost:4000 - 主要的 Tesla 数据记录和管理界面
-- **Grafana**: http://localhost:3000 - 专业的数据可视化面板
-- **Tesla Dashboard**: http://localhost:3333 - 现代化的 Tesla 仪表板，专为日常使用优化
+- **JS API Key**（用于行程轨迹与足迹地图展示）
+- **安全密钥**（由服务端 `/_AMapService/*` 代理转发，不暴露给浏览器）
+- **Web 服务 Key**（用于逆地理编码与中文地址解析）
 
-先在浏览器访问： http://localhost:4000，设置您的Tesla API tokens，可以参考[TeslaMate FAQ](https://docs.teslamate.org/docs/faq#how-to-generate-your-own-tokens)，设置完成后即可通过 http://localhost:3333 访问TeslaDashboard。
+### 4. 反向代理配置建议
 
-默认情况下，所有服务都绑定到本地主机。如果需要从外部网络访问，请相应地调整 docker-compose.yml 文件中的端口映射。
+若通过 Nginx / Caddy / Cloudflare 等反向代理暴露到公网（HTTPS），请透传客户端真实 IP 与协议头，以确保登录限流按真实客户端生效以及 `Secure` Cookie 正常工作：
 
-访问 Tesla Dashboard (http://localhost:3333) 开始体验更直观、更好用的 Tesla 数据可视化。
+```nginx
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
 
 ## 技术栈
 
-- **前端框架**: Next.js 14 (App Router)
-- **UI组件**: shadcn/ui + Tailwind CSS
-- **地图服务**: 高德地图 JavaScript API
-- **数据库**: PostgreSQL (TeslaMate)
-- **编程语言**: TypeScript
+- **框架**：Next.js 16 (App Router / Turbopack) + React 19
+- **样式与组件**：Tailwind CSS + Radix UI
+- **地图服务**：高德地图 JavaScript API 2.0 + Web 服务 API
+- **数据库**：PostgreSQL（直连 TeslaMate 库，自动维护 `dashboard_settings`、`coordinate_addresses`、`trip_driving_scores` 辅助表）
+- **语言**：TypeScript 5
 
-## 开发
+## 本地开发
 
 ```bash
-# 克隆项目
-git clone https://github.com/yourusername/tesla-dashboard.git
-cd tesla-dashboard
-
 # 安装依赖
 npm install
 
-# 配置环境变量
-cp .env.local.example .env.local
-# 编辑 .env.local 文件设置你的配置
+# 复制环境变量模板并按需修改（.env 已被忽略，切勿提交）
+cp .env.example .env
 
 # 启动开发服务器
 npm run dev
 ```
 
-## 贡献
+## 致谢与许可证
 
-欢迎提交 Issue 和 Pull Request 来改进项目。
-
-## 许可证
-
-[MIT License](LICENSE)
+- 感谢 [TeslaMate](https://github.com/teslamate-org/teslamate) 提供强大的数据采集基础。
+- 感谢 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) 作为本项目的初始代码基础。
+- 本项目遵循 [MIT License](LICENSE) 开源。
