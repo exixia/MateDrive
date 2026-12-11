@@ -1,4 +1,5 @@
 export interface PaintPalette {
+  key: string
   name: string
   swatch: string
   /** 顶部受光色（0%） */
@@ -17,6 +18,7 @@ export interface PaintPalette {
 
 const PAINT_MAP: Record<string, PaintPalette> = {
   StealthGrey: {
+    key: 'StealthGrey',
     name: '星空灰',
     swatch: '#444954',
     top: '#6E7482',
@@ -26,6 +28,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   MidnightSilver: {
+    key: 'MidnightSilver',
     name: '冷光银',
     swatch: '#5E6570',
     top: '#7D8490',
@@ -35,6 +38,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   MidnightSilverMetallic: {
+    key: 'MidnightSilver',
     name: '冷光银',
     swatch: '#5E6570',
     top: '#7D8490',
@@ -44,6 +48,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   Quicksilver: {
+    key: 'Quicksilver',
     name: '快银',
     swatch: '#949CA6',
     top: '#C4CBD4',
@@ -53,6 +58,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   GlacierBlue: {
+    key: 'GlacierBlue',
     name: '冰河蓝',
     swatch: '#7396B2',
     top: '#9EC0D9',
@@ -62,6 +68,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   StarlightGold: {
+    key: 'StarlightGold',
     name: '星光金',
     swatch: '#B6B4B0',
     top: '#E6E5E2',
@@ -72,6 +79,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   PearlWhite: {
+    key: 'PearlWhite',
     name: '珍珠白',
     swatch: '#F3F5F8',
     top: '#FFFFFF',
@@ -81,6 +89,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   PearlWhiteMultiCoat: {
+    key: 'PearlWhite',
     name: '珍珠白',
     swatch: '#F3F5F8',
     top: '#FFFFFF',
@@ -90,6 +99,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   UltraWhite: {
+    key: 'PearlWhite',
     name: '珍珠白',
     swatch: '#F3F5F8',
     top: '#FFFFFF',
@@ -99,6 +109,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   SolidBlack: {
+    key: 'SolidBlack',
     name: '纯黑',
     swatch: '#26292F',
     top: '#444852',
@@ -108,6 +119,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   ObsidianBlack: {
+    key: 'SolidBlack',
     name: '纯黑',
     swatch: '#26292F',
     top: '#444852',
@@ -117,6 +129,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   DeepBlue: {
+    key: 'DeepBlue',
     name: '深海蓝',
     swatch: '#254275',
     top: '#3B5E99',
@@ -126,6 +139,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   DeepBlueMetallic: {
+    key: 'DeepBlue',
     name: '深海蓝',
     swatch: '#254275',
     top: '#3B5E99',
@@ -135,6 +149,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   UltraRed: {
+    key: 'UltraRed',
     name: '烈焰红',
     swatch: '#9D1F28',
     top: '#C4323B',
@@ -144,6 +159,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   RedMultiCoat: {
+    key: 'RedMultiCoat',
     name: '中国红',
     swatch: '#B8252E',
     top: '#D93B44',
@@ -153,6 +169,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   RedMulticoat: {
+    key: 'RedMultiCoat',
     name: '中国红',
     swatch: '#B8252E',
     top: '#D93B44',
@@ -162,6 +179,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   MidnightCherryRed: {
+    key: 'MidnightCherryRed',
     name: '午夜樱桃红',
     swatch: '#621926',
     top: '#852838',
@@ -171,6 +189,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: true,
   },
   SilverMetallic: {
+    key: 'SilverMetallic',
     name: '经典银',
     swatch: '#A8B0BA',
     top: '#CFD5DC',
@@ -180,6 +199,7 @@ const PAINT_MAP: Record<string, PaintPalette> = {
     isDarkPaint: false,
   },
   StainlessSteel: {
+    key: 'StainlessSteel',
     name: '不锈钢原色',
     swatch: '#B7BFC9',
     top: '#FFFFFF',
@@ -231,26 +251,41 @@ export function modelTitle(model: string | null): string {
   return model || '—'
 }
 
-export function trimTitle(marketingName: string | null, trimBadging: string | null): string {
+export function trimTitle(
+  marketingName: string | null,
+  trimBadging: string | null,
+  t?: (key: string) => string
+): string {
   const raw = `${marketingName || ''} ${trimBadging || ''}`.trim()
   if (!raw) return '—'
   const text = raw.toLowerCase()
-  if (text.includes('plaid')) return 'Plaid'
-  if (text.includes('performance')) return '高性能全轮驱动'
-  if (text.includes('lr awd') || text.includes('long range awd') || text.includes('long range dual') || text.includes('74d')) {
-    return '长续航全轮驱动'
+  const pick = (key: string, fallback: string) => {
+    if (!t) return fallback
+    const translated = t(key)
+    return translated !== key ? translated : fallback
   }
-  if (text.includes('long range') || text.includes('lr rwd')) return '长续航后轮驱动'
-  if (text.includes('sr+') || text.includes('standard range plus')) return '标准续航升级版'
-  if (text.includes('standard range') || /(^|\s)sr($|\s)/.test(text)) return '标准续航'
-  if (text.includes('awd') || text.includes('dual motor')) return '全轮驱动'
-  if (text.includes('rwd')) return '后轮驱动'
+  if (text.includes('plaid')) return pick('car.trim.plaid', 'Plaid')
+  if (text.includes('performance')) return pick('car.trim.performance', '高性能全轮驱动')
+  if (text.includes('lr awd') || text.includes('long range awd') || text.includes('long range dual') || text.includes('74d')) {
+    return pick('car.trim.lrAwd', '长续航全轮驱动')
+  }
+  if (text.includes('long range') || text.includes('lr rwd')) return pick('car.trim.lrRwd', '长续航后轮驱动')
+  if (text.includes('sr+') || text.includes('standard range plus')) return pick('car.trim.srPlus', '标准续航升级版')
+  if (text.includes('standard range') || /(^|\s)sr($|\s)/.test(text)) return pick('car.trim.sr', '标准续航')
+  if (text.includes('awd') || text.includes('dual motor')) return pick('car.trim.awd', '全轮驱动')
+  if (text.includes('rwd')) return pick('car.trim.rwd', '后轮驱动')
   return raw
 }
 
-export function colorTitle(color: string | null): string {
+export function colorTitle(color: string | null, t?: (key: string) => string): string {
   if (!color) return '—'
-  return paintPalette(color).name
+  const palette = paintPalette(color)
+  if (t) {
+    const key = `car.paint.${palette.key}`
+    const translated = t(key)
+    if (translated !== key) return translated
+  }
+  return palette.name
 }
 
 export function colorSwatch(color: string | null): string {

@@ -62,7 +62,10 @@ function limited(key: string): boolean {
 export async function POST(request: Request) {
   const key = clientKey(request)
   if (limited(key)) {
-    return NextResponse.json({ error: '尝试次数过多，请稍后再试' }, { status: 429 })
+    return NextResponse.json(
+      { error: '尝试次数过多，请稍后再试', errorCode: 'RATE_LIMITED' },
+      { status: 429 }
+    )
   }
 
   let password = ''
@@ -78,7 +81,10 @@ export async function POST(request: Request) {
   }
 
   if (password.length > MAX_PASSWORD_LENGTH) {
-    return NextResponse.json({ error: '密码长度超出限制' }, { status: 400 })
+    return NextResponse.json(
+      { error: '密码长度超出限制', errorCode: 'PASSWORD_TOO_LONG' },
+      { status: 400 }
+    )
   }
 
   const configured = await ensureInitialPassword()
@@ -88,7 +94,10 @@ export async function POST(request: Request) {
   }
 
   if (!(await verifyPasswordAsync(password, stored))) {
-    return NextResponse.json({ error: '密码不正确' }, { status: 401 })
+    return NextResponse.json(
+      { error: '密码不正确', errorCode: 'INVALID_PASSWORD' },
+      { status: 401 }
+    )
   }
 
   const secret = getSessionSecret()

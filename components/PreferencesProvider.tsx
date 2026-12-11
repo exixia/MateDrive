@@ -1,0 +1,293 @@
+'use client'
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import type { StoredPreferencesConfig } from '@/lib/app-config'
+import {
+  getLocaleMeta,
+  LOCALE_COOKIE_NAME,
+  normalizeLocaleCode,
+  type SupportedLocale,
+} from '@/lib/i18n/config'
+import { getFallbackMessages, loadLocaleMessages } from '@/lib/i18n/messages'
+import {
+  createTranslator,
+  type MessageDict,
+  type TranslateVars,
+} from '@/lib/i18n/translator'
+import type { InitialPreferencesPayload, PreferencesSnapshot } from '@/lib/preferences-server'
+import type { TeslaMateNativeUnits } from '@/lib/teslamate-settings'
+import {
+  convertDistance,
+  convertEfficiency,
+  convertElevation,
+  convertPressure,
+  convertSpeed,
+  convertTemp,
+  distanceUnitLabel,
+  efficiencyUnitLabel,
+  elevationUnitLabel,
+  formatCurrencyAmount,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatPressureValue,
+  formatTempBucketLabel,
+  formatTime,
+  pressureUnitLabel,
+  resolveUnits,
+  speedUnitLabel,
+  tempUnitLabel,
+  type ResolvedUnits,
+} from '@/lib/units'
+
+export interface PreferencesContextValue {
+  locale: SupportedLocale
+  bcp47: string
+  preferences: Required<StoredPreferencesConfig>
+  teslamateDefaults: TeslaMateNativeUnits
+  units: ResolvedUnits
+  t: (key: string, vars?: TranslateVars) => string
+  tPlural: (key: string, count: number, vars?: TranslateVars) => string
+  translateApiError: (errorCode: unknown, fallbackText: unknown, defaultKey: string) => string
+  setQuickLocale: (nextLocale: SupportedLocale, options?: { persistToServer?: boolean }) => Promise<void>
+  applyPreferencesSnapshot: (snapshot: PreferencesSnapshot) => Promise<void>
+  refreshPreferences: () => Promise<void>
+  // 单位换算与本地化格式化快捷方法
+  distanceUnit: string
+  speedUnit: string
+  efficiencyUnit: string
+  tempUnit: string
+  pressureUnit: string
+  elevationUnit: string
+  currency: string
+  convertDistance: (km: number) => number
+  convertSpeed: (kmh: number) => number
+  convertEfficiency: (whPerKm: number) => number
+  convertTemp: (celsius: number) => number
+  convertPressure: (bar: number) => number
+  convertElevation: (meters: number) => number
+  formatNum: (value: number, options?: Intl.NumberFormatOptions) => string
+  formatDistance: (km: number | null | undefined, fractionDigits?: number) => string
+  formatDistanceWithUnit: (km: number | null | undefined, fractionDigits?: number) => string
+  formatSpeedWithUnit: (kmh: number | null | undefined) => string
+  formatEfficiency: (whPerKm: number | null | undefined) => number | null
+  formatEfficiencyWithUnit: (whPerKm: number | null | undefined) => string
+  formatTemp: (celsius: number | null | undefined, fractionDigits?: number) => string
+  formatTempWithUnit: (celsius: number | null | undefined, fractionDigits?: number) => string
+  formatPressure: (bar: number | null | undefined) => string
+  formatElevationWithUnit: (meters: number) => string
+  formatCurrency: (amount: number | null | undefined, fractionDigits?: number) => string
+  formatTempBucket: (bucketId: string) => string
+  formatDate: (
+    value: Date | string | number | null | undefined,
+    options?: { year?: 'numeric' | '2-digit'; month?: '2-digit' | 'short' | 'numeric'; day?: '2-digit' | 'numeric' }
+  ) => string
+  formatTime: (value: Date | string | number | null | undefined, includeSeconds?: boolean) => string
+  formatDateTime: (
+    value: Date | string | number | null | undefined,
+    options?: { includeYear?: boolean }
+  ) => string
+}
+
+const PreferencesContext = createContext<PreferencesContextValue | null>(null)
+
+function writeLocaleCookie(locale: string): void {
+  if (typeof document === 'undefined') return
+  const maxAge = 365 * 24 * 60 * 60
+  const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+  document.cookie = `${LOCALE_COOKIE_NAME}=${encodeURIComponent(locale)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`
+}
+
+export function PreferencesProvider({
+  initial,
+  children,
+}: {
+  initial: InitialPreferencesPayload
+  children: React.ReactNode
+}) {
+  const [locale, setLocale] = useState<SupportedLocale>(initial.locale)
+  const [messages, setMessages] = useState<MessageDict>(initial.messages)
+  const [preferences, setPreferences] = useState<Required<StoredPreferencesConfig>>(
+    initial.preferences
+  )
+  const [teslamateDefaults, setTeslamateDefaults] = useState<TeslaMateNativeUnits>(
+    initial.teslamateDefaults
+  )
+
+  useEffect(() => {
+    const meta = getLocaleMeta(locale)
+    document.documentElement.lang = meta.bcp47
+  }, [locale])
+
+  const units = useMemo<ResolvedUnits>(
+    () =>
+      resolveUnits({
+        locale,
+        distanceUnitPref: preferences.distanceUnit,
+        temperatureUnitPref: preferences.temperatureUnit,
+        currencyPref: preferences.currency,
+        timeFormatPref: preferences.timeFormat,
+        mapProvider: preferences.mapProvider,
+        teslamateDefaults,
+      }),
+    [locale, preferences, teslamateDefaults]
+  )
+
+  const translator = useMemo(
+    () => createTranslator(locale, messages, getFallbackMessages()),
+    [locale, messages]
+  )
+
+  const applyPreferencesSnapshot = useCallback(async (snapshot: PreferencesSnapshot) => {
+    const nextLocale = normalizeLocaleCode(snapshot.locale) ?? 'en'
+    const nextMessages = await loadLocaleMessages(nextLocale)
+    setMessages(nextMessages)
+    setLocale(nextLocale)
+    setPreferences(snapshot.preferences)
+    setTeslamateDefaults(snapshot.teslamateDefaults)
+  }, [])
+
+  const refreshPreferences = useCallback(async () => {
+    try {
+      const response = await fetch('/api/preferences', { cache: 'no-store' })
+      if (!response.ok) return
+      const data = (await response.json()) as PreferencesSnapshot
+      await applyPreferencesSnapshot(data)
+    } catch {
+      // ignore network error
+    }
+  }, [applyPreferencesSnapshot])
+
+  const setQuickLocale = useCallback(
+    async (nextLocale: SupportedLocale, options?: { persistToServer?: boolean }) => {
+      const normalized = normalizeLocaleCode(nextLocale) ?? 'en'
+      writeLocaleCookie(normalized)
+      const nextMessages = await loadLocaleMessages(normalized)
+      setMessages(nextMessages)
+      setLocale(normalized)
+      setPreferences((prev) => ({ ...prev, locale: normalized }))
+
+      if (options?.persistToServer) {
+        await fetch('/api/preferences', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ locale: normalized }),
+        }).catch(() => undefined)
+      }
+    },
+    []
+  )
+
+  const value = useMemo<PreferencesContextValue>(() => {
+    const bcp47 = translator.bcp47
+    const dUnit = distanceUnitLabel(units.distanceUnit)
+    const sUnit = speedUnitLabel(units.distanceUnit)
+    const eUnit = efficiencyUnitLabel(units.distanceUnit)
+    const tUnit = tempUnitLabel(units.temperatureUnit)
+    const pUnit = pressureUnitLabel(units.pressureUnit)
+    const elUnit = elevationUnitLabel(units.distanceUnit)
+
+    return {
+      locale,
+      bcp47,
+      preferences,
+      teslamateDefaults,
+      units,
+      t: translator.t,
+      tPlural: translator.tPlural,
+      translateApiError: (errorCode, fallbackText, defaultKey) => {
+        if (typeof errorCode === 'string' && errorCode.trim()) {
+          const key = `error.${errorCode.trim()}`
+          const translated = translator.t(key)
+          if (translated !== key) return translated
+        }
+        if (typeof fallbackText === 'string' && fallbackText.trim()) {
+          return fallbackText
+        }
+        return translator.t(defaultKey)
+      },
+      setQuickLocale,
+      applyPreferencesSnapshot,
+      refreshPreferences,
+      distanceUnit: dUnit,
+      speedUnit: sUnit,
+      efficiencyUnit: eUnit,
+      tempUnit: tUnit,
+      pressureUnit: pUnit,
+      elevationUnit: elUnit,
+      currency: units.currency,
+      convertDistance: (km) => convertDistance(km, units.distanceUnit),
+      convertSpeed: (kmh) => convertSpeed(kmh, units.distanceUnit),
+      convertEfficiency: (wh) => convertEfficiency(wh, units.distanceUnit),
+      convertTemp: (c) => convertTemp(c, units.temperatureUnit),
+      convertPressure: (bar) => convertPressure(bar, units.pressureUnit),
+      convertElevation: (m) => convertElevation(m, units.distanceUnit),
+      formatNum: (numVal, opts) => formatNumber(numVal, bcp47, opts),
+      formatDistance: (km, digits = 1) => {
+        if (km == null || !Number.isFinite(km)) return '—'
+        const val = convertDistance(km, units.distanceUnit)
+        return formatNumber(val, bcp47, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        })
+      },
+      formatDistanceWithUnit: (km, digits = 1) => {
+        if (km == null || !Number.isFinite(km)) return '—'
+        const val = convertDistance(km, units.distanceUnit)
+        const str = formatNumber(val, bcp47, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        })
+        return `${str} ${dUnit}`
+      },
+      formatSpeedWithUnit: (kmh) => {
+        if (kmh == null || !Number.isFinite(kmh)) return '—'
+        return `${Math.round(convertSpeed(kmh, units.distanceUnit))} ${sUnit}`
+      },
+      formatEfficiency: (wh) => {
+        if (wh == null || !Number.isFinite(wh)) return null
+        return Math.round(convertEfficiency(wh, units.distanceUnit))
+      },
+      formatEfficiencyWithUnit: (wh) => {
+        if (wh == null || !Number.isFinite(wh)) return '—'
+        return `${Math.round(convertEfficiency(wh, units.distanceUnit))} ${eUnit}`
+      },
+      formatTemp: (c, digits = 1) => {
+        if (c == null || !Number.isFinite(c)) return '—'
+        return convertTemp(c, units.temperatureUnit).toFixed(digits)
+      },
+      formatTempWithUnit: (c, digits = 1) => {
+        if (c == null || !Number.isFinite(c)) return '—'
+        return `${convertTemp(c, units.temperatureUnit).toFixed(digits)}${tUnit}`
+      },
+      formatPressure: (bar) => formatPressureValue(bar, units.pressureUnit),
+      formatElevationWithUnit: (m) => `${Math.round(convertElevation(m, units.distanceUnit))}${elUnit}`,
+      formatCurrency: (amount, digits = 2) =>
+        formatCurrencyAmount(amount, units.currency, bcp47, digits),
+      formatTempBucket: (bucketId) => formatTempBucketLabel(bucketId, units.temperatureUnit),
+      formatDate: (val, opts) => formatDate(val, bcp47, opts),
+      formatTime: (val, includeSeconds = false) =>
+        formatTime(val, bcp47, units.timeFormat, includeSeconds),
+      formatDateTime: (val, opts) => formatDateTime(val, bcp47, units.timeFormat, opts),
+    }
+  }, [
+    locale,
+    preferences,
+    teslamateDefaults,
+    units,
+    translator,
+    setQuickLocale,
+    applyPreferencesSnapshot,
+    refreshPreferences,
+  ])
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
+}
+
+export function usePreferences(): PreferencesContextValue {
+  const ctx = useContext(PreferencesContext)
+  if (!ctx) {
+    throw new Error('usePreferences must be used within PreferencesProvider')
+  }
+  return ctx
+}

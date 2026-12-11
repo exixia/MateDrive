@@ -1,7 +1,8 @@
 'use client'
 
+import { usePreferences } from '@/components/PreferencesProvider'
 import { carAsset, carModelLabel, type CarModelId } from '@/lib/car-models'
-import { paintPalette } from '@/lib/tesla-image'
+import { colorTitle, paintPalette } from '@/lib/tesla-image'
 
 interface CarIllustrationProps {
   modelId: CarModelId
@@ -20,8 +21,11 @@ export default function CarIllustration({
   interactive = true,
   className,
 }: CarIllustrationProps) {
+  const { t } = usePreferences()
   const asset = carAsset(modelId)
   const paint = paintPalette(exteriorColor)
+  const localizedModel = carModelLabel(modelId, t)
+  const localizedPaint = colorTitle(exteriorColor, t)
   // Cybertruck (mask === null) 跳过第 2、3 层，直接渲染不锈钢原色底图
   const shouldTint = Boolean(asset.mask)
 
@@ -63,7 +67,7 @@ export default function CarIllustration({
         {/* eslint-disable-next-line @next/next/no-img-element -- 需与 CSS mask-image 像素级对齐叠色 */}
         <img
           src={asset.base}
-          alt={carModelLabel(modelId)}
+          alt={localizedModel}
           draggable={false}
           className="block h-full w-full object-contain"
         />
@@ -113,8 +117,8 @@ export default function CarIllustration({
     <button
       type="button"
       onClick={onClick}
-      title="点击同步最新车况"
-      aria-label={`${carModelLabel(modelId)} ${paint.name}，点击刷新车况`}
+      title={t('home.carRefreshTitle')}
+      aria-label={t('home.carRefreshAria', { model: localizedModel, paint: localizedPaint })}
       className={`${baseClass} transition-transform duration-150 active:scale-[0.985] ${
         bouncing ? 'car-bounce' : ''
       }`}

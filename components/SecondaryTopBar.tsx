@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { usePreferences } from '@/components/PreferencesProvider'
 
 interface SecondaryTopBarProps {
   title: string
@@ -10,6 +11,7 @@ interface SecondaryTopBarProps {
 
 export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: SecondaryTopBarProps) {
   const router = useRouter()
+  const { t } = usePreferences()
 
   function handleBack() {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -32,7 +34,7 @@ export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: Seco
         <button
           type="button"
           onClick={handleBack}
-          aria-label="返回"
+          aria-label={t('common.back')}
           className="-ml-2 -my-1 inline-flex min-h-[40px] items-center gap-0.5 pl-1 pr-3 text-[12px] font-normal ink-secondary active:opacity-60"
         >
           <svg
@@ -47,7 +49,7 @@ export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: Seco
           >
             <path d="m15 18-6-6 6-6" />
           </svg>
-          <span>返回</span>
+          <span>{t('common.back')}</span>
         </button>
       </div>
       <h1 className="truncate px-2 text-center text-[16px] font-semibold ink-primary">{title}</h1>

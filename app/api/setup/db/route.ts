@@ -4,6 +4,7 @@ import {
   getResolvedDbConfig,
   saveLocalAmapConfig,
   saveLocalDbConfig,
+  saveLocalPreferencesConfig,
 } from '@/lib/app-config'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
 import { ensureSettingsTable, resetSettingsTableState } from '@/lib/settings'
@@ -57,6 +58,13 @@ export async function POST(request: Request) {
       password,
       keepExistingPassword,
     })
+
+    const mapProvider = (body as { mapProvider?: unknown }).mapProvider
+    if (mapProvider === 'osm' || mapProvider === 'amap') {
+      saveLocalPreferencesConfig({ mapProvider })
+    } else {
+      saveLocalPreferencesConfig({ mapProvider: 'osm' })
+    }
 
     const amap = (body as { amap?: Record<string, unknown> }).amap
     if (amap && typeof amap === 'object') {

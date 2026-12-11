@@ -163,6 +163,7 @@ export async function proxy(request: NextRequest) {
       pathname === '/setup' ||
       pathname === '/api/setup/status' ||
       pathname === '/api/setup/password' ||
+      pathname === '/api/preferences' ||
       pathname === '/api/auth/logout'
     if (!allowed) {
       if (isApiLike(pathname)) {
@@ -180,6 +181,7 @@ export async function proxy(request: NextRequest) {
     const allowed =
       pathname === '/setup' ||
       pathname.startsWith('/api/setup/') ||
+      pathname === '/api/preferences' ||
       pathname === '/api/auth/logout'
     if (!allowed) {
       if (isApiLike(pathname)) {

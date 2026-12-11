@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePreferences } from '@/components/PreferencesProvider'
 import {
   GLOBAL_DATE_OPTIONS,
   getDefaultCustomBounds,
@@ -20,7 +21,12 @@ interface PopoverPos {
 }
 
 export default function DateFilterSheet({ glass = false, onSelect }: DateFilterSheetProps) {
-  const { preset, from, to, label, setPreset, setCustomRange } = useGlobalDateRange()
+  const { t } = usePreferences()
+  const { preset, from, to, setPreset, setCustomRange } = useGlobalDateRange()
+  const triggerLabel =
+    preset === 'custom' && from && to
+      ? `${from.slice(5).replace('-', '.')}-${to.slice(5).replace('-', '.')}`
+      : t(`date.${preset === 'custom' ? 'month' : preset}`)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [customExpanded, setCustomExpanded] = useState(false)
@@ -96,7 +102,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
             {/* 右对齐触发按钮正下方的轻量毛玻璃浮层 */}
             <div
               role="dialog"
-              aria-label="选择时间范围"
+              aria-label={t('date.selectRange')}
               className="fixed w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-2"
               style={{
                 top: `${pos.top}px`,
@@ -121,7 +127,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
                         selected ? 'btn-primary' : 'btn-secondary'
                       }`}
                     >
-                      {option.label}
+                      {t(`date.${option.key}`)}
                     </button>
                   )
                 })}
@@ -136,7 +142,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
                     preset === 'custom' && !customExpanded ? 'btn-primary' : 'btn-secondary'
                   }`}
                 >
-                  <span>自定义</span>
+                  <span>{t('date.custom')}</span>
                   <span className="text-[11px] opacity-70" aria-hidden="true">
                     {customExpanded ? '▴' : '▾'}
                   </span>
@@ -145,22 +151,22 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
                 {customExpanded ? (
                   <div className="mt-2 space-y-2 text-[12px] tabular-nums">
                     <div className="flex items-center gap-1.5">
-                      <span className="w-6 shrink-0 ink-muted">起</span>
+                      <span className="w-8 shrink-0 ink-muted">{t('date.from')}</span>
                       <input
                         type="date"
                         value={draftFrom}
-                        aria-label="开始日期"
+                        aria-label={t('date.startDateAria')}
                         onChange={(event) => setDraftFrom(event.target.value)}
                         className="min-w-0 flex-1 rounded-lg px-2 py-1.5 outline-none ink-primary"
                         style={{ background: 'var(--surface-tint)' }}
                       />
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="w-6 shrink-0 ink-muted">止</span>
+                      <span className="w-8 shrink-0 ink-muted">{t('date.to')}</span>
                       <input
                         type="date"
                         value={draftTo}
-                        aria-label="结束日期"
+                        aria-label={t('date.endDateAria')}
                         onChange={(event) => setDraftTo(event.target.value)}
                         className="min-w-0 flex-1 rounded-lg px-2 py-1.5 outline-none ink-primary"
                         style={{ background: 'var(--surface-tint)' }}
@@ -172,7 +178,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
                       disabled={!draftFrom || !draftTo}
                       className="btn-primary min-h-[36px] w-full rounded-lg py-2 text-[12px] font-medium active:opacity-80"
                     >
-                      应用
+                      {t('common.apply')}
                     </button>
                   </div>
                 ) : null}
@@ -203,7 +209,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
             : { background: 'var(--surface-tint)' }
         }
       >
-        <span>{label}</span>
+        <span>{triggerLabel}</span>
         <span className="text-[11px] ink-muted" aria-hidden="true">
           {open ? '▴' : '▾'}
         </span>

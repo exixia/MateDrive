@@ -3,12 +3,16 @@
 import { FormEvent, Suspense, useEffect, useState } from 'react'
 import Image from 'next/image'
 import { useRouter, useSearchParams } from 'next/navigation'
+import LanguageSwitch from '@/components/LanguageSwitch'
+import { usePreferences } from '@/components/PreferencesProvider'
+import type { MapProvider } from '@/lib/app-config'
 import { clearClientCaches } from '@/lib/client-cache'
 
 interface SetupStatusPayload {
   mustChangePassword: boolean
   dbConfigured: boolean
   usingEnvDb: boolean
+  mapProvider?: MapProvider
   db: {
     configured: boolean
     source: 'config' | 'env' | null
@@ -65,6 +69,7 @@ function EyeIcon({ open }: { open: boolean }) {
 function SetupWizardInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { t, refreshPreferences } = usePreferences()
   const queryStep = searchParams.get('step')
 
   const [loading, setLoading] = useState(true)
@@ -77,7 +82,7 @@ function SetupWizardInner() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
 
-  // Step 2: 数据库与可选高德密钥
+  // Step 2: 数据库与地图源（默认选中免 Key 的全球免费地图 OSM/CARTO）
   const [dbHost, setDbHost] = useState('database')
   const [dbPort, setDbPort] = useState('5432')
   const [dbName, setDbName] = useState('teslamate')
@@ -85,7 +90,7 @@ function SetupWizardInner() {
   const [dbPassword, setDbPassword] = useState('')
   const [showDbPwd, setShowDbPwd] = useState(false)
 
-  const [amapOpen, setAmapOpen] = useState(false)
+  const [mapProvider, setMapProvider] = useState<MapProvider>('osm')
   const [jsKey, setJsKey] = useState('')
   const [security, setSecurity] = useState('')
   const [webKey, setWebKey] = useState('')
@@ -106,6 +111,9 @@ function SetupWizardInner() {
           return
         }
         setStep(data.mustChangePassword ? 'password' : 'db')
+        if (data.mapProvider === 'amap' || data.mapProvider === 'osm') {
+          setMapProvider(data.mapProvider)
+        }
         if (data.db) {
           setDbHost(data.db.host || 'database')
           setDbPort(String(data.db.port || 5432))
@@ -133,11 +141,11 @@ function SetupWizardInner() {
     event.preventDefault()
     setError('')
     if (newPassword.length < 6) {
-      setError('新密码至少需要 6 位')
+      setError(t('setup.pwdTooShort'))
       return
     }
     if (newPassword !== confirmPassword) {
-      setError('两次输入的密码不一致')
+      setError(t('setup.pwdMismatch'))
       return
     }
     setSaving(true)
@@ -149,14 +157,14 @@ function SetupWizardInner() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        setError(typeof data.error === 'string' ? data.error : '修改密码失败')
+        setError(typeof data.error === 'string' ? data.error : t('setup.pwdSaveFailed'))
         return
       }
       clearClientCaches()
       router.replace('/login?changed=1')
       router.refresh()
     } catch {
-      setError('修改密码失败，请检查网络')
+      setError(t('setup.pwdNetworkError'))
     } finally {
       setSaving(false)
     }
@@ -180,12 +188,12 @@ function SetupWizardInner() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.ok) {
-        setError(typeof data.error === 'string' ? data.error : '连接测试失败')
+        setError(typeof data.error === 'string' ? data.error : t('setup.testFailed'))
         return
       }
-      setTestSuccess(`连接成功 · 已检测到 ${data.carCount ?? 0} 辆车`)
+      setTestSuccess(t('setup.testSuccess', { count: data.carCount ?? 0 }))
     } catch {
-      setError('测试连接失败，请检查服务状态')
+      setError(t('setup.testNetworkError'))
     } finally {
       setTesting(false)
     }
@@ -208,8 +216,9 @@ function SetupWizardInner() {
             user: dbUser.trim(),
             password: dbPassword,
           },
+          mapProvider,
           amap:
-            jsKey.trim() || security.trim() || webKey.trim()
+            mapProvider === 'amap' && (jsKey.trim() || security.trim() || webKey.trim())
               ? {
                   jsKey: jsKey.trim(),
                   security: security.trim(),
@@ -220,14 +229,15 @@ function SetupWizardInner() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        setError(typeof data.error === 'string' ? data.error : '保存数据库配置失败')
+        setError(typeof data.error === 'string' ? data.error : t('setup.dbSaveFailed'))
         return
       }
       clearClientCaches()
+      await refreshPreferences()
       router.replace('/')
       router.refresh()
     } catch {
-      setError('保存失败，请检查网络连接')
+      setError(t('common.saveFailedNetwork'))
     } finally {
       setSaving(false)
     }
@@ -241,7 +251,7 @@ function SetupWizardInner() {
       className="page-enter flex min-h-dvh flex-col px-6 pt-5 pb-[max(24px,env(safe-area-inset-bottom))]"
       style={{ background: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}
     >
-      {/* 顶部极简步骤栏 */}
+      {/* 顶部极简步骤栏 + 右上角语言切换 */}
       <header className="mx-auto flex w-full max-w-[440px] items-center justify-between py-2">
         <div className="flex items-center gap-2 text-[12px] tabular-nums ink-muted">
           <span className="inline-flex items-center gap-1.5 font-semibold ink-primary">
@@ -256,33 +266,32 @@ function SetupWizardInner() {
             <span>MateDrive</span>
           </span>
           <span>·</span>
-          <span>{step === 'password' ? '步骤 1 / 2' : '步骤 2 / 2'}</span>
+          <span>{step === 'password' ? t('setup.step1') : t('setup.step2')}</span>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="px-2 py-1 text-[12px] ink-muted active:opacity-60"
-        >
-          退出
-        </button>
+        <div className="flex items-center gap-2">
+          <LanguageSwitch persistToServer />
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-2 py-1 text-[12px] ink-muted active:opacity-60"
+          >
+            {t('setup.logout')}
+          </button>
+        </div>
       </header>
 
       <div className="my-auto mx-auto w-full max-w-[440px] py-6">
         {loading ? (
-          <p className="py-12 text-center text-[14px] ink-muted">正在检查初始化状态…</p>
+          <p className="py-12 text-center text-[14px] ink-muted">{t('setup.checking')}</p>
         ) : step === 'password' ? (
           <div>
-            <h1 className="text-[22px] font-semibold ink-primary">
-              修改初始访问密码
-            </h1>
-            <p className="mt-1.5 text-[12px] leading-relaxed ink-muted">
-              首次使用内置密码登录后请设置个人密码；保存后将退出当前会话，请使用新密码重新登录。
-            </p>
+            <h1 className="text-[22px] font-semibold ink-primary">{t('setup.pwdTitle')}</h1>
+            <p className="mt-1.5 text-[12px] leading-relaxed ink-muted">{t('setup.pwdDesc')}</p>
 
             <form onSubmit={handleSubmitPassword} className="mt-7 space-y-4">
               <div>
                 <label htmlFor="new-password" className="mb-1.5 block text-[12px] ink-secondary">
-                  新密码（至少 6 位）
+                  {t('setup.newPwdLabel')}
                 </label>
                 <div
                   className={inputWrapClass}
@@ -297,13 +306,13 @@ function SetupWizardInner() {
                       setNewPassword(event.target.value)
                       if (error) setError('')
                     }}
-                    placeholder="输入新密码"
+                    placeholder={t('setup.newPwdPlaceholder')}
                     className="min-w-0 flex-1 bg-transparent py-3 pl-3.5 pr-1 text-[14px] outline-none focus-visible:outline-none ink-primary"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPwd((v) => !v)}
-                    aria-label={showPwd ? '隐藏密码' : '显示密码'}
+                    aria-label={showPwd ? t('login.hidePassword') : t('login.showPassword')}
                     className="flex h-11 w-11 shrink-0 items-center justify-center ink-muted active:opacity-60"
                   >
                     <EyeIcon open={showPwd} />
@@ -313,7 +322,7 @@ function SetupWizardInner() {
 
               <div>
                 <label htmlFor="confirm-password" className="mb-1.5 block text-[12px] ink-secondary">
-                  确认新密码
+                  {t('setup.confirmPwdLabel')}
                 </label>
                 <div
                   className={inputWrapClass}
@@ -329,7 +338,7 @@ function SetupWizardInner() {
                       setConfirmPassword(event.target.value)
                       if (error) setError('')
                     }}
-                    placeholder="再次输入新密码"
+                    placeholder={t('setup.confirmPwdPlaceholder')}
                     className="min-w-0 flex-1 bg-transparent px-3.5 py-3 text-[14px] outline-none focus-visible:outline-none ink-primary"
                   />
                 </div>
@@ -346,23 +355,19 @@ function SetupWizardInner() {
                 disabled={saving}
                 className="btn-primary mt-2 flex h-[48px] w-full items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-80"
               >
-                {saving ? '正在保存…' : '保存新密码并重新登录'}
+                {saving ? t('setup.pwdSaving') : t('setup.pwdSubmit')}
               </button>
             </form>
           </div>
         ) : (
           <div>
-            <h1 className="text-[22px] font-semibold ink-primary">
-              连接 TeslaMate 数据库
-            </h1>
-            <p className="mt-1.5 text-[12px] leading-relaxed ink-muted">
-              填写 TeslaMate 的 PostgreSQL 连接信息，对 TeslaMate 原表零侵入；保存后立即生效，无需重启容器。
-            </p>
+            <h1 className="text-[22px] font-semibold ink-primary">{t('setup.dbTitle')}</h1>
+            <p className="mt-1.5 text-[12px] leading-relaxed ink-muted">{t('setup.dbDesc')}</p>
 
             <form onSubmit={handleSaveDb} className="mt-6 space-y-4">
               <div>
                 <label htmlFor="db-host" className="mb-1.5 block text-[12px] ink-secondary">
-                  主机地址
+                  {t('setup.dbHost')}
                 </label>
                 <div
                   className={inputWrapClass}
@@ -376,19 +381,19 @@ function SetupWizardInner() {
                       setDbHost(event.target.value)
                       setTestSuccess('')
                     }}
-                    placeholder="database 或 NAS 局域网 IP"
+                    placeholder={t('setup.dbHostPlaceholder')}
                     className="min-w-0 flex-1 bg-transparent px-3.5 py-2.5 text-[14px] outline-none focus-visible:outline-none ink-primary"
                   />
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed ink-muted">
-                  与 TeslaMate 在同一 Compose 下填 <code className="ink-secondary">database</code>；若在 NAS 界面单独创建容器，请填 NAS 局域网 IP（需暴露 5432 端口）或加入同一 Docker 网络。
+                  {t('setup.dbHostHint')}
                 </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="db-port" className="mb-1.5 block text-[12px] ink-secondary">
-                    端口
+                    {t('setup.dbPort')}
                   </label>
                   <div
                     className={inputWrapClass}
@@ -410,7 +415,7 @@ function SetupWizardInner() {
                 </div>
                 <div>
                   <label htmlFor="db-name" className="mb-1.5 block text-[12px] ink-secondary">
-                    数据库名
+                    {t('setup.dbName')}
                   </label>
                   <div
                     className={inputWrapClass}
@@ -433,7 +438,7 @@ function SetupWizardInner() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="db-user" className="mb-1.5 block text-[12px] ink-secondary">
-                    用户名
+                    {t('setup.dbUser')}
                   </label>
                   <div
                     className={inputWrapClass}
@@ -453,7 +458,7 @@ function SetupWizardInner() {
                 </div>
                 <div>
                   <label htmlFor="db-pass" className="mb-1.5 block text-[12px] ink-secondary">
-                    数据库密码
+                    {t('setup.dbPassword')}
                   </label>
                   <div
                     className={inputWrapClass}
@@ -468,13 +473,13 @@ function SetupWizardInner() {
                         setDbPassword(event.target.value)
                         setTestSuccess('')
                       }}
-                      placeholder="输入密码"
+                      placeholder={t('setup.dbPasswordPlaceholder')}
                       className="min-w-0 flex-1 bg-transparent py-2.5 pl-3.5 pr-1 text-[14px] outline-none focus-visible:outline-none ink-primary"
                     />
                     <button
                       type="button"
                       onClick={() => setShowDbPwd((v) => !v)}
-                      aria-label={showDbPwd ? '隐藏数据库密码' : '显示数据库密码'}
+                      aria-label={showDbPwd ? t('setup.hideDbPassword') : t('setup.showDbPassword')}
                       className="flex h-10 w-10 shrink-0 items-center justify-center ink-muted active:opacity-60"
                     >
                       <EyeIcon open={showDbPwd} />
@@ -483,46 +488,110 @@ function SetupWizardInner() {
                 </div>
               </div>
 
-              {/* 可折叠的高德地图密钥选填 */}
-              <div className="pt-2 hairline-t">
-                <button
-                  type="button"
-                  onClick={() => setAmapOpen((v) => !v)}
-                  className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left text-[12px]"
-                >
-                  <span className="font-medium ink-secondary">高德地图密钥（选填）</span>
-                  <span className="text-[12px] ink-muted">{amapOpen ? '收起 ▴' : '展开 ▾'}</span>
-                </button>
-                {amapOpen ? (
-                  <div className="mt-2.5 space-y-2.5 text-[12px]">
-                    <p className="text-[12px] ink-muted">
-                      不填也能先看车况和充电曲线，后续随时可在设置页补充地图与地名解析密钥。
-                    </p>
+              {/* 地图引擎配置：默认选中免 Key 全球地图，选择高德后再展开密钥输入框 */}
+              <div className="pt-3 hairline-t">
+                <div className="mb-2 text-[12px] font-medium ink-secondary">
+                  {t('setup.mapSectionTitle')}
+                </div>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={mapProvider === 'osm'}
+                    onClick={() => setMapProvider('osm')}
+                    className="flex w-full items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors"
+                    style={{
+                      background: 'var(--panel-bg)',
+                      borderColor:
+                        mapProvider === 'osm' ? 'var(--ink-primary)' : 'var(--hairline)',
+                    }}
+                  >
+                    <span
+                      className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2"
+                      style={{
+                        borderColor:
+                          mapProvider === 'osm' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                        background:
+                          mapProvider === 'osm' ? 'var(--ink-primary)' : 'transparent',
+                        boxShadow:
+                          mapProvider === 'osm' ? 'inset 0 0 0 2.5px var(--panel-bg)' : 'none',
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-medium ink-primary">
+                        {t('setup.mapOsmTitle')}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] leading-relaxed ink-muted">
+                        {t('setup.mapOsmDesc')}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={mapProvider === 'amap'}
+                    onClick={() => setMapProvider('amap')}
+                    className="flex w-full items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors"
+                    style={{
+                      background: 'var(--panel-bg)',
+                      borderColor:
+                        mapProvider === 'amap' ? 'var(--ink-primary)' : 'var(--hairline)',
+                    }}
+                  >
+                    <span
+                      className="mt-1 inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2"
+                      style={{
+                        borderColor:
+                          mapProvider === 'amap' ? 'var(--ink-primary)' : 'var(--ink-muted)',
+                        background:
+                          mapProvider === 'amap' ? 'var(--ink-primary)' : 'transparent',
+                        boxShadow:
+                          mapProvider === 'amap' ? 'inset 0 0 0 2.5px var(--panel-bg)' : 'none',
+                      }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-medium ink-primary">
+                        {t('setup.mapAmapTitle')}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] leading-relaxed ink-muted">
+                        {t('setup.mapAmapDesc')}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                {mapProvider === 'amap' ? (
+                  <div className="mt-3 space-y-2.5 text-[12px]">
+                    <p className="text-[11px] ink-muted">{t('setup.amapHint')}</p>
                     <div>
                       <label htmlFor="setup-amap-js" className="mb-1 block text-[11px] ink-muted">
-                        JS API Key
+                        {t('setup.amapJsKey')}
                       </label>
                       <input
                         id="setup-amap-js"
-                        aria-label="高德 JS API Key"
+                        aria-label={t('setup.amapJsKey')}
                         value={jsKey}
                         onChange={(event) => setJsKey(event.target.value)}
-                        placeholder="输入 JS API Key"
+                        placeholder={t('setup.amapJsKeyPlaceholder')}
                         autoComplete="off"
                         className="w-full rounded-lg border px-3.5 py-2.5 text-[14px] outline-none ink-primary"
                         style={{ background: 'var(--panel-bg)', borderColor: 'var(--hairline)' }}
                       />
                     </div>
                     <div>
-                      <label htmlFor="setup-amap-security" className="mb-1 block text-[11px] ink-muted">
-                        安全密钥 jscode
+                      <label
+                        htmlFor="setup-amap-security"
+                        className="mb-1 block text-[11px] ink-muted"
+                      >
+                        {t('setup.amapSecurity')}
                       </label>
                       <input
                         id="setup-amap-security"
-                        aria-label="高德安全密钥 jscode"
+                        aria-label={t('setup.amapSecurity')}
                         value={security}
                         onChange={(event) => setSecurity(event.target.value)}
-                        placeholder="输入安全密钥 jscode"
+                        placeholder={t('setup.amapSecurityPlaceholder')}
                         autoComplete="off"
                         className="w-full rounded-lg border px-3.5 py-2.5 text-[14px] outline-none ink-primary"
                         style={{ background: 'var(--panel-bg)', borderColor: 'var(--hairline)' }}
@@ -530,14 +599,14 @@ function SetupWizardInner() {
                     </div>
                     <div>
                       <label htmlFor="setup-amap-web" className="mb-1 block text-[11px] ink-muted">
-                        Web 服务 Key
+                        {t('setup.amapWebKey')}
                       </label>
                       <input
                         id="setup-amap-web"
-                        aria-label="高德 Web 服务 Key"
+                        aria-label={t('setup.amapWebKey')}
                         value={webKey}
                         onChange={(event) => setWebKey(event.target.value)}
-                        placeholder="输入 Web 服务 Key"
+                        placeholder={t('setup.amapWebKeyPlaceholder')}
                         autoComplete="off"
                         className="w-full rounded-lg border px-3.5 py-2.5 text-[14px] outline-none ink-primary"
                         style={{ background: 'var(--panel-bg)', borderColor: 'var(--hairline)' }}
@@ -570,14 +639,14 @@ function SetupWizardInner() {
                   onClick={handleTestDb}
                   className="btn-secondary flex h-[46px] flex-1 items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-70"
                 >
-                  {testing ? '测试中…' : '测试连接'}
+                  {testing ? t('setup.testing') : t('setup.testBtn')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving || testing}
                   className="btn-primary flex h-[46px] flex-[1.3] items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-80"
                 >
-                  {saving ? '保存中…' : '保存并进入'}
+                  {saving ? t('common.saving') : t('setup.saveEnter')}
                 </button>
               </div>
             </form>
@@ -586,7 +655,7 @@ function SetupWizardInner() {
       </div>
 
       <footer className="mt-auto pt-4 text-center text-[12px] ink-muted">
-        MateDrive · 本地配置持久化于 /app/data
+        {t('setup.footer')}
       </footer>
     </main>
   )

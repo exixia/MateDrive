@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 import PWARegister from '@/components/PWARegister'
+import { PreferencesProvider } from '@/components/PreferencesProvider'
 import { ThemeProvider } from '@/components/ThemeProvider'
+import { getLocaleMeta } from '@/lib/i18n/config'
+import { getInitialPreferencesPayload } from '@/lib/preferences-server'
 
 export const metadata: Metadata = {
   title: 'MateDrive',
@@ -39,18 +42,23 @@ export const viewport: Viewport = {
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('matedrive_theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var c=t==='dark'?'#111318':'#F7F8FA';var ms=document.querySelectorAll('meta[name="theme-color"]');if(ms.length){for(var i=0;i<ms.length;i++){ms[i].removeAttribute('media');ms[i].setAttribute('content',c);}}else{var m=document.createElement('meta');m.name='theme-color';m.content=c;document.head.appendChild(m);}}catch(e){}})();`
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  const initialPreferences = await getInitialPreferencesPayload()
+  const langAttr = getLocaleMeta(initialPreferences.locale).bcp47
+
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
+    <html lang={langAttr} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <PreferencesProvider initial={initialPreferences}>{children}</PreferencesProvider>
+        </ThemeProvider>
         <PWARegister />
       </body>
     </html>

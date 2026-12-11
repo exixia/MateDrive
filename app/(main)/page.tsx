@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import BatteryBar from '@/components/BatteryBar'
 import CarIllustration from '@/components/CarIllustration'
+import { usePreferences } from '@/components/PreferencesProvider'
 import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
@@ -37,79 +38,16 @@ function getDismissedVersionServerSnapshot(): string | null {
   return null
 }
 
-function formatTemp(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value)) return '—'
-  return value.toFixed(1)
-}
-
-function formatUpdatedClock(iso: string | null | undefined): string | null {
-  if (!iso) return null
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return null
-  return date.toLocaleTimeString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function formatParkedDuration(minutes: number | null): string {
-  if (minutes == null || minutes < 1) return '刚刚停放'
-  if (minutes < 60) return `停放 ${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  const mins = minutes % 60
-  if (hours < 48) {
-    return mins > 0 ? `停放 ${hours}h ${mins}m` : `停放 ${hours}h`
-  }
-  const days = Math.floor(hours / 24)
-  const remHours = hours % 24
-  return remHours > 0 ? `停放 ${days}天 ${remHours}h` : `停放 ${days}天`
-}
-
-function formatPrimaryStatus(status: VehicleStatus | null): string {
-  if (!status) return '正在同步车况…'
-  const place = status.place || '未知地点'
-
-  if (status.state === 'charging') {
-    const powerText =
-      status.chargerPowerKw != null && status.chargerPowerKw > 0
-        ? `充电中 ${Math.round(status.chargerPowerKw)} kW`
-        : '充电中'
-    return `${place} · ${powerText}`
-  }
-
-  if (status.state === 'driving') {
-    return `${place} · 行驶中`
-  }
-
-  if (status.state === 'updating') {
-    return `${place} · 软件更新中`
-  }
-
-  const parts = [place]
-  if (status.parkedMinutes != null) {
-    parts.push(formatParkedDuration(status.parkedMinutes))
-  }
-  if (status.parkedDrainPct != null) {
-    if (status.parkedDrainPct === 0 && (!status.parkedDrainKwh || status.parkedDrainKwh === 0)) {
-      parts.push('无掉电')
-    } else if (status.parkedDrainKwh != null && status.parkedDrainKwh > 0) {
-      parts.push(`掉电 ${status.parkedDrainPct}% (-${status.parkedDrainKwh.toFixed(1)} kWh)`)
-    } else {
-      parts.push(`掉电 ${status.parkedDrainPct}%`)
-    }
-  }
-  return parts.join(' · ')
-}
-
-function getLowTireAlert(tires: VehicleStatus['tires'] | undefined) {
+function getLowTireAlert(
+  tires: VehicleStatus['tires'] | undefined,
+  t: (key: string) => string
+) {
   if (!tires) return null
   const entries = [
-    { key: 'fl', label: '左前', value: tires.fl },
-    { key: 'fr', label: '右前', value: tires.fr },
-    { key: 'rl', label: '左后', value: tires.rl },
-    { key: 'rr', label: '右后', value: tires.rr },
+    { key: 'fl', label: t('home.tireFl'), value: tires.fl },
+    { key: 'fr', label: t('home.tireFr'), value: tires.fr },
+    { key: 'rl', label: t('home.tireRl'), value: tires.rl },
+    { key: 'rr', label: t('home.tireRr'), value: tires.rr },
   ]
   const low = entries.filter((item) => item.value != null && item.value < LOW_TIRE_THRESHOLD_BAR)
   if (low.length === 0) return null
@@ -124,6 +62,16 @@ function getLowTireAlert(tires: VehicleStatus['tires'] | undefined) {
 export default function HomePage() {
   const { cars, car, carId, selectCar } = useSelectedCar()
   const { toggleTheme } = useTheme()
+  const {
+    t,
+    distanceUnit,
+    pressureUnit,
+    convertDistance,
+    formatDistanceWithUnit,
+    formatTempWithUnit,
+    formatPressure,
+    formatTime,
+  } = usePreferences()
   const [bouncing, setBouncing] = useState(false)
   const [batteryAnimKey, setBatteryAnimKey] = useState(0)
   const [tireStripOpenCarId, setTireStripOpenCarId] = useState<number | null>(null)
@@ -203,11 +151,61 @@ export default function HomePage() {
       const data = (await response.json()) as VehicleStatus
       if (controller.signal.aborted) return
       setStatusData(data)
-      showToast('车况已同步 · 刚刚')
+      showToast(t('home.syncedJustNow'))
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return
-      showToast('车况同步失败，请稍后重试')
+      showToast(t('home.syncFailed'))
     }
+  }
+
+  const formatParked = (minutes: number | null): string => {
+    if (minutes == null || minutes < 1) return t('home.parkedJustNow')
+    if (minutes < 60) return t('home.parkedMinutes', { m: minutes })
+    const hours = Math.floor(minutes / 60)
+    const mins = minutes % 60
+    if (hours < 48) {
+      return mins > 0
+        ? t('home.parkedHoursMinutes', { h: hours, m: mins })
+        : t('home.parkedHours', { h: hours })
+    }
+    const days = Math.floor(hours / 24)
+    const remHours = hours % 24
+    return remHours > 0
+      ? t('home.parkedDaysHours', { d: days, h: remHours })
+      : t('home.parkedDays', { d: days })
+  }
+
+  const formatPrimaryStatus = (s: VehicleStatus | null): string => {
+    if (!s) return t('home.syncing')
+    const place = s.place || t('common.unknownPlace')
+    if (s.state === 'charging') {
+      const powerText =
+        s.chargerPowerKw != null && s.chargerPowerKw > 0
+          ? t('home.chargingWithPower', { kw: Math.round(s.chargerPowerKw) })
+          : t('home.charging')
+      return `${place} · ${powerText}`
+    }
+    if (s.state === 'driving') return `${place} · ${t('home.driving')}`
+    if (s.state === 'updating') return `${place} · ${t('home.updating')}`
+    const parts = [place]
+    if (s.parkedMinutes != null) {
+      parts.push(formatParked(s.parkedMinutes))
+    }
+    if (s.parkedDrainPct != null) {
+      if (s.parkedDrainPct === 0 && (!s.parkedDrainKwh || s.parkedDrainKwh === 0)) {
+        parts.push(t('home.noDrain'))
+      } else if (s.parkedDrainKwh != null && s.parkedDrainKwh > 0) {
+        parts.push(
+          t('home.drainWithKwh', {
+            pct: s.parkedDrainPct,
+            kwh: s.parkedDrainKwh.toFixed(1),
+          })
+        )
+      } else {
+        parts.push(t('home.drainPct', { pct: s.parkedDrainPct }))
+      }
+    }
+    return parts.join(' · ')
   }
 
   const modelId = inferCarModel(
@@ -218,19 +216,19 @@ export default function HomePage() {
     car?.exterior_color ?? null
   )
   const subtitleParts = [
-    carModelLabel(modelId),
-    car?.exterior_color ? colorTitle(car.exterior_color) : null,
-    car ? trimTitle(car.marketing_name, car.trim_badging) : null,
+    carModelLabel(modelId, t),
+    car?.exterior_color ? colorTitle(car.exterior_color, t) : null,
+    car ? trimTitle(car.marketing_name, car.trim_badging, t) : null,
   ].filter((part): part is string => Boolean(part && part !== '—'))
 
   const isCharging = status?.state === 'charging'
-  const lowTire = getLowTireAlert(status?.tires)
-  const rangeKm = status?.rangeKm != null ? Math.round(status.rangeKm) : null
-  const updatedClock = formatUpdatedClock(status?.date)
+  const lowTire = getLowTireAlert(status?.tires, t)
+  const rangeDisplay = status?.rangeKm != null ? Math.round(convertDistance(status.rangeKm)) : null
+  const updatedClock = status?.date ? formatTime(status.date) : null
   const tempLine = [
-    `车外 ${formatTemp(status?.outsideTemp)}°`,
-    `车内 ${formatTemp(status?.insideTemp)}°`,
-    status?.isClimateOn ? '空调运行中' : null,
+    t('home.outsideTemp', { temp: formatTempWithUnit(status?.outsideTemp, 1) }),
+    t('home.insideTemp', { temp: formatTempWithUnit(status?.insideTemp, 1) }),
+    status?.isClimateOn ? t('home.climateOn') : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -262,7 +260,7 @@ export default function HomePage() {
             )}
           </div>
           <p className="mt-0.5 truncate text-[12px] ink-muted">
-            {subtitleParts.length > 0 ? subtitleParts.join(' · ') : '正在加载车辆信息'}
+            {subtitleParts.length > 0 ? subtitleParts.join(' · ') : t('home.loadingCar')}
           </p>
         </div>
 
@@ -270,7 +268,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="切换明暗主题"
+            aria-label={t('home.toggleTheme')}
             className="flex h-11 w-11 items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60"
           >
             <svg className="hidden h-[19px] w-[19px] dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -291,7 +289,7 @@ export default function HomePage() {
 
           <Link
             href="/settings"
-            aria-label="打开设置"
+            aria-label={t('home.openSettings')}
             className="flex h-11 w-11 items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60"
           >
             <svg className="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -314,8 +312,8 @@ export default function HomePage() {
           />
           <div className="text-right">
             <div className="tabular-nums text-[32px] font-semibold leading-none tracking-[-0.03em] ink-primary">
-              {rangeKm == null ? '—' : rangeKm}
-              <span className="ml-1 text-[12px] font-normal ink-secondary">km</span>
+              {rangeDisplay == null ? '—' : rangeDisplay}
+              <span className="ml-1 text-[12px] font-normal ink-secondary">{distanceUnit}</span>
             </div>
             <Link
               href="/charges?tab=health"
@@ -323,8 +321,8 @@ export default function HomePage() {
             >
               <span>
                 {status?.batteryHealthPct != null
-                  ? `表显续航 · 电池健康 ${status.batteryHealthPct.toFixed(1)}%`
-                  : '表显续航 · 电池健康'}
+                  ? t('home.rangeAndHealth', { pct: status.batteryHealthPct.toFixed(1) })
+                  : t('home.rangeAndHealthFallback')}
               </span>
               <span aria-hidden="true">›</span>
             </Link>
@@ -353,8 +351,8 @@ export default function HomePage() {
               onClick={retryStatus}
               className="inline-flex min-h-[36px] items-center gap-1 px-2 text-[14px] font-medium ink-secondary active:opacity-60"
             >
-              <span>加载失败 ·</span>
-              <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+              <span>{t('common.loadFailed')} ·</span>
+              <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
             </button>
           ) : (
             <p className="text-[14px] font-medium tracking-tight tabular-nums ink-primary">
@@ -380,8 +378,12 @@ export default function HomePage() {
                   <path d="M12 17h.01" />
                 </svg>
                 <span>
-                  {lowTire.primary.label}胎压偏低 {lowTire.primary.value?.toFixed(1)} bar
-                  {lowTire.count > 1 ? `（共 ${lowTire.count} 轮）` : ''}
+                  {t('home.lowTire', {
+                    tire: lowTire.primary.label,
+                    value: formatPressure(lowTire.primary.value),
+                    unit: pressureUnit,
+                  })}
+                  {lowTire.count > 1 ? t('home.lowTireMulti', { count: lowTire.count }) : ''}
                 </span>
                 <span aria-hidden="true">{tireStripOpen ? '▴' : '›'}</span>
               </button>
@@ -396,9 +398,11 @@ export default function HomePage() {
                           className="text-[14px] font-semibold"
                           style={{ color: isLow ? 'var(--accent-red-text)' : 'var(--ink-secondary)' }}
                         >
-                          {tire.value == null ? '—' : tire.value.toFixed(1)}
+                          {formatPressure(tire.value)}
                         </div>
-                        <div className="mt-0.5 text-[12px] ink-muted">{tire.label} bar</div>
+                        <div className="mt-0.5 text-[12px] ink-muted">
+                          {tire.label} {pressureUnit}
+                        </div>
                       </div>
                     )
                   })}
@@ -428,12 +432,12 @@ export default function HomePage() {
                   style={{ background: 'var(--accent-sky)' }}
                 />
                 <span className="truncate">
-                  新版本 v{versionInfo.latestVersion} 可用 · 前往 GitHub 升级 ›
+                  {t('home.updateAvailable', { version: versionInfo.latestVersion })}
                 </span>
               </a>
               <button
                 type="button"
-                aria-label={`忽略 v${versionInfo.latestVersion} 更新提示`}
+                aria-label={t('home.dismissUpdateAria', { version: versionInfo.latestVersion })}
                 onClick={() => dismissUpdateVersion(versionInfo.latestVersion!)}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ink-muted transition-opacity active:opacity-60"
               >
@@ -443,16 +447,20 @@ export default function HomePage() {
           </div>
         ) : null}
         <p className="mb-2.5 text-center text-[11px] tabular-nums ink-muted opacity-75">
-          {updatedClock ? `更新于 ${updatedClock} · 轻点车辆刷新` : '轻点车辆刷新'}
+          {updatedClock && updatedClock !== '—'
+            ? t('home.updatedAt', { time: updatedClock })
+            : t('home.tapToRefresh')}
         </p>
         <div className="flex items-center justify-between pt-3.5 text-[12px] tabular-nums ink-muted hairline-t">
           <span>
-            总里程{' '}
-            {status?.odometerKm == null
-              ? '—'
-              : `${Math.round(status.odometerKm).toLocaleString('zh-CN')} km`}
+            {t('home.odometer', {
+              value:
+                status?.odometerKm == null
+                  ? '—'
+                  : formatDistanceWithUnit(status.odometerKm, 0),
+            })}
           </span>
-          <span>软件 {status?.softwareVersion || '—'}</span>
+          <span>{t('home.software', { version: status?.softwareVersion || '—' })}</span>
         </div>
       </footer>
     </div>

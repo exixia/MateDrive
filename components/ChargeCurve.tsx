@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
+import { usePreferences } from '@/components/PreferencesProvider'
 import type { ChargeSample } from '@/lib/vehicle-data'
 
 const WIDTH = 320
@@ -14,15 +15,6 @@ const Y_BOT = 98
 
 interface TimedSample extends ChargeSample {
   ms: number
-}
-
-function formatClock(ms: number): string {
-  return new Date(ms).toLocaleTimeString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function buildPowerPaths(
@@ -107,6 +99,7 @@ function buildSmoothBatteryPath(
 }
 
 export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
+  const { t, formatTime } = usePreferences()
   const svgRef = useRef<SVGSVGElement>(null)
   const validSamples = useMemo<TimedSample[]>(
     () =>
@@ -121,7 +114,9 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
   if (validSamples.length < 2) {
     return (
       <section className="mt-6 pb-5 hairline-b">
-        <p className="py-6 text-center text-[12px] ink-muted">本次充电采样不足，暂无法绘制曲线</p>
+        <p className="py-6 text-center text-[12px] ink-muted">
+          {t('chargeDetail.insufficientSamples')}
+        </p>
       </section>
     )
   }
@@ -168,8 +163,8 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
   const crossX = scaleX(cur.ms)
   const crossKwY = cur.powerKw != null ? scalePowerY(cur.powerKw) : null
 
-  const t1 = formatClock(startMs + spanMs / 3)
-  const t2 = formatClock(startMs + (spanMs * 2) / 3)
+  const t1 = formatTime(startMs + spanMs / 3)
+  const t2 = formatTime(startMs + (spanMs * 2) / 3)
 
   function updateFromClientX(clientX: number) {
     const svg = svgRef.current
@@ -196,17 +191,17 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
     <section className="mt-6 pb-5 hairline-b">
       <div className="mb-2 flex items-center justify-between gap-2 text-[12px] tabular-nums">
         <span className="font-medium ink-primary">
-          {formatClock(cur.ms)} · {cur.powerKw != null ? `${cur.powerKw.toFixed(1).replace(/\.0$/, '')} kW` : '—'} ·{' '}
+          {formatTime(cur.ms)} · {cur.powerKw != null ? `${cur.powerKw.toFixed(1).replace(/\.0$/, '')} kW` : '—'} ·{' '}
           {cur.battery != null ? `${cur.battery}%` : '—'}
         </span>
         <div className="flex shrink-0 items-center gap-3 text-[11px] ink-muted">
           <span className="inline-flex items-center gap-1">
             <i className="inline-block h-0.5 w-3" style={{ background: 'var(--accent-green)' }} />
-            功率(kW)
+            {t('chargeDetail.powerLegend')}
           </span>
           <span className="inline-flex items-center gap-1">
             <i className="inline-block w-3 border-t border-dashed" style={{ borderColor: 'var(--ink-secondary)' }} />
-            电量(%)
+            {t('chargeDetail.socLegend')}
           </span>
         </div>
       </div>
@@ -217,7 +212,7 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
         className="w-full cursor-ew-resize touch-pan-y select-none"
         fill="none"
         role="img"
-        aria-label="交互式双轴充电曲线"
+        aria-label={t('chargeDetail.curveAria')}
         onPointerDown={(event) => {
           updateFromClientX(event.clientX)
         }}
@@ -269,7 +264,7 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
 
         {/* X 轴时间刻度（起止 + 中间节点） */}
         <text x={X0} y="116" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
-          {formatClock(startMs)}
+          {formatTime(startMs)}
         </text>
         <text x={X0 + (X1 - X0) / 3} y="116" textAnchor="middle" fill="var(--ink-muted)" fontSize="9.5">
           {t1}
@@ -278,7 +273,7 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
           {t2}
         </text>
         <text x={X1} y="116" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
-          {formatClock(endMs)}
+          {formatTime(endMs)}
         </text>
       </svg>
     </section>

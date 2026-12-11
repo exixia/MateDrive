@@ -4,11 +4,14 @@ import { FormEvent, Suspense, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter, useSearchParams } from 'next/navigation'
 import CarIllustration from '@/components/CarIllustration'
+import LanguageSwitch from '@/components/LanguageSwitch'
+import { usePreferences } from '@/components/PreferencesProvider'
 import { APP_VERSION } from '@/lib/version'
 
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { t, translateApiError } = usePreferences()
   const passwordChanged = searchParams.get('changed') === '1'
   const inputRef = useRef<HTMLInputElement>(null)
   const [password, setPassword] = useState('')
@@ -21,7 +24,7 @@ function LoginForm() {
     event.preventDefault()
     const currentPassword = password || inputRef.current?.value || ''
     if (!currentPassword) {
-      setError('请输入登录密码')
+      setError(t('login.enterPassword'))
       inputRef.current?.focus()
       return
     }
@@ -35,7 +38,7 @@ function LoginForm() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        setError(typeof data.error === 'string' ? data.error : '登录失败')
+        setError(translateApiError(data.errorCode, data.error, 'login.failed'))
         return
       }
       if (data.setupStep === 'password') {
@@ -59,7 +62,7 @@ function LoginForm() {
       router.replace(destination)
       router.refresh()
     } catch {
-      setError('登录失败，请检查网络连接')
+      setError(t('login.networkError'))
     } finally {
       setPending(false)
     }
@@ -67,9 +70,14 @@ function LoginForm() {
 
   return (
     <main
-      className="page-enter flex min-h-dvh flex-col px-6 pt-6 pb-[max(24px,env(safe-area-inset-bottom))]"
+      className="page-enter relative flex min-h-dvh flex-col px-6 pt-5 pb-[max(24px,env(safe-area-inset-bottom))]"
       style={{ background: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}
     >
+      {/* 右上角克制的中 / EN 切换开关 */}
+      <div className="mx-auto flex w-full max-w-[440px] justify-end">
+        <LanguageSwitch />
+      </div>
+
       <div className="my-auto mx-auto w-full max-w-[340px] pb-10">
         {/* 轻视觉点缀：复用本地 2D 星空灰 Model Y 矢量车图 */}
         <div className="mb-3">
@@ -96,7 +104,7 @@ function LoginForm() {
               MateDrive
             </h1>
           </div>
-          <p className="mt-1.5 text-[12px] ink-muted">TeslaMate 移动端面板</p>
+          <p className="mt-1.5 text-[12px] ink-muted">{t('login.subtitle')}</p>
         </div>
 
         {/* 无框登录表单 */}
@@ -107,11 +115,11 @@ function LoginForm() {
               className="mb-3 text-center text-[12px] font-medium"
               style={{ color: 'var(--accent-green-text)' }}
             >
-              新密码已保存，请使用新密码重新登录
+              {t('login.passwordChanged')}
             </p>
           ) : null}
           <label className="sr-only" htmlFor="password">
-            登录密码
+            {t('login.passwordLabel')}
           </label>
           <div
             className="flex items-center rounded-lg border transition-[border-color,box-shadow] duration-150"
@@ -122,9 +130,7 @@ function LoginForm() {
                 : focused
                   ? 'var(--ink-primary)'
                   : 'var(--hairline)',
-              boxShadow: focused
-                ? '0 0 0 3px var(--surface-tint)'
-                : 'none',
+              boxShadow: focused ? '0 0 0 3px var(--surface-tint)' : 'none',
             }}
           >
             <input
@@ -133,7 +139,7 @@ function LoginForm() {
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               enterKeyHint="go"
-              placeholder="输入访问密码"
+              placeholder={t('login.passwordPlaceholder')}
               value={password}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
@@ -146,7 +152,7 @@ function LoginForm() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-label={showPassword ? t('login.hidePassword') : t('login.showPassword')}
               aria-pressed={showPassword}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-r-lg ink-muted transition-colors hover:ink-primary active:opacity-60"
             >
@@ -199,14 +205,14 @@ function LoginForm() {
             disabled={pending}
             className="btn-primary mt-4 flex h-[48px] w-full items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-80"
           >
-            {pending ? '正在登录…' : '进入'}
+            {pending ? t('login.submitting') : t('login.submit')}
           </button>
         </form>
       </div>
 
       {/* 极轻底部说明 */}
       <footer className="mt-auto pt-4 text-center text-[12px] tabular-nums ink-muted">
-        MateDrive v{APP_VERSION} · 本地直连 PostgreSQL
+        {t('login.footer', { version: APP_VERSION })}
       </footer>
     </main>
   )

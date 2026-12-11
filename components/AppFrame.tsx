@@ -2,12 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { usePreferences } from '@/components/PreferencesProvider'
 
 const PRIMARY_TABS = [
-  { href: '/', label: '首页', icon: 'home' },
-  { href: '/charges', label: '充电', icon: 'charges' },
-  { href: '/analytics', label: '分析', icon: 'analytics' },
-  { href: '/footprint', label: '足迹', icon: 'footprint' },
+  { href: '/', labelKey: 'nav.home', icon: 'home' },
+  { href: '/charges', labelKey: 'nav.charges', icon: 'charges' },
+  { href: '/analytics', labelKey: 'nav.analytics', icon: 'analytics' },
+  { href: '/footprint', labelKey: 'nav.footprint', icon: 'footprint' },
 ] as const
 
 function isPrimaryTabRoute(pathname: string): boolean {
@@ -61,6 +62,7 @@ function TabIcon({ name }: { name: (typeof PRIMARY_TABS)[number]['icon'] }) {
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const { t } = usePreferences()
   const showDock = isPrimaryTabRoute(pathname)
   const isFullscreenMap = pathname === '/footprint'
   const currentIdx = activeIndex(pathname)
@@ -82,7 +84,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
       {showDock ? (
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(18px,env(safe-area-inset-bottom))]">
           <nav
-            aria-label="主导航"
+            aria-label={t('nav.mainAria')}
             className="pointer-events-auto relative grid w-full max-w-[380px] grid-cols-4 rounded-full p-[5px]"
             style={{
               background: 'var(--dock-bg)',
@@ -113,7 +115,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
                   style={{ color: isActive ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
                 >
                   <TabIcon name={tab.icon} />
-                  <span className="text-[11px] font-medium leading-tight">{tab.label}</span>
+                  <span className="text-[11px] font-medium leading-tight">{t(tab.labelKey)}</span>
                 </Link>
               )
             })}

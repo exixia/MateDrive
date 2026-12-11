@@ -78,7 +78,7 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 - **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive dual-axis power/SoC curves, geofence-based time-of-use (TOU) electricity pricing, manual cost entry, and battery degradation trend estimation from high-SoC samples.
 - **Temperature & Efficiency Analytics**: Filters short-trip noise to analyze average consumption and rated range efficiency across 6 temperature bands (`<-10°C` to `>30°C`, automatically converted for `°F`), paired with 4-axis driving scores and period highlights.
 - **Dual Map Engines (Global Keyless + AMap)**:
-  - **Global Free Map (Default)**: Powered by Leaflet + CARTO/OpenStreetMap (`Dark Matter` / `Positron` auto-synced with theme) — **zero API key required**;
+  - **Global Free Map (Default)**: Powered by Leaflet + OpenStreetMap with automatic light/dark theme styling — **zero API key required**;
   - **AMap / Gaode (Optional for Mainland China)**: Built-in `WGS-84 → GCJ-02` isolation and server-side security key proxy (`/_AMapService/*`);
   - Supports both **City Footprints** (animated flight arcs + hub pulse) and **Trajectory Heatmap** (logarithmic city glow + amber corridor lines), plus an expandable trip drawer.
 - **Bilingual i18n & Smart Unit Localization**: Seamless `English / 简体中文` switching without URL prefixes. Automatically inherits distance (`km` / `mi`), temperature (`°C` / `°F`), and tire pressure (`bar` / `psi`) units from TeslaMate's `settings` table, with manual overrides in Settings alongside currency symbols (`$` / `€` / `£` / `¥` / custom) and 12h/24h time formats.
@@ -145,7 +145,7 @@ docker build -t matedrive:local .
 
 ### 3. Map Provider Configuration
 
-- **Global Users (Default)**: Works immediately with **OpenStreetMap / CARTO**—no API keys or accounts required.
+- **Global Users (Default)**: Works immediately with **OpenStreetMap**—no API keys or accounts required.
 - **Mainland China Users (Optional)**: Switch to **AMap (Gaode)** during setup or in **Settings → Map Provider** and provide your Web JS API Key, Security Key (`jscode`, proxied server-side via `/_AMapService/*`), and Web Service Key (for Chinese reverse geocoding).
 
 ### 4. Reverse Proxy (HTTPS)

@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server'
-import { getLocalAmapConfig, getPublicDbConfigInfo, getSetupState } from '@/lib/app-config'
+import {
+  getLocalAmapConfig,
+  getLocalPreferencesConfig,
+  getPublicDbConfigInfo,
+  getSetupState,
+} from '@/lib/app-config'
+import { resolveEffectiveMapProvider } from '@/lib/preferences-server'
 import { getSetting } from '@/lib/settings'
 
 function mask(value: string | null): string | null {
@@ -21,11 +27,15 @@ export async function GET() {
       localAmap.webKeyEncrypted ??
       (setup.dbConfigured ? await getSetting('amap_web_key').catch(() => null) : null)
 
+    const storedPrefs = getLocalPreferencesConfig()
+    const mapProvider = await resolveEffectiveMapProvider(storedPrefs)
+
     return NextResponse.json({
       mustChangePassword: setup.mustChangePassword,
       dbConfigured: setup.dbConfigured,
       usingEnvDb: setup.usingEnvDb,
       db,
+      mapProvider,
       amap: {
         jsKeyMask: mask(jsKey),
         securityConfigured: Boolean(security),

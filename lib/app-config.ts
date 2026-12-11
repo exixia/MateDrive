@@ -28,6 +28,20 @@ export interface StoredAmapConfig {
   webKeyEncrypted?: string
 }
 
+export type MapProvider = 'osm' | 'amap'
+export type LengthUnitPref = 'auto' | 'km' | 'mi'
+export type TempUnitPref = 'auto' | 'C' | 'F'
+export type TimeFormatPref = 'auto' | '24h' | '12h'
+
+export interface StoredPreferencesConfig {
+  locale?: string
+  distanceUnit?: LengthUnitPref
+  temperatureUnit?: TempUnitPref
+  currency?: string
+  timeFormat?: TimeFormatPref
+  mapProvider?: MapProvider
+}
+
 export interface LocalAppConfig {
   version: 1
   passwordHash?: string
@@ -36,6 +50,7 @@ export interface LocalAppConfig {
   dbConfigured: boolean
   db?: StoredDbConfig
   amap?: StoredAmapConfig
+  preferences?: StoredPreferencesConfig
   updatedAt: string
 }
 
@@ -209,6 +224,7 @@ export function readLocalConfigFile(): LocalAppConfig | null {
       dbConfigured: Boolean(parsed.dbConfigured && parsed.db?.host),
       db: parsed.db,
       amap: parsed.amap,
+      preferences: parsed.preferences,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     }
     globalForConfig.__matedriveConfigCache = { mtimeMs: stat.mtimeMs, data: normalized }
@@ -393,6 +409,7 @@ export function updateLocalConfig(updater: (current: LocalAppConfig) => LocalApp
     ...base,
     db: base.db ? { ...base.db } : undefined,
     amap: base.amap ? { ...base.amap } : undefined,
+    preferences: base.preferences ? { ...base.preferences } : undefined,
   })
   writeLocalConfigFile(next)
   return next
@@ -483,4 +500,40 @@ export function getLocalAmapConfig(): {
     securityEncrypted: config?.amap?.securityEncrypted?.trim() || null,
     webKeyEncrypted: config?.amap?.webKeyEncrypted?.trim() || null,
   }
+}
+
+export function getLocalPreferencesConfig(): StoredPreferencesConfig {
+  const config = readLocalConfigFile()
+  return config?.preferences ? { ...config.preferences } : {}
+}
+
+export function saveLocalPreferencesConfig(
+  input: Partial<StoredPreferencesConfig>
+): LocalAppConfig {
+  return updateLocalConfig((current) => {
+    const nextPrefs: StoredPreferencesConfig = { ...(current.preferences ?? {}) }
+    if (typeof input.locale === 'string' && input.locale.trim()) {
+      nextPrefs.locale = input.locale.trim()
+    }
+    if (input.distanceUnit === 'auto' || input.distanceUnit === 'km' || input.distanceUnit === 'mi') {
+      nextPrefs.distanceUnit = input.distanceUnit
+    }
+    if (input.temperatureUnit === 'auto' || input.temperatureUnit === 'C' || input.temperatureUnit === 'F') {
+      nextPrefs.temperatureUnit = input.temperatureUnit
+    }
+    if (typeof input.currency === 'string') {
+      const trimmed = input.currency.trim()
+      nextPrefs.currency = trimmed ? trimmed.slice(0, 8) : 'auto'
+    }
+    if (input.timeFormat === 'auto' || input.timeFormat === '24h' || input.timeFormat === '12h') {
+      nextPrefs.timeFormat = input.timeFormat
+    }
+    if (input.mapProvider === 'osm' || input.mapProvider === 'amap') {
+      nextPrefs.mapProvider = input.mapProvider
+    }
+    return {
+      ...current,
+      preferences: nextPrefs,
+    }
+  })
 }

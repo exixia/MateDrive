@@ -347,3 +347,35 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Leaflet 层级隔离、自定义标记、极简归属条与深浅主题瓦片调色 */
+.leaflet-container {
+  isolation: isolate;
+  z-index: 0 !important;
+  background: var(--canvas-bg) !important;
+}
+
+.md-osm-light .leaflet-tile-pane {
+  filter: grayscale(0.55) brightness(1.03) contrast(0.92);
+}
+
+.md-osm-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.92) saturate(0.35);
+}
+
+.md-leaflet-pin {
+  background: transparent !important;
+  border: none !important;
+}
+
+.leaflet-container .leaflet-control-attribution {
+  background: transparent !important;
+  color: var(--ink-muted) !important;
+  font-size: 9px !important;
+  opacity: 0.65;
+  padding: 2px 6px !important;
+}
+
+.leaflet-container .leaflet-control-attribution a {
+  color: inherit !important;
+}

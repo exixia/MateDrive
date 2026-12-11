@@ -73,15 +73,22 @@ flowchart TD
 | `/api/analytics` | `GET` | 周期原生摘要、温度-能耗 6 温区分桶分析（含 `<-10°` / `-10~0°`）、驾驶评分聚合与亮点行程 |
 | `/api/footprint` | `GET` | 归一化城市足迹聚合（含访问次数、总里程、经纬度）与命中部分索引 `positions_car_id_date__ideal_battery_range_km_IS_NOT_NULL_index` 的轨迹点位 |
 | `/api/geofences` | `GET` | 只读读取 TeslaMate 原库 `geofences` 列表供设置页配置峰谷规则 |
-| `/api/settings` | `GET` / `PUT` | 读取/更新密码、高德密钥、数据库连接（热重载）、峰谷电价规则与车型底图覆盖配置 |
-| `/api/map-config` | `GET` | 返回高德 JS API Key 供前端按需加载高德 JS SDK |
+| `/api/settings` | `GET` / `PUT` | 读取/更新密码、高德密钥、数据库连接（热重载）、语言与单位偏好、地图源、峰谷电价规则与车型底图覆盖配置 |
+| `/api/preferences` | `GET` / `PUT` | 读取/更新界面语言、里程/温度/货币/时间制及地图源偏好，自动同步 `md_locale` Cookie 与 `/app/data/config.json` |
+| `/api/map-config` | `GET` | 返回当前地图引擎（`osm` / `amap`）与高德 JS API Key |
 | `/_AMapService/*` | `GET` / `POST` | 通过 `next.config.js` 重写至 `app/amap-service/[...path]/route.ts`，服务端解密注入 `jscode` 后转发至高德接口 |
 
 ## 4. 零 `.env` 持久化与动态连接池
 
 - **本地配置目录（`lib/app-config.ts`）**：默认读写 `/app/data`（本地开发为 `./data`，可通过 `MATEDRIVE_DATA_DIR` 覆盖），所有文件采用临时文件 + `rename` 原子写入与 `0600` 权限：
   - `.secret`：未提供 `MATEDRIVE_SECRET` 时自动生成 32 字节随机十六进制主密钥。
-  - `config.json`：保存登录密码 scrypt 哈希、`mustChangePassword` 标志、`sessionVersion`，以及使用 AES-256-GCM 加密的数据库连接配置与高德密钥。
+  - `config.json`：保存登录密码 scrypt 哈希、`mustChangePassword` 标志、`sessionVersion`、使用 AES-256-GCM 加密的数据库连接配置与高德密钥，以及 `preferences`（界面语言、里程/温度/货币/时间制、地图引擎）。
+- **轻量级国际化与单位体系（`lib/i18n/`、`lib/units.ts`、`lib/teslamate-settings.ts`）**：
+  - 无 URL 路由前缀，采用 `locales/zh.json`、`locales/en.json` + 中央语言注册表 `SUPPORTED_LOCALES` + React Context（`PreferencesProvider`），在 `app/layout.tsx` 服务端结合 `config.json`、`md_locale` Cookie 与 `Accept-Language` 完成首屏 SSR 解析，避免闪烁；后期新增语种仅需新增 `locales/<lang>.json` 并在注册表追加一行。
+  - 默认只读继承 TeslaMate `settings` 表的 `unit_of_length`、`unit_of_temperature`、`unit_of_pressure`（缺失时按 `mi→psi`/`km→bar` 兜底），支持在设置页覆写并即时生效；时间与数字统一使用原生 `Intl.DateTimeFormat` / `Intl.NumberFormat`。
+- **双引擎多地图源切换（`components/maps/`）**：
+  - 所有后端 API 与数据库查询严格保持原始 WGS-84 坐标；仅在 `AmapCanvas.tsx` / `AmapTripMap.tsx` 内部执行 `WGS-84 → GCJ-02` 偏移转换。
+  - `FootprintMapCanvas.tsx` 与 `TripMap.tsx` 通过 `next/dynamic({ ssr: false })` 按需加载高德或免 Key 的 `LeafletCanvas.tsx` / `LeafletTripMap.tsx`（OpenStreetMap 瓦片 + 明暗主题滤镜自适应，自定义 Canvas 图层 1:1 复刻城市流动贝塞尔飞线、枢纽呼吸光环、离屏密度热力光晕与琥珀橙发光走廊线，并支持屏幕空间标签防碰撞）。
 - **环境变量兜底兼容**：若显式传入 `DB_HOST` / `MATEDRIVE_PASSWORD` / `MATEDRIVE_SECRET`，服务端自动读取并跳过对应初始化步骤。
 - **连接池热重载（`lib/database.ts`）**：通过延迟初始化的 `getPool()` 与 `pool` Proxy 替代启动写死连接池；用户在引导页或设置页修改数据库参数后调用 `resetPool()` 平滑释放旧池并清空服务端缓存，无需重启容器。
 

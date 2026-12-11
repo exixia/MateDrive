@@ -3,18 +3,19 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import DateFilterSheet from '@/components/DateFilterSheet'
+import { usePreferences } from '@/components/PreferencesProvider'
 import Stat from '@/components/Stat'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useGlobalDateRange } from '@/hooks/use-date-range'
 import { useSelectedCar } from '@/hooks/use-selected-car'
 import type { AnalyticsResponse } from '@/app/api/analytics/route'
 
-function scoreTag(score: number | null): string {
-  if (score == null) return '待评分'
-  if (score >= 90) return '平稳高效'
-  if (score >= 80) return '良好'
-  if (score >= 70) return '一般'
-  return '偏激进'
+function scoreTagKey(score: number | null): string {
+  if (score == null) return 'analytics.tagPending'
+  if (score >= 90) return 'analytics.tagSmooth'
+  if (score >= 80) return 'analytics.tagGood'
+  if (score >= 70) return 'analytics.tagFair'
+  return 'analytics.tagAggressive'
 }
 
 function scoreBarColor(score: number | null): string {
@@ -40,6 +41,17 @@ function topRoundedBarPath(x: number, y: number, w: number, h: number, r = 5): s
 export default function AnalyticsPage() {
   const { carId } = useSelectedCar()
   const { preset, from, to } = useGlobalDateRange()
+  const {
+    t,
+    tPlural,
+    distanceUnit,
+    efficiencyUnit,
+    formatDistance,
+    formatDistanceWithUnit,
+    formatEfficiency,
+    formatEfficiencyWithUnit,
+    formatTempBucket,
+  } = usePreferences()
   const [selectedTempState, setSelectedTempState] = useState<{ key: string; idx: number | null }>({
     key: '',
     idx: null,
@@ -81,11 +93,25 @@ export default function AnalyticsPage() {
     return bestIdx
   })()
 
-  const activeTempIdx =
-    selectedTempIdx != null && selectedTempIdx < buckets.length ? selectedTempIdx : defaultTempIdx
-  const selBucket = buckets[activeTempIdx] ?? buckets[0]
+  const displayBuckets = buckets.map((b) => ({
+    ...b,
+    displayLabel: formatTempBucket(b.id),
+    displayEff: formatEfficiency(b.avgWhPerKm),
+  }))
 
-  const maxWh = Math.max(200, Math.ceil(Math.max(160, ...buckets.map((b) => b.avgWhPerKm ?? 0)) / 40) * 40)
+  const activeTempIdx =
+    selectedTempIdx != null && selectedTempIdx < displayBuckets.length
+      ? selectedTempIdx
+      : defaultTempIdx
+  const selBucket = displayBuckets[activeTempIdx] ?? displayBuckets[0]
+
+  const baseMaxEff = distanceUnit === 'mi' ? 320 : 200
+  const stepEff = distanceUnit === 'mi' ? 60 : 40
+  const maxWh = Math.max(
+    baseMaxEff,
+    Math.ceil(Math.max(baseMaxEff * 0.8, ...displayBuckets.map((b) => b.displayEff ?? 0)) / stepEff) *
+      stepEff
+  )
   const validRates = buckets.map((b) => b.rangeEfficiencyPct).filter((v): v is number => v != null)
   const minRate = validRates.length > 0 ? Math.max(40, Math.floor((Math.min(...validRates) - 10) / 10) * 10) : 50
   const maxRate = validRates.length > 0 ? Math.min(130, Math.ceil((Math.max(...validRates) + 8) / 10) * 10) : 110
@@ -115,29 +141,42 @@ export default function AnalyticsPage() {
 
   const driving = data?.driving
   const scoreDims = [
-    { name: '加速', val: driving?.acceleration ?? null },
-    { name: '刹车', val: driving?.braking ?? null },
-    { name: '平稳度', val: driving?.smoothness ?? null },
-    { name: '能效', val: driving?.efficiency ?? null },
+    { name: t('driving.acceleration'), val: driving?.acceleration ?? null },
+    { name: t('driving.braking'), val: driving?.braking ?? null },
+    { name: t('driving.smoothness'), val: driving?.smoothness ?? null },
+    { name: t('driving.efficiency'), val: driving?.efficiency ?? null },
   ]
 
   const mostEfficient = data?.highlights.mostEfficient ?? null
   const longest = data?.highlights.longest ?? null
+  const summaryAvgEff = formatEfficiency(summary?.avgWhPerKm)
 
   return (
     <div className="page-enter pt-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-[22px] font-semibold ink-primary">分析</h1>
+        <h1 className="text-[22px] font-semibold ink-primary">{t('analytics.title')}</h1>
         <DateFilterSheet onSelect={() => setSelectedTempState({ key: '', idx: null })} />
       </div>
 
       {/* 100% 原生准确四项摘要（无卡片包裹，纯细线分隔） */}
       <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 pb-5 tabular-nums hairline-b">
-        <Stat label="总里程" value={summary ? summary.totalDistanceKm.toFixed(1) : '—'} unit="km" />
-        <Stat label="行程次数" value={summary ? summary.tripCount : '—'} unit="次" />
-        <Stat label="综合能耗" value={summary?.avgWhPerKm != null ? summary.avgWhPerKm : '—'} unit="Wh/km" />
         <Stat
-          label="续航达成率"
+          label={t('analytics.totalDistance')}
+          value={summary ? formatDistance(summary.totalDistanceKm, 1) : '—'}
+          unit={distanceUnit}
+        />
+        <Stat
+          label={t('analytics.tripCount')}
+          value={summary ? summary.tripCount : '—'}
+          unit={t('analytics.tripUnit') || undefined}
+        />
+        <Stat
+          label={t('analytics.avgEfficiency')}
+          value={summaryAvgEff != null ? summaryAvgEff : '—'}
+          unit={efficiencyUnit}
+        />
+        <Stat
+          label={t('analytics.rangeEfficiency')}
           value={summary?.rangeEfficiencyPct != null ? summary.rangeEfficiencyPct : '—'}
           unit="%"
           accentColor={summary?.rangeEfficiencyPct != null ? 'var(--accent-green-text)' : undefined}
@@ -152,8 +191,8 @@ export default function AnalyticsPage() {
             onClick={retryAnalytics}
             className="inline-flex min-h-[36px] items-center gap-1 px-3 text-[14px] ink-secondary active:opacity-60"
           >
-            <span>加载失败 ·</span>
-            <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+            <span>{t('common.loadFailed')} ·</span>
+            <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
           </button>
         </div>
       ) : null}
@@ -161,15 +200,15 @@ export default function AnalyticsPage() {
       {/* 模块一：温度与能耗关联分析 */}
       <section className="mt-5 pb-5 hairline-b">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-[16px] font-semibold ink-primary">温度与能耗</h2>
+          <h2 className="text-[16px] font-semibold ink-primary">{t('analytics.tempAndEff')}</h2>
           <div className="flex items-center gap-3 text-[12px] ink-muted">
             <span className="inline-flex items-center gap-1">
               <i className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--accent-sky)' }} />
-              能耗 (左轴)
+              {t('analytics.legendEff')}
             </span>
             <span className="inline-flex items-center gap-1">
               <i className="inline-block h-0.5 w-3" style={{ background: 'var(--accent-green)' }} />
-              达成率 (右轴)
+              {t('analytics.legendRate')}
             </span>
           </div>
         </div>
@@ -177,19 +216,25 @@ export default function AnalyticsPage() {
         <p className="mb-3 text-[12px] tabular-nums ink-secondary">
           {selBucket.trips > 0 ? (
             <>
-              {selBucket.label} · {selBucket.trips} 次有效行程 ·{' '}
-              <strong className="font-medium ink-primary">{selBucket.avgWhPerKm ?? '—'} Wh/km</strong> · 达成率{' '}
+              {tPlural('analytics.bucketSummary', selBucket.trips, { label: selBucket.displayLabel })}
+              <strong className="font-medium ink-primary">
+                {selBucket.displayEff != null ? `${selBucket.displayEff} ${efficiencyUnit}` : '—'}
+              </strong>{' '}
+              · {t('analytics.bucketRate')}{' '}
               <strong className="font-medium ink-primary">
                 {selBucket.rangeEfficiencyPct != null ? `${selBucket.rangeEfficiencyPct}%` : '—'}
               </strong>
             </>
           ) : (
-            `${selBucket.label} · 该温区暂无 ≥3km 有效行程`
+            t('analytics.bucketEmpty', {
+              label: selBucket.displayLabel,
+              minDist: formatDistanceWithUnit(3, 0),
+            })
           )}
         </p>
 
-        <svg viewBox="0 0 320 120" className="w-full" fill="none" role="img" aria-label="温度与能耗关联图">
-          {/* 左 Y 轴（能耗 Wh/km） */}
+        <svg viewBox="0 0 320 120" className="w-full" fill="none" role="img" aria-label={t('analytics.chartAria')}>
+          {/* 左 Y 轴 */}
           <text x="27" y={plotTop + 4} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
             {maxWh}
           </text>
@@ -216,12 +261,12 @@ export default function AnalyticsPage() {
           <line x1={plotX0} y1={(plotTop + plotBottom) / 2} x2={plotX1} y2={(plotTop + plotBottom) / 2} stroke="var(--hairline)" strokeDasharray="3 3" />
           <line x1={plotX0} y1={plotBottom} x2={plotX1} y2={plotBottom} stroke="var(--hairline)" />
 
-          {buckets.map((bucket, idx) => {
+          {displayBuckets.map((bucket, idx) => {
             const centerX = plotX0 + (idx + 0.5) * colWidth
             const barX = centerX - barWidth / 2
             const h =
-              bucket.avgWhPerKm != null
-                ? Math.max(8, Math.round((Math.min(bucket.avgWhPerKm, maxWh) / maxWh) * (plotH - 4)))
+              bucket.displayEff != null
+                ? Math.max(8, Math.round((Math.min(bucket.displayEff, maxWh) / maxWh) * (plotH - 4)))
                 : 4
             const y = plotBottom - h
             const isSel = idx === activeTempIdx
@@ -230,7 +275,7 @@ export default function AnalyticsPage() {
                 key={bucket.id}
                 role="button"
                 tabIndex={0}
-                aria-label={`${bucket.label}，${bucket.trips} 次行程${bucket.avgWhPerKm != null ? `，能耗 ${bucket.avgWhPerKm} Wh/km` : ''}${bucket.rangeEfficiencyPct != null ? `，达成率 ${bucket.rangeEfficiencyPct}%` : ''}`}
+                aria-label={`${bucket.displayLabel} ${bucket.trips} ${bucket.displayEff != null ? `${bucket.displayEff} ${efficiencyUnit}` : ''}`}
                 aria-pressed={isSel}
                 className="cursor-pointer"
                 onClick={() => setSelectedTempState({ key: cacheKey ?? '', idx })}
@@ -245,17 +290,17 @@ export default function AnalyticsPage() {
                 <path
                   d={topRoundedBarPath(barX, y, barWidth, h, 5)}
                   fill="var(--accent-sky)"
-                  opacity={bucket.avgWhPerKm == null ? 0.12 : isSel ? 0.88 : 0.28}
+                  opacity={bucket.displayEff == null ? 0.12 : isSel ? 0.88 : 0.28}
                 />
                 <text
                   x={centerX}
                   y="113"
                   textAnchor="middle"
                   fill={isSel ? 'var(--ink-primary)' : 'var(--ink-muted)'}
-                  fontSize="10"
+                  fontSize="9.5"
                   fontWeight={isSel ? '600' : '400'}
                 >
-                  {bucket.label}
+                  {bucket.displayLabel}
                 </text>
               </g>
             )
@@ -291,10 +336,10 @@ export default function AnalyticsPage() {
       <section className="mt-5">
         <div className="mb-4 flex items-baseline justify-between">
           <div>
-            <h2 className="text-[16px] font-semibold ink-primary">驾驶分析</h2>
+            <h2 className="text-[16px] font-semibold ink-primary">{t('analytics.drivingTitle')}</h2>
             {driving && driving.scoredTrips > 0 ? (
               <p className="mt-0.5 text-[12px] tabular-nums ink-muted">
-                基于周期内 {driving.scoredTrips} 次已评行程聚合
+                {tPlural('analytics.scoredTrips', driving.scoredTrips)}
               </p>
             ) : null}
           </div>
@@ -306,7 +351,9 @@ export default function AnalyticsPage() {
               {driving?.overall != null ? driving.overall : '—'}
             </span>
             <span className="ml-1 text-[12px] ink-muted">
-              {driving?.overall != null ? `分 · ${scoreTag(driving.overall)}` : '暂无评分样本'}
+              {driving?.overall != null
+                ? t('analytics.scoreSuffix', { tag: t(scoreTagKey(driving.overall)) })
+                : t('analytics.noScoreSamples')}
             </span>
           </div>
         </div>
@@ -314,7 +361,7 @@ export default function AnalyticsPage() {
         <div className="mb-2 space-y-3 pb-2">
           {scoreDims.map((dim) => (
             <div key={dim.name} className="flex items-center gap-3 text-[14px] tabular-nums">
-              <span className="w-12 text-[12px] ink-secondary">{dim.name}</span>
+              <span className="w-16 shrink-0 text-[12px] ink-secondary">{dim.name}</span>
               <div
                 className="h-1.5 flex-1 overflow-hidden rounded-full"
                 style={{ background: 'var(--surface-tint)' }}
@@ -332,9 +379,7 @@ export default function AnalyticsPage() {
             </div>
           ))}
           {driving && driving.scoredTrips === 0 ? (
-            <p className="pt-1 text-[12px] ink-muted">
-              打开任意行程详情页后会自动计算并缓存该次驾驶评分，随后自动汇总到此处。
-            </p>
+            <p className="pt-1 text-[12px] ink-muted">{t('analytics.scoreHint')}</p>
           ) : null}
         </div>
 
@@ -347,13 +392,18 @@ export default function AnalyticsPage() {
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">
-                <div className="text-[14px] font-medium ink-primary">最省电行程</div>
+                <div className="text-[14px] font-medium ink-primary">
+                  {t('analytics.mostEfficient')}
+                </div>
                 <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
-                  {mostEfficient.startAddress} → {mostEfficient.endAddress} · {mostEfficient.distanceKm} km
+                  {mostEfficient.startAddress} → {mostEfficient.endAddress} ·{' '}
+                  {formatDistanceWithUnit(mostEfficient.distanceKm, 1)}
                 </div>
               </div>
               <div className="shrink-0 text-[12px] font-medium tabular-nums ink-primary">
-                {mostEfficient.whPerKm != null ? `${mostEfficient.whPerKm} Wh/km ›` : '查看 ›'}
+                {mostEfficient.whPerKm != null
+                  ? `${formatEfficiencyWithUnit(mostEfficient.whPerKm)} ›`
+                  : `${t('common.view')} ›`}
               </div>
             </Link>
           ) : null}
@@ -365,20 +415,20 @@ export default function AnalyticsPage() {
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">
-                <div className="text-[14px] font-medium ink-primary">最长行程</div>
+                <div className="text-[14px] font-medium ink-primary">{t('analytics.longest')}</div>
                 <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
                   {longest.startAddress} → {longest.endAddress}
-                  {longest.whPerKm != null ? ` · ${longest.whPerKm} Wh/km` : ''}
+                  {longest.whPerKm != null ? ` · ${formatEfficiencyWithUnit(longest.whPerKm)}` : ''}
                 </div>
               </div>
               <div className="shrink-0 text-[12px] font-medium tabular-nums ink-primary">
-                {longest.distanceKm} km ›
+                {formatDistanceWithUnit(longest.distanceKm, 1)} ›
               </div>
             </Link>
           ) : null}
 
           {!mostEfficient && !longest ? (
-            <p className="py-8 text-center text-[14px] ink-muted">该时间段暂无亮点行程</p>
+            <p className="py-8 text-center text-[14px] ink-muted">{t('analytics.noHighlights')}</p>
           ) : null}
         </div>
       </section>

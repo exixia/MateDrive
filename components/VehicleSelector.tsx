@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePreferences } from '@/components/PreferencesProvider'
 import {
   Select,
   SelectContent,
@@ -31,6 +32,7 @@ export default function VehicleSelector({
   selectedCarId: propSelectedCarId,
   onSelect,
 }: VehicleSelectorProps = {}) {
+  const { t } = usePreferences()
   const controlled = propCars !== undefined
   const [internalCars, setInternalCars] = useState<SelectedCar[]>([])
   const [internalSelectedCarId, setInternalSelectedCarId] = useState<number | null>(null)
@@ -97,12 +99,12 @@ export default function VehicleSelector({
     <div className="inline-block">
       <Select value={selectedCarId?.toString() || ''} onValueChange={handleCarChange}>
         <SelectTrigger className="h-auto w-auto gap-1 border-0 bg-transparent p-0 text-[22px] font-semibold tracking-[-0.02em] ink-primary shadow-none focus:ring-0">
-          <SelectValue placeholder="选择车辆" />
+          <SelectValue placeholder={t('common.selectVehicle')} />
         </SelectTrigger>
         <SelectContent>
           {cars.map((car) => (
             <SelectItem key={car.id} value={car.id.toString()}>
-              {car.name || `车辆 ${car.id}`}
+              {car.name || t('common.vehicleFallback', { id: car.id })}
             </SelectItem>
           ))}
         </SelectContent>

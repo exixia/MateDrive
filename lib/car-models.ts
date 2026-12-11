@@ -103,7 +103,12 @@ export function inferCarModel(
   return 'model-y'
 }
 
-export function carModelLabel(id: string): string {
+export function carModelLabel(id: string, t?: (key: string) => string): string {
   const normalized = normalizeCarModelId(id) || 'model-y'
+  if (t) {
+    const key = `car.model.${normalized}`
+    const translated = t(key)
+    if (translated !== key) return translated
+  }
   return CAR_MODELS.find((model) => model.id === normalized)?.label || 'Model Y'
 }

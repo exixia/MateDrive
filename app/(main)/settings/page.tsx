@@ -4,12 +4,23 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import InstallPrompt from '@/components/InstallPrompt'
+import { usePreferences } from '@/components/PreferencesProvider'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
-import { CAR_MODELS, inferCarModel } from '@/lib/car-models'
+import type {
+  LengthUnitPref,
+  MapProvider,
+  StoredPreferencesConfig,
+  TempUnitPref,
+  TimeFormatPref,
+} from '@/lib/app-config'
+import { CAR_MODELS, carModelLabel, inferCarModel } from '@/lib/car-models'
 import { clearClientCaches } from '@/lib/client-cache'
+import { getLocaleMeta, SUPPORTED_LOCALES } from '@/lib/i18n/config'
+import type { PreferencesSnapshot } from '@/lib/preferences-server'
 import type { TariffRulesMap, TariffSegment } from '@/lib/tariff'
+import { PRESET_CURRENCIES } from '@/lib/units'
 import { APP_VERSION, getGithubRepoUrl, type VersionInfo } from '@/lib/version'
 
 interface GeofenceItem {
@@ -36,6 +47,15 @@ interface DbState {
 export default function SettingsPage() {
   const router = useRouter()
   const { cars } = useSelectedCar()
+  const {
+    locale,
+    preferences,
+    teslamateDefaults,
+    currency,
+    t,
+    translateApiError,
+    applyPreferencesSnapshot,
+  } = usePreferences()
   const { data: versionInfo } = useCachedFetch<VersionInfo>(
     'app-version',
     '/api/version',
@@ -66,6 +86,16 @@ export default function SettingsPage() {
   const [dbUser, setDbUser] = useState('teslamate')
   const [dbPassword, setDbPassword] = useState('')
   const [dbTesting, setDbTesting] = useState(false)
+
+  const isPresetOrAutoCurrency = (val: string) =>
+    val === 'auto' || (PRESET_CURRENCIES as readonly string[]).includes(val)
+
+  const [customCurrencyMode, setCustomCurrencyMode] = useState(
+    () => !isPresetOrAutoCurrency(preferences.currency)
+  )
+  const [customCurrencyDraft, setCustomCurrencyDraft] = useState(
+    () => (isPresetOrAutoCurrency(preferences.currency) ? '' : preferences.currency)
+  )
 
   const [geofences, setGeofences] = useState<GeofenceItem[]>([])
   const [selectedGeoId, setSelectedGeoId] = useState<string>('')
@@ -101,6 +131,7 @@ export default function SettingsPage() {
         amap?: AmapState
         tariffRules?: TariffRulesMap
         carModelOverrides?: Record<string, string>
+        resolvedPreferences?: PreferencesSnapshot
       },
       geoList: GeofenceItem[] | null
     ) => {
@@ -123,6 +154,14 @@ export default function SettingsPage() {
       setPriceDrafts({})
       setModelOverrides(settingsData.carModelOverrides || {})
 
+      if (settingsData.resolvedPreferences) {
+        void applyPreferencesSnapshot(settingsData.resolvedPreferences)
+        const cur = settingsData.resolvedPreferences.preferences.currency
+        const isCustom = !isPresetOrAutoCurrency(cur)
+        setCustomCurrencyMode(isCustom)
+        if (isCustom) setCustomCurrencyDraft(cur)
+      }
+
       if (geoList) {
         setGeofences(geoList)
         setSelectedGeoId((prev) => {
@@ -132,7 +171,7 @@ export default function SettingsPage() {
         })
       }
     },
-    []
+    [applyPreferencesSnapshot]
   )
 
   const loadAll = useCallback(async () => {
@@ -147,9 +186,9 @@ export default function SettingsPage() {
         applyLoadedSettings(data, Array.isArray(geoList) ? geoList : null)
       }
     } catch {
-      showToast('设置读取失败')
+      showToast(t('settings.loadFailed'))
     }
-  }, [applyLoadedSettings, showToast])
+  }, [applyLoadedSettings, showToast, t])
 
   useEffect(() => {
     let cancelled = false
@@ -164,7 +203,7 @@ export default function SettingsPage() {
       .catch(() => {
         if (!cancelled) {
           setAmapLoaded(true)
-          showToast('设置读取失败')
+          showToast(t('settings.loadFailed'))
         }
       })
       .finally(() => {
@@ -175,9 +214,12 @@ export default function SettingsPage() {
       cancelled = true
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
     }
-  }, [applyLoadedSettings, showToast])
+  }, [applyLoadedSettings, showToast, t])
 
-  async function savePayload(body: Record<string, unknown>, successText: string): Promise<boolean> {
+  async function savePayload(
+    body: Record<string, unknown>,
+    successText: string
+  ): Promise<{ ok: boolean; data?: any }> {
     setSaving(true)
     try {
       const response = await fetch('/api/settings', {
@@ -187,17 +229,27 @@ export default function SettingsPage() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        showToast(data.error || '保存失败')
-        return false
+        showToast(translateApiError(data.errorCode, data.error, 'common.saveFailed'))
+        return { ok: false }
+      }
+      if (data.resolvedPreferences) {
+        await applyPreferencesSnapshot(data.resolvedPreferences as PreferencesSnapshot)
       }
       showToast(successText)
-      return true
+      return { ok: true, data }
     } catch {
-      showToast('保存失败，请检查网络')
-      return false
+      showToast(t('common.saveFailedNetwork'))
+      return { ok: false }
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleUpdatePreference(
+    patch: Partial<StoredPreferencesConfig>,
+    toastKey = 'settings.prefsSaved'
+  ) {
+    await savePayload({ preferences: patch }, t(toastKey))
   }
 
   const currentGeoRules: TariffSegment[] = selectedGeoId ? tariffRules[selectedGeoId] || [] : []
@@ -219,24 +271,35 @@ export default function SettingsPage() {
     if (!selectedGeoId) return
     if (currentGeoRules.length === 0) {
       updateCurrentGeoRules([
-        { id: `r-${Date.now()}`, label: '谷电', start: '22:00', end: '08:00', price: 0.35 },
+        {
+          id: `r-${Date.now()}`,
+          label: t('settings.tariffValley'),
+          start: '22:00',
+          end: '08:00',
+          price: 0.35,
+        },
       ])
       return
     }
     if (currentGeoRules.length === 1) {
       updateCurrentGeoRules([
         ...currentGeoRules,
-        { id: `r-${Date.now()}`, label: '峰电', start: '08:00', end: '22:00', price: 0.65 },
+        {
+          id: `r-${Date.now()}`,
+          label: t('settings.tariffPeak'),
+          start: '08:00',
+          end: '22:00',
+          price: 0.65,
+        },
       ])
       return
     }
-    // 添加第 3 条时段时，如存在默认 08:00-22:00 峰电，自动拆分为不重叠的 08:00-12:00 + 12:00-18:00
     const nextList = currentGeoRules.map((seg) =>
       seg.start === '08:00' && seg.end === '22:00' ? { ...seg, end: '12:00' } : seg
     )
     nextList.push({
       id: `r-${Date.now()}`,
-      label: '平电',
+      label: t('settings.tariffFlat'),
       start: '12:00',
       end: '18:00',
       price: 0.5,
@@ -245,7 +308,6 @@ export default function SettingsPage() {
   }
 
   async function handleSaveTariff() {
-    // 合并所有未失焦/编辑中的单价草稿并校验
     const merged: TariffRulesMap = {}
     for (const [geoId, list] of Object.entries(tariffRules)) {
       const nextList: TariffSegment[] = []
@@ -253,12 +315,13 @@ export default function SettingsPage() {
         const draftKey = `${geoId}:${seg.id}`
         const raw = priceDrafts[draftKey]
         const parsedPrice = raw !== undefined ? Number(raw.trim()) : seg.price
+        const segLabel = seg.label || t('settings.tariffSegmentFallback')
         if (raw !== undefined && raw.trim() === '') {
-          showToast(`请填写时段「${seg.label || '时段'}」的电价`)
+          showToast(t('settings.tariffPriceRequired', { label: segLabel }))
           return
         }
         if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 100) {
-          showToast(`时段「${seg.label || '时段'}」的电价应在 0–100 元/度之间`)
+          showToast(t('settings.tariffPriceRange', { label: segLabel, currency }))
           return
         }
         nextList.push({ ...seg, price: Number(parsedPrice.toFixed(4)) })
@@ -266,7 +329,7 @@ export default function SettingsPage() {
       if (nextList.length > 0) merged[geoId] = nextList
     }
     setTariffRules(merged)
-    const ok = await savePayload({ tariffRules: merged }, '峰谷电价规则已保存，账单已重算')
+    const { ok } = await savePayload({ tariffRules: merged }, t('settings.tariffSaved'))
     if (ok) {
       clearClientCaches()
       await loadAll()
@@ -276,10 +339,13 @@ export default function SettingsPage() {
   async function handleSaveAmap(event: FormEvent) {
     event.preventDefault()
     if (!jsKey.trim() && !security.trim() && !webKey.trim()) {
-      showToast('请至少填写一项需要保存的高德密钥')
+      showToast(t('settings.amapNeedOne'))
       return
     }
-    const ok = await savePayload({ amap: { jsKey, security, webKey } }, '高德密钥已保存')
+    const { ok } = await savePayload(
+      { amap: { jsKey, security, webKey } },
+      t('settings.amapSaved')
+    )
     if (ok) {
       setJsKey('')
       setSecurity('')
@@ -290,9 +356,9 @@ export default function SettingsPage() {
   }
 
   async function handleClearAmap() {
-    const ok = await savePayload(
+    const { ok } = await savePayload(
       { amap: { clearJs: true, clearSecurity: true, clearWeb: true } },
-      '已清除高德密钥'
+      t('settings.amapCleared')
     )
     if (ok) {
       setJsKey('')
@@ -320,12 +386,12 @@ export default function SettingsPage() {
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.ok) {
-        showToast(data.error || '数据库连接测试失败')
+        showToast(data.error || t('settings.dbTestFailed'))
         return
       }
-      showToast(`连接成功 · 已检测到 ${data.carCount ?? 0} 辆车`)
+      showToast(t('setup.testSuccess', { count: data.carCount ?? 0 }))
     } catch {
-      showToast('测试连接失败，请检查网络')
+      showToast(t('settings.dbTestNetworkError'))
     } finally {
       setDbTesting(false)
     }
@@ -333,7 +399,7 @@ export default function SettingsPage() {
 
   async function handleSaveDb(event: FormEvent) {
     event.preventDefault()
-    const ok = await savePayload(
+    const { ok } = await savePayload(
       {
         db: {
           host: dbHost.trim(),
@@ -344,7 +410,7 @@ export default function SettingsPage() {
           keepExistingPassword: true,
         },
       },
-      '数据库连接已更新并热重载'
+      t('settings.dbSaved')
     )
     if (ok) {
       setDbPassword('')
@@ -356,9 +422,9 @@ export default function SettingsPage() {
 
   async function handleSavePassword(event: FormEvent) {
     event.preventDefault()
-    const ok = await savePayload(
+    const { ok } = await savePayload(
       { password: { current: currentPassword, next: nextPassword } },
-      '登录密码已更新'
+      t('settings.pwdUpdated')
     )
     if (ok) {
       setCurrentPassword('')
@@ -376,7 +442,7 @@ export default function SettingsPage() {
       next[String(carId)] = modelId
     }
     setModelOverrides(next)
-    const ok = await savePayload({ carModelOverrides: next }, '车型底图设置已保存')
+    const { ok } = await savePayload({ carModelOverrides: next }, t('settings.carModelSaved'))
     if (ok) {
       clearClientCaches()
     } else {
@@ -386,10 +452,13 @@ export default function SettingsPage() {
 
   const amapConfigured = Boolean(amap.jsKeyMask && amap.securityConfigured)
   const showAmapForm = !amapLoaded ? false : !amapConfigured || amapEditing
+  const localeDefaultCurrency = getLocaleMeta(locale).defaultCurrency
+  const selectClass =
+    'max-w-[58%] truncate rounded-lg px-2.5 py-1.5 text-[12px] outline-none ink-primary disabled:opacity-50'
 
   return (
     <div className="page-enter">
-      <SecondaryTopBar title="设置" fallbackHref="/" />
+      <SecondaryTopBar title={t('settings.title')} fallbackHref="/" />
 
       {toast ? (
         <div
@@ -403,16 +472,330 @@ export default function SettingsPage() {
       ) : null}
 
       <div className="px-6 pb-12 pt-2">
-        {/* 1. 峰谷电价规则（基于 TeslaMate 原库 geofences 表） */}
+        {/* 1. 语言与单位（持久化于 /app/data/config.json，保存后即时生效） */}
+        <section className="py-5 hairline-b">
+          <div className="mb-3.5">
+            <h2 className="text-[14px] font-semibold ink-primary">{t('settings.prefsTitle')}</h2>
+            <p className="mt-0.5 text-[12px] ink-muted">{t('settings.prefsDesc')}</p>
+          </div>
+
+          <div className="space-y-3 text-[12px]">
+            {/* 界面语言 */}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="pref-locale" className="ink-secondary">
+                {t('settings.language')}
+              </label>
+              <select
+                id="pref-locale"
+                disabled={saving}
+                value={preferences.locale}
+                onChange={(event) => handleUpdatePreference({ locale: event.target.value })}
+                className={selectClass}
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                <option value="auto">{t('settings.languageAuto')}</option>
+                {SUPPORTED_LOCALES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 里程与能耗 */}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="pref-distance" className="ink-secondary">
+                {t('settings.distanceUnit')}
+              </label>
+              <select
+                id="pref-distance"
+                disabled={saving}
+                value={preferences.distanceUnit}
+                onChange={(event) =>
+                  handleUpdatePreference({ distanceUnit: event.target.value as LengthUnitPref })
+                }
+                className={selectClass}
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                <option value="auto">
+                  {t('settings.distanceAuto', { unit: teslamateDefaults.unitOfLength })}
+                </option>
+                <option value="km">{t('settings.distanceKm')}</option>
+                <option value="mi">{t('settings.distanceMi')}</option>
+              </select>
+            </div>
+
+            {/* 温度 */}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="pref-temp" className="ink-secondary">
+                {t('settings.tempUnit')}
+              </label>
+              <select
+                id="pref-temp"
+                disabled={saving}
+                value={preferences.temperatureUnit}
+                onChange={(event) =>
+                  handleUpdatePreference({ temperatureUnit: event.target.value as TempUnitPref })
+                }
+                className={selectClass}
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                <option value="auto">
+                  {t('settings.tempAuto', { unit: teslamateDefaults.unitOfTemperature })}
+                </option>
+                <option value="C">°C</option>
+                <option value="F">°F</option>
+              </select>
+            </div>
+
+            {/* 货币符号 */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pref-currency" className="ink-secondary">
+                  {t('settings.currency')}
+                </label>
+                <select
+                  id="pref-currency"
+                  disabled={saving}
+                  value={customCurrencyMode ? '__custom__' : preferences.currency}
+                  onChange={(event) => {
+                    const nextVal = event.target.value
+                    if (nextVal === '__custom__') {
+                      setCustomCurrencyMode(true)
+                      setCustomCurrencyDraft(
+                        isPresetOrAutoCurrency(preferences.currency) ? '' : preferences.currency
+                      )
+                      return
+                    }
+                    setCustomCurrencyMode(false)
+                    void handleUpdatePreference({ currency: nextVal })
+                  }}
+                  className={selectClass}
+                  style={{ background: 'var(--surface-tint)' }}
+                >
+                  <option value="auto">
+                    {t('settings.currencyAuto', { symbol: localeDefaultCurrency })}
+                  </option>
+                  {PRESET_CURRENCIES.map((sym) => (
+                    <option key={sym} value={sym}>
+                      {sym}
+                    </option>
+                  ))}
+                  <option value="__custom__">{t('settings.currencyCustom')}</option>
+                </select>
+              </div>
+              {customCurrencyMode ? (
+                <div className="flex items-center justify-end gap-2">
+                  <input
+                    type="text"
+                    maxLength={8}
+                    value={customCurrencyDraft}
+                    onChange={(event) => setCustomCurrencyDraft(event.target.value)}
+                    placeholder={t('settings.currencyCustomPlaceholder')}
+                    className="w-28 rounded-lg px-2.5 py-1.5 text-[12px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                  <button
+                    type="button"
+                    disabled={saving || !customCurrencyDraft.trim()}
+                    onClick={() =>
+                      handleUpdatePreference({ currency: customCurrencyDraft.trim() })
+                    }
+                    className="btn-primary min-h-[32px] rounded-full px-3.5 py-1 text-[12px] font-medium active:opacity-80 disabled:opacity-50"
+                  >
+                    {t('common.save')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {/* 日期与时间 */}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="pref-time" className="ink-secondary">
+                {t('settings.timeFormat')}
+              </label>
+              <select
+                id="pref-time"
+                disabled={saving}
+                value={preferences.timeFormat}
+                onChange={(event) =>
+                  handleUpdatePreference({ timeFormat: event.target.value as TimeFormatPref })
+                }
+                className={selectClass}
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                <option value="auto">{t('settings.timeAuto')}</option>
+                <option value="24h">{t('settings.time24h')}</option>
+                <option value="12h">{t('settings.time12h')}</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. 地图源切换（全球免费 CARTO / 高德地图） */}
+        <section className="py-5 hairline-b">
+          <div className="mb-3">
+            <h2 className="text-[14px] font-semibold ink-primary">
+              {t('settings.mapSourceTitle')}
+            </h2>
+            <p className="mt-0.5 text-[12px] ink-muted">{t('settings.mapSourceDesc')}</p>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {(
+              [
+                { value: 'osm' as MapProvider, label: t('settings.mapOsm') },
+                { value: 'amap' as MapProvider, label: t('settings.mapAmap') },
+              ] as const
+            ).map((opt) => {
+              const active = preferences.mapProvider === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  disabled={saving}
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (active) return
+                    void handleUpdatePreference(
+                      { mapProvider: opt.value },
+                      'settings.mapSourceSaved'
+                    )
+                  }}
+                  className={`min-h-[40px] rounded-lg border px-3 py-2 text-left text-[12px] font-medium transition-colors active:opacity-70 ${
+                    active ? 'ink-primary' : 'ink-secondary'
+                  }`}
+                  style={{
+                    background: active ? 'var(--surface-tint)' : 'transparent',
+                    borderColor: active ? 'var(--ink-primary)' : 'var(--hairline)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        {/* 3. 高德地图密钥（当选择高德或已配置时显示） */}
+        {preferences.mapProvider === 'amap' || amapConfigured ? (
+          <section className="py-5 hairline-b">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[14px] font-semibold ink-primary">{t('settings.amapTitle')}</h2>
+                <p
+                  className="mt-0.5 text-[12px]"
+                  style={{ color: amapConfigured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
+                >
+                  {amapConfigured
+                    ? `${t('settings.amapStatusConfigured', { mask: amap.jsKeyMask || '' })}${
+                        amap.webConfigured ? t('settings.amapStatusWeb') : ''
+                      }`
+                    : t('settings.amapStatusEmpty')}
+                </p>
+              </div>
+              {amapConfigured ? (
+                <button
+                  type="button"
+                  onClick={() => setAmapEditing((open) => !open)}
+                  className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
+                  style={{ background: 'var(--surface-tint)' }}
+                >
+                  {amapEditing ? t('common.collapse') : t('common.edit')}
+                </button>
+              ) : null}
+            </div>
+
+            {showAmapForm ? (
+              <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveAmap}>
+                <div>
+                  <label htmlFor="settings-amap-js-key" className="mb-1 block text-[11px] ink-muted">
+                    {t('setup.amapJsKey')}
+                  </label>
+                  <input
+                    id="settings-amap-js-key"
+                    aria-label={t('setup.amapJsKey')}
+                    value={jsKey}
+                    onChange={(event) => setJsKey(event.target.value)}
+                    placeholder={
+                      amap.jsKeyMask
+                        ? t('settings.amapJsKeepPlaceholder', { mask: amap.jsKeyMask })
+                        : t('setup.amapJsKeyPlaceholder')
+                    }
+                    autoComplete="off"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-amap-security" className="mb-1 block text-[11px] ink-muted">
+                    {t('setup.amapSecurity')}
+                  </label>
+                  <input
+                    id="settings-amap-security"
+                    aria-label={t('setup.amapSecurity')}
+                    value={security}
+                    onChange={(event) => setSecurity(event.target.value)}
+                    placeholder={
+                      amap.securityConfigured
+                        ? t('settings.amapKeepPlaceholder')
+                        : t('setup.amapSecurityPlaceholder')
+                    }
+                    autoComplete="off"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-amap-web-key" className="mb-1 block text-[11px] ink-muted">
+                    {t('setup.amapWebKey')}
+                  </label>
+                  <input
+                    id="settings-amap-web-key"
+                    aria-label={t('setup.amapWebKey')}
+                    value={webKey}
+                    onChange={(event) => setWebKey(event.target.value)}
+                    placeholder={
+                      amap.webConfigured
+                        ? t('settings.amapKeepPlaceholder')
+                        : t('setup.amapWebKeyPlaceholder')
+                    }
+                    autoComplete="off"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
+                  >
+                    {t('settings.amapSaveBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleClearAmap}
+                    className="min-h-[36px] rounded-full px-4 py-2 text-[12px] ink-muted active:opacity-60"
+                  >
+                    {t('common.clear')}
+                  </button>
+                </div>
+              </form>
+            ) : null}
+          </section>
+        ) : null}
+
+        {/* 4. 峰谷电价规则（基于 TeslaMate 原库 geofences 表） */}
         <section className="py-5 hairline-b">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-[14px] font-semibold ink-primary">峰谷电价规则</h2>
-              <p className="mt-0.5 text-[12px] ink-muted">读取自 TeslaMate 地理围栏，零侵入原库</p>
+              <h2 className="text-[14px] font-semibold ink-primary">{t('settings.tariffTitle')}</h2>
+              <p className="mt-0.5 text-[12px] ink-muted">{t('settings.tariffDesc')}</p>
             </div>
             {geofences.length > 0 ? (
               <select
-                aria-label="选择地理围栏"
+                aria-label={t('settings.tariffSelectGeoAria')}
                 value={selectedGeoId}
                 onChange={(event) => setSelectedGeoId(event.target.value)}
                 className="max-w-[148px] truncate rounded-full px-3 py-1.5 text-[12px] font-medium outline-none ink-primary"
@@ -432,18 +815,18 @@ export default function SettingsPage() {
           </div>
 
           {geofences.length === 0 ? (
-            <p className="text-[12px] ink-muted">TeslaMate 尚未配置地理围栏</p>
+            <p className="text-[12px] ink-muted">{t('settings.tariffNoGeo')}</p>
           ) : (
             <div className="space-y-2.5 text-[12px] tabular-nums">
               {currentGeoRules.length === 0 ? (
-                <p className="py-1 text-[12px] ink-muted">该围栏暂未配置分时电价，可点击下方添加时段。</p>
+                <p className="py-1 text-[12px] ink-muted">{t('settings.tariffEmpty')}</p>
               ) : (
                 currentGeoRules.map((rule, idx) => (
                   <div key={rule.id} className="flex items-center gap-1.5">
                     <input
                       type="text"
                       value={rule.label}
-                      aria-label="时段名称"
+                      aria-label={t('settings.tariffLabelAria')}
                       onChange={(event) => {
                         const copy = [...currentGeoRules]
                         copy[idx] = { ...copy[idx], label: event.target.value }
@@ -455,7 +838,7 @@ export default function SettingsPage() {
                     <input
                       type="time"
                       value={rule.start}
-                      aria-label="开始时间"
+                      aria-label={t('settings.tariffStartAria')}
                       onChange={(event) => {
                         const copy = [...currentGeoRules]
                         copy[idx] = { ...copy[idx], start: event.target.value }
@@ -468,7 +851,7 @@ export default function SettingsPage() {
                     <input
                       type="time"
                       value={rule.end}
-                      aria-label="结束时间"
+                      aria-label={t('settings.tariffEndAria')}
                       onChange={(event) => {
                         const copy = [...currentGeoRules]
                         copy[idx] = { ...copy[idx], end: event.target.value }
@@ -481,7 +864,7 @@ export default function SettingsPage() {
                       type="text"
                       inputMode="decimal"
                       value={priceDrafts[`${selectedGeoId}:${rule.id}`] ?? String(rule.price)}
-                      aria-label="电价"
+                      aria-label={t('settings.tariffPriceAria', { currency })}
                       onChange={(event) => {
                         const raw = event.target.value
                         if (raw !== '' && !/^\d*\.?\d{0,4}$/.test(raw)) return
@@ -499,7 +882,7 @@ export default function SettingsPage() {
                     />
                     <button
                       type="button"
-                      aria-label="删除时段"
+                      aria-label={t('settings.tariffDeleteAria')}
                       onClick={() => {
                         const copy = currentGeoRules.filter((_, i) => i !== idx)
                         updateCurrentGeoRules(copy)
@@ -519,129 +902,40 @@ export default function SettingsPage() {
                   className="inline-flex min-h-[36px] items-center text-[12px] font-medium active:opacity-60"
                   style={{ color: 'var(--accent-sky)' }}
                 >
-                  + 添加时段
+                  {t('settings.tariffAdd')}
                 </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSaveTariff}
-                  className="btn-primary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-80"
-                >
-                  保存规则
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[11px] ink-muted">{currency}/kWh</span>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSaveTariff}
+                    className="btn-primary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-80"
+                  >
+                    {t('settings.tariffSave')}
+                  </button>
+                </div>
               </div>
             </div>
           )}
         </section>
 
-        {/* 2. 高德地图密钥（已配置自动折叠） */}
-        <section className="py-5 hairline-b">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[14px] font-semibold ink-primary">高德地图密钥</h2>
-              <p
-                className="mt-0.5 text-[12px]"
-                style={{ color: amapConfigured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
-              >
-                {amapConfigured
-                  ? `已配置 · ${amap.jsKeyMask}${amap.webConfigured ? ' · Web 服务已配置' : ''}`
-                  : '未配置 · 请填写以下三组密钥'}
-              </p>
-            </div>
-            {amapConfigured ? (
-              <button
-                type="button"
-                onClick={() => setAmapEditing((open) => !open)}
-                className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
-                style={{ background: 'var(--surface-tint)' }}
-              >
-                {amapEditing ? '收起' : '修改'}
-              </button>
-            ) : null}
-          </div>
-
-          {showAmapForm ? (
-            <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveAmap}>
-              <div>
-                <label htmlFor="settings-amap-js-key" className="mb-1 block text-[11px] ink-muted">
-                  JS API Key
-                </label>
-                <input
-                  id="settings-amap-js-key"
-                  aria-label="高德 JS API Key"
-                  value={jsKey}
-                  onChange={(event) => setJsKey(event.target.value)}
-                  placeholder={amap.jsKeyMask ? `当前 ${amap.jsKeyMask}，留空不修改` : '输入 JS API Key'}
-                  autoComplete="off"
-                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
-                  style={{ background: 'var(--surface-tint)' }}
-                />
-              </div>
-              <div>
-                <label htmlFor="settings-amap-security" className="mb-1 block text-[11px] ink-muted">
-                  安全密钥 jscode
-                </label>
-                <input
-                  id="settings-amap-security"
-                  aria-label="高德安全密钥 jscode"
-                  value={security}
-                  onChange={(event) => setSecurity(event.target.value)}
-                  placeholder={amap.securityConfigured ? '已配置，留空不修改' : '输入安全密钥 jscode'}
-                  autoComplete="off"
-                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
-                  style={{ background: 'var(--surface-tint)' }}
-                />
-              </div>
-              <div>
-                <label htmlFor="settings-amap-web-key" className="mb-1 block text-[11px] ink-muted">
-                  Web 服务 Key
-                </label>
-                <input
-                  id="settings-amap-web-key"
-                  aria-label="高德 Web 服务 Key"
-                  value={webKey}
-                  onChange={(event) => setWebKey(event.target.value)}
-                  placeholder={amap.webConfigured ? '已配置，留空不修改' : '输入 Web 服务 Key'}
-                  autoComplete="off"
-                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
-                  style={{ background: 'var(--surface-tint)' }}
-                />
-              </div>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
-                >
-                  保存密钥
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleClearAmap}
-                  className="min-h-[36px] rounded-full px-4 py-2 text-[12px] ink-muted active:opacity-60"
-                >
-                  清除
-                </button>
-              </div>
-            </form>
-          ) : null}
-        </section>
-
-        {/* 3. TeslaMate 数据库连接（支持热重载，无需重启容器） */}
+        {/* 5. TeslaMate 数据库连接（支持热重载，无需重启容器） */}
         <section className="py-5 hairline-b">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold ink-primary">TeslaMate 数据库</h2>
+              <h2 className="text-[14px] font-semibold ink-primary">{t('settings.dbTitle')}</h2>
               <p
                 className="mt-0.5 truncate text-[12px] tabular-nums"
                 style={{ color: dbInfo.configured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
               >
                 {dbInfo.configured
-                  ? `${dbInfo.host}:${dbInfo.port} / ${dbInfo.database}${
-                      dbInfo.source === 'env' ? ' · 环境变量' : ' · 本地配置'
+                  ? `${dbInfo.host}:${dbInfo.port} / ${dbInfo.database} · ${
+                      dbInfo.source === 'env'
+                        ? t('settings.dbSourceEnv')
+                        : t('settings.dbSourceConfig')
                     }`
-                  : '未配置连接'}
+                  : t('settings.dbNotConfigured')}
               </p>
             </div>
             <button
@@ -650,7 +944,7 @@ export default function SettingsPage() {
               className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
               style={{ background: 'var(--surface-tint)' }}
             >
-              {dbEditing ? '收起' : '修改'}
+              {dbEditing ? t('common.collapse') : t('common.edit')}
             </button>
           </div>
 
@@ -658,29 +952,29 @@ export default function SettingsPage() {
             <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveDb}>
               <div>
                 <label htmlFor="settings-db-host" className="mb-1 block text-[11px] ink-muted">
-                  主机地址
+                  {t('setup.dbHost')}
                 </label>
                 <input
                   id="settings-db-host"
-                  aria-label="数据库主机地址"
+                  aria-label={t('setup.dbHost')}
                   value={dbHost}
                   onChange={(event) => setDbHost(event.target.value)}
-                  placeholder="database 或 NAS 局域网 IP"
+                  placeholder={t('setup.dbHostPlaceholder')}
                   className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
                   style={{ background: 'var(--surface-tint)' }}
                 />
                 <p className="mt-1.5 text-[11px] leading-relaxed ink-muted">
-                  与 TeslaMate 在同一 Compose 下填 database；单独创建容器请填 NAS 局域网 IP（暴露 5432 端口）或加入同一 Docker 网络。
+                  {t('setup.dbHostHint')}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label htmlFor="settings-db-port" className="mb-1 block text-[11px] ink-muted">
-                    端口
+                    {t('setup.dbPort')}
                   </label>
                   <input
                     id="settings-db-port"
-                    aria-label="数据库端口"
+                    aria-label={t('setup.dbPort')}
                     type="number"
                     min="1"
                     max="65535"
@@ -693,11 +987,11 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <label htmlFor="settings-db-name" className="mb-1 block text-[11px] ink-muted">
-                    数据库名
+                    {t('setup.dbName')}
                   </label>
                   <input
                     id="settings-db-name"
-                    aria-label="数据库名"
+                    aria-label={t('setup.dbName')}
                     value={dbName}
                     onChange={(event) => setDbName(event.target.value)}
                     placeholder="teslamate"
@@ -709,11 +1003,11 @@ export default function SettingsPage() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label htmlFor="settings-db-user" className="mb-1 block text-[11px] ink-muted">
-                    用户名
+                    {t('setup.dbUser')}
                   </label>
                   <input
                     id="settings-db-user"
-                    aria-label="数据库用户名"
+                    aria-label={t('setup.dbUser')}
                     value={dbUser}
                     onChange={(event) => setDbUser(event.target.value)}
                     placeholder="teslamate"
@@ -723,15 +1017,19 @@ export default function SettingsPage() {
                 </div>
                 <div>
                   <label htmlFor="settings-db-password" className="mb-1 block text-[11px] ink-muted">
-                    数据库密码
+                    {t('setup.dbPassword')}
                   </label>
                   <input
                     id="settings-db-password"
-                    aria-label="数据库密码"
+                    aria-label={t('setup.dbPassword')}
                     type="password"
                     value={dbPassword}
                     onChange={(event) => setDbPassword(event.target.value)}
-                    placeholder={dbInfo.hasPassword ? '留空不修改' : '输入数据库密码'}
+                    placeholder={
+                      dbInfo.hasPassword
+                        ? t('settings.dbKeepPasswordPlaceholder')
+                        : t('settings.dbPasswordPlaceholder')
+                    }
                     autoComplete="off"
                     className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
                     style={{ background: 'var(--surface-tint)' }}
@@ -745,21 +1043,21 @@ export default function SettingsPage() {
                   onClick={handleTestDb}
                   className="btn-secondary min-h-[36px] rounded-full px-4 py-2 text-[12px] font-medium active:opacity-70"
                 >
-                  {dbTesting ? '测试中…' : '测试连接'}
+                  {dbTesting ? t('setup.testing') : t('setup.testBtn')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving || dbTesting}
                   className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
                 >
-                  保存并热重载
+                  {t('settings.dbSaveReload')}
                 </button>
               </div>
             </form>
           ) : null}
         </section>
 
-        {/* 4. 车型底图版本指定（区分老款 / 焕新版 / Model YL） */}
+        {/* 6. 车型底图版本指定 */}
         {cars.length > 0 ? (
           <section className="py-4 text-[14px] hairline-b">
             <button
@@ -767,8 +1065,10 @@ export default function SettingsPage() {
               onClick={() => setModelExpanded((open) => !open)}
               className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
             >
-              <span className="font-medium ink-primary">车型底图版本</span>
-              <span className="text-[12px] ink-muted">{modelExpanded ? '收起' : '调整 ›'}</span>
+              <span className="font-medium ink-primary">{t('settings.carModelTitle')}</span>
+              <span className="text-[12px] ink-muted">
+                {modelExpanded ? t('common.collapse') : t('settings.carModelAdjust')}
+              </span>
             </button>
             {modelExpanded ? (
               <div className="space-y-3 pt-3 text-[12px]">
@@ -781,21 +1081,24 @@ export default function SettingsPage() {
                     null,
                     car.exterior_color
                   )
+                  const carName = car.name || t('common.vehicleFallback', { id: car.id })
                   return (
                     <div key={car.id} className="flex items-center justify-between gap-3">
-                      <span className="truncate ink-secondary">{car.name || `车辆 ${car.id}`}</span>
+                      <span className="truncate ink-secondary">{carName}</span>
                       <select
                         value={currentOverride}
                         disabled={saving}
-                        aria-label={`${car.name || '车辆'} 车型版本`}
+                        aria-label={t('settings.carModelAria', { car: carName })}
                         onChange={(event) => handleModelOverrideChange(car.id, event.target.value)}
                         className="rounded-lg px-2.5 py-1.5 outline-none ink-primary disabled:opacity-50"
                         style={{ background: 'var(--surface-tint)' }}
                       >
-                        <option value="">自动识别（{CAR_MODELS.find((m) => m.id === inferred)?.label}）</option>
+                        <option value="">
+                          {t('settings.carModelAuto', { model: carModelLabel(inferred, t) })}
+                        </option>
                         {CAR_MODELS.map((m) => (
                           <option key={m.id} value={m.id}>
-                            {m.label}
+                            {carModelLabel(m.id, t)}
                           </option>
                         ))}
                       </select>
@@ -807,44 +1110,46 @@ export default function SettingsPage() {
           </section>
         ) : null}
 
-        {/* 5. 修改登录密码（可折叠） */}
+        {/* 7. 修改登录密码（可折叠） */}
         <section className="py-4 text-[14px] hairline-b">
           <button
             type="button"
             onClick={() => setPwdExpanded((open) => !open)}
             className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
           >
-            <span className="font-medium ink-primary">修改登录密码</span>
-            <span className="text-[12px] ink-muted">{pwdExpanded ? '收起' : '修改 ›'}</span>
+            <span className="font-medium ink-primary">{t('settings.pwdTitle')}</span>
+            <span className="text-[12px] ink-muted">
+              {pwdExpanded ? t('common.collapse') : t('settings.pwdAction')}
+            </span>
           </button>
           {pwdExpanded ? (
             <form className="space-y-3 pt-3 text-[12px]" onSubmit={handleSavePassword}>
               <div>
                 <label htmlFor="settings-current-pwd" className="mb-1 block text-[11px] ink-muted">
-                  当前密码
+                  {t('settings.pwdCurrentLabel')}
                 </label>
                 <input
                   id="settings-current-pwd"
-                  aria-label="当前登录密码"
+                  aria-label={t('settings.pwdCurrentLabel')}
                   type="password"
                   value={currentPassword}
                   onChange={(event) => setCurrentPassword(event.target.value)}
-                  placeholder="输入当前密码"
+                  placeholder={t('settings.pwdCurrentPlaceholder')}
                   className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
                   style={{ background: 'var(--surface-tint)' }}
                 />
               </div>
               <div>
                 <label htmlFor="settings-next-pwd" className="mb-1 block text-[11px] ink-muted">
-                  新密码（至少 4 位）
+                  {t('settings.pwdNextLabel')}
                 </label>
                 <input
                   id="settings-next-pwd"
-                  aria-label="新登录密码"
+                  aria-label={t('settings.pwdNextLabel')}
                   type="password"
                   value={nextPassword}
                   onChange={(event) => setNextPassword(event.target.value)}
-                  placeholder="输入新密码"
+                  placeholder={t('settings.pwdNextPlaceholder')}
                   className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
                   style={{ background: 'var(--surface-tint)' }}
                 />
@@ -854,16 +1159,16 @@ export default function SettingsPage() {
                 disabled={saving}
                 className="btn-secondary min-h-[36px] w-full rounded-full py-2 text-[12px] font-medium active:opacity-70"
               >
-                更新密码
+                {t('settings.pwdUpdateBtn')}
               </button>
             </form>
           ) : null}
         </section>
 
-        {/* 6. PWA 安装引导（仅非 standalone 浏览器模式下显示） */}
+        {/* 8. PWA 安装引导 */}
         <InstallPrompt onGuide={showToast} />
 
-        {/* 7. 退出登录 */}
+        {/* 9. 退出登录 */}
         <section className="py-4 hairline-b">
           {!logoutConfirm ? (
             <button
@@ -872,18 +1177,18 @@ export default function SettingsPage() {
               className="min-h-[40px] w-full py-2.5 text-center text-[14px] font-medium active:opacity-70"
               style={{ color: 'var(--accent-red-text)' }}
             >
-              退出登录
+              {t('settings.logout')}
             </button>
           ) : (
             <div className="flex items-center justify-between py-2">
-              <span className="text-[12px] ink-secondary">确认退出当前 14 天会话？</span>
+              <span className="text-[12px] ink-secondary">{t('settings.logoutConfirm')}</span>
               <div className="flex gap-2 text-[12px]">
                 <button
                   type="button"
                   onClick={() => setLogoutConfirm(false)}
                   className="min-h-[36px] rounded-full px-3 py-1 ink-muted"
                 >
-                  取消
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -901,15 +1206,15 @@ export default function SettingsPage() {
                   className="min-h-[36px] rounded-full px-3.5 py-1 font-medium active:opacity-70"
                   style={{ background: 'var(--accent-red-soft)', color: 'var(--accent-red-text)' }}
                 >
-                  确认退出
+                  {t('settings.logoutConfirmBtn')}
                 </button>
               </div>
             </div>
           )}
         </section>
 
-        {/* 8. 关于（Logo、版本状态与 GitHub 仓库链接） */}
-        <section aria-label="关于 MateDrive" className="pt-6 pb-2">
+        {/* 10. 关于 */}
+        <section aria-label={t('settings.aboutAria')} className="pt-6 pb-2">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <Image
@@ -934,12 +1239,14 @@ export default function SettingsPage() {
                       className="font-medium active:opacity-60"
                       style={{ color: 'var(--accent-sky)' }}
                     >
-                      发现新版本 v{versionInfo.latestVersion} · 前往升级 ›
+                      {t('settings.aboutUpdate', { version: versionInfo.latestVersion })}
                     </a>
                   ) : versionInfo?.status === 'up_to_date' ? (
-                    <span style={{ color: 'var(--accent-green-text)' }}>已是最新版本</span>
+                    <span style={{ color: 'var(--accent-green-text)' }}>
+                      {t('settings.aboutUpToDate')}
+                    </span>
                   ) : (
-                    <span className="ink-muted">轻量级本地化 TeslaMate 面板</span>
+                    <span className="ink-muted">{t('settings.aboutTagline')}</span>
                   )}
                 </div>
               </div>

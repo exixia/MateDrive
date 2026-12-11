@@ -1,9 +1,14 @@
 import type { Metadata } from 'next'
 import AppFrame from '@/components/AppFrame'
+import { loadLocaleMessages } from '@/lib/i18n/messages'
+import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
 
-export const metadata: Metadata = {
-  title: '行程详情 · MateDrive',
-  description: 'MateDrive 行程详细信息',
+export async function generateMetadata(): Promise<Metadata> {
+  const snapshot = await getServerPreferencesSnapshot()
+  const messages = await loadLocaleMessages(snapshot.locale)
+  return {
+    title: messages['tripDetail.metaTitle'] || 'Trip Details · MateDrive',
+  }
 }
 
 export default function TripLayout({

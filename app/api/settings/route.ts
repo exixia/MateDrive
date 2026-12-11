@@ -7,10 +7,13 @@ import {
   saveLocalAmapConfig,
   saveLocalDbConfig,
   saveLocalPassword,
+  saveLocalPreferencesConfig,
 } from '@/lib/app-config'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
+import { isSupportedLocale, LOCALE_COOKIE_NAME } from '@/lib/i18n/config'
 import { MAX_PASSWORD_LENGTH, verifyPasswordAsync } from '@/lib/passwords'
+import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
 import { serverCaches } from '@/lib/server-cache'
 import { COOKIE_NAME, SESSION_MS, getSessionSecret, signSession } from '@/lib/session'
 import {
@@ -63,12 +66,13 @@ function mask(value: string | null): string | null {
 export async function GET() {
   try {
     await ensureInitialPassword()
-    const [jsKey, security, webKey, tariffRules, carModelOverrides] = await Promise.all([
+    const [jsKey, security, webKey, tariffRules, carModelOverrides, prefSnapshot] = await Promise.all([
       getSetting('amap_js_key'),
       getSetting('amap_security'),
       getSetting('amap_web_key'),
       getTariffRules(),
       getJsonSetting<Record<string, string>>('car_model_overrides', {}),
+      getServerPreferencesSnapshot(),
     ])
 
     return NextResponse.json({
@@ -80,6 +84,9 @@ export async function GET() {
       },
       tariffRules,
       carModelOverrides,
+      preferences: prefSnapshot.preferences,
+      teslamateDefaults: prefSnapshot.teslamateDefaults,
+      resolvedPreferences: prefSnapshot,
     })
   } catch (error) {
     console.error('读取设置失败:', error)
@@ -102,24 +109,37 @@ export async function PUT(request: Request) {
 
 async function updateSettings(body: any, request: Request) {
   let rotatedVersion: string | null = null
+  let nextLocaleCookie: string | undefined
 
   if (body.password) {
     const key = pwClientKey(request)
     if (isPwRateLimited(key)) {
-      return NextResponse.json({ error: '修改密码尝试次数过多，请稍后再试' }, { status: 429 })
+      return NextResponse.json(
+        { error: '修改密码尝试次数过多，请稍后再试', errorCode: 'RATE_LIMITED' },
+        { status: 429 }
+      )
     }
     const current = String(body.password.current || '')
     const next = String(body.password.next || '')
     if (next.length < 4) {
-      return NextResponse.json({ error: '新密码至少 4 位' }, { status: 400 })
+      return NextResponse.json(
+        { error: '新密码至少 4 位', errorCode: 'PASSWORD_TOO_SHORT' },
+        { status: 400 }
+      )
     }
     if (current.length > MAX_PASSWORD_LENGTH || next.length > MAX_PASSWORD_LENGTH) {
-      return NextResponse.json({ error: '密码长度超出限制' }, { status: 400 })
+      return NextResponse.json(
+        { error: '密码长度超出限制', errorCode: 'PASSWORD_TOO_LONG' },
+        { status: 400 }
+      )
     }
     await ensureInitialPassword()
     const stored = await getSetting('password_hash')
     if (!stored || !(await verifyPasswordAsync(current, stored))) {
-      return NextResponse.json({ error: '当前密码不正确' }, { status: 401 })
+      return NextResponse.json(
+        { error: '当前密码不正确', errorCode: 'CURRENT_PASSWORD_INVALID' },
+        { status: 401 }
+      )
     }
     const { sessionVersion } = await saveLocalPassword(next, {
       clearMustChange: true,
@@ -234,14 +254,60 @@ async function updateSettings(body: any, request: Request) {
     serverCaches.vehicles.clear()
   }
 
-  const response = NextResponse.json({ ok: true })
+  if (body.preferences && typeof body.preferences === 'object') {
+    const raw = body.preferences as Record<string, unknown>
+    const patch: Parameters<typeof saveLocalPreferencesConfig>[0] = {}
+    if (typeof raw.locale === 'string') {
+      const val = raw.locale.trim()
+      if (val === 'auto' || isSupportedLocale(val)) {
+        patch.locale = val
+        nextLocaleCookie = val
+      }
+    }
+    if (raw.distanceUnit === 'auto' || raw.distanceUnit === 'km' || raw.distanceUnit === 'mi') {
+      patch.distanceUnit = raw.distanceUnit
+    }
+    if (raw.temperatureUnit === 'auto' || raw.temperatureUnit === 'C' || raw.temperatureUnit === 'F') {
+      patch.temperatureUnit = raw.temperatureUnit
+    }
+    if (typeof raw.currency === 'string') {
+      patch.currency = raw.currency.trim() ? raw.currency.trim().slice(0, 8) : 'auto'
+    }
+    if (raw.timeFormat === 'auto' || raw.timeFormat === '24h' || raw.timeFormat === '12h') {
+      patch.timeFormat = raw.timeFormat
+    }
+    if (raw.mapProvider === 'osm' || raw.mapProvider === 'amap') {
+      patch.mapProvider = raw.mapProvider
+    }
+    saveLocalPreferencesConfig(patch)
+  }
+
+  const prefSnapshot =
+    body.preferences && typeof body.preferences === 'object'
+      ? await getServerPreferencesSnapshot()
+      : undefined
+
+  const response = NextResponse.json(
+    prefSnapshot ? { ok: true, resolvedPreferences: prefSnapshot } : { ok: true }
+  )
+  const forwarded = request.headers.get('x-forwarded-proto')
+  const secure = forwarded
+    ? forwarded.split(',')[0].trim() === 'https'
+    : new URL(request.url).protocol === 'https:'
+
+  if (nextLocaleCookie !== undefined) {
+    response.cookies.set({
+      name: LOCALE_COOKIE_NAME,
+      value: nextLocaleCookie === 'auto' ? '' : nextLocaleCookie,
+      path: '/',
+      maxAge: nextLocaleCookie === 'auto' ? 0 : 365 * 24 * 60 * 60,
+      sameSite: 'lax',
+      secure,
+    })
+  }
   if (rotatedVersion) {
     const secret = getSessionSecret()
     if (secret) {
-      const forwarded = request.headers.get('x-forwarded-proto')
-      const secure = forwarded
-        ? forwarded.split(',')[0].trim() === 'https'
-        : new URL(request.url).protocol === 'https:'
       response.cookies.set({
         name: COOKIE_NAME,
         value: await signSession(secret, Date.now(), rotatedVersion),

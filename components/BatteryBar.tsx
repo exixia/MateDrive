@@ -1,5 +1,7 @@
 'use client'
 
+import { usePreferences } from '@/components/PreferencesProvider'
+
 interface BatteryBarProps {
   level: number | null
   charging?: boolean
@@ -58,6 +60,7 @@ export function getBatterySpec(level: number | null): BatteryColorSpec {
 }
 
 export default function BatteryBar({ level, charging = false, animate = true }: BatteryBarProps) {
+  const { t } = usePreferences()
   const pct = level == null ? null : Math.max(0, Math.min(100, Math.round(level)))
   const spec = getBatterySpec(pct)
 
@@ -68,7 +71,7 @@ export default function BatteryBar({ level, charging = false, animate = true }: 
         height="20"
         viewBox="0 0 48 20"
         fill="none"
-        aria-label={pct == null ? '电量未知' : `电量 ${pct}%`}
+        aria-label={pct == null ? t('home.batteryUnknown') : t('home.batteryPctAria', { pct })}
       >
         <rect
           x="0.75"

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import DateFilterSheet from '@/components/DateFilterSheet'
+import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import Stat, { DurationValue } from '@/components/Stat'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
@@ -12,31 +13,26 @@ import { useSelectedCar } from '@/hooks/use-selected-car'
 import { formatDuration } from '@/lib/utils'
 import type { BatteryHealthSummary, ChargesResponse } from '@/lib/vehicle-data'
 
-const CHARGE_SUB_TABS = [
-  { value: 'records', label: '充电记录' },
-  { value: 'health', label: '电池健康' },
-] as const
-
-function formatChargeTime(iso: string): string {
-  const shifted = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000)
-  const y = shifted.getUTCFullYear()
-  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(shifted.getUTCDate()).padStart(2, '0')
-  const hh = String(shifted.getUTCHours()).padStart(2, '0')
-  const mm = String(shifted.getUTCMinutes()).padStart(2, '0')
-  return `${y}-${m}-${d} ${hh}:${mm}`
-}
-
-function formatYearMonth(iso: string): string {
-  const shifted = new Date(new Date(iso).getTime() + 8 * 60 * 60 * 1000)
-  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}`
-}
-
 function ChargesPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { carId } = useSelectedCar()
   const { preset, from, to } = useGlobalDateRange()
+  const {
+    t,
+    tPlural,
+    distanceUnit,
+    convertDistance,
+    formatDistanceWithUnit,
+    formatCurrency,
+    formatDateTime,
+    formatDate,
+  } = usePreferences()
+
+  const chargeSubTabs = [
+    { value: 'records' as const, label: t('charges.tabRecords') },
+    { value: 'health' as const, label: t('charges.tabHealth') },
+  ]
 
   const subTab: 'records' | 'health' = searchParams.get('tab') === 'health' ? 'health' : 'records'
 
@@ -105,38 +101,50 @@ function ChargesPageInner() {
     const lastOdo = validOdos[validOdos.length - 1] ?? healthData?.currentOdometerKm ?? 0
     const midOdo = Math.round((firstOdo + lastOdo) / 2)
 
+    const formatYm = (iso: string) =>
+      formatDate(iso, { year: 'numeric', month: '2-digit', day: undefined })
+
     return (
       <div className="page-enter pt-5">
         <div className="flex items-center justify-between">
           <SegmentedControl
-            options={CHARGE_SUB_TABS}
+            options={chargeSubTabs}
             value="health"
             onChange={switchSubTab}
-            ariaLabel="充电页面视图切换"
+            ariaLabel={t('charges.viewSwitchAria')}
           />
         </div>
 
         {/* 电池健康三列摘要 */}
         <div className="mt-6 grid grid-cols-3 gap-2 pb-1 tabular-nums">
           <Stat
-            label="电池健康度"
+            label={t('health.soh')}
             value={healthData?.healthPct != null ? healthData.healthPct.toFixed(1) : '—'}
             unit={healthData?.healthPct != null ? '%' : undefined}
             accentColor="var(--accent-green-text)"
             inheritUnitColor
           />
           <Stat
-            label="满电预估"
-            value={healthData?.currentFullRangeKm != null ? Math.round(healthData.currentFullRangeKm) : '—'}
-            unit="km"
-            sub={`基准 ${healthData?.baselineFullRangeKm != null ? `${Math.round(healthData.baselineFullRangeKm)} km` : '—'}`}
+            label={t('health.estFullRange')}
+            value={
+              healthData?.currentFullRangeKm != null
+                ? Math.round(convertDistance(healthData.currentFullRangeKm))
+                : '—'
+            }
+            unit={distanceUnit}
+            sub={t('health.baseline', {
+              value:
+                healthData?.baselineFullRangeKm != null
+                  ? formatDistanceWithUnit(healthData.baselineFullRangeKm, 0)
+                  : '—',
+            })}
             align="center"
           />
           <Stat
-            label="累计衰减"
+            label={t('health.degradation')}
             value={healthData?.degradationPct != null ? `-${healthData.degradationPct.toFixed(1)}` : '—'}
             unit={healthData?.degradationPct != null ? '%' : undefined}
-            sub={lastOdo > 0 ? `${(lastOdo / 10000).toFixed(1)} 万公里` : '—'}
+            sub={lastOdo > 0 ? formatDistanceWithUnit(lastOdo, 0) : '—'}
             align="right"
             accentColor="var(--ink-secondary)"
           />
@@ -151,27 +159,36 @@ function ChargesPageInner() {
                 onClick={retryHealth}
                 className="inline-flex min-h-[36px] items-center gap-1 px-3 text-[14px] ink-secondary active:opacity-60"
               >
-                <span>加载失败 ·</span>
-                <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+                <span>{t('common.loadFailed')} ·</span>
+                <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
               </button>
             </div>
           ) : points.length < 2 ? (
             <p className="py-10 text-center text-[14px] ink-muted">
-              {healthData ? '高电量有效充电样本不足，暂无法绘制衰减趋势' : '正在加载电池健康趋势…'}
+              {healthData ? t('health.insufficientSamples') : t('health.loading')}
             </p>
           ) : (
             <>
               <div className="mb-2 flex items-center justify-between text-[12px] tabular-nums">
                 <span className="font-medium ink-secondary">
                   {activePt
-                    ? `${formatYearMonth(activePt.date)}${activePt.odometerKm != null ? ` · ${(activePt.odometerKm / 10000).toFixed(1)} 万 km` : ''}`
+                    ? `${formatYm(activePt.date)}${
+                        activePt.odometerKm != null
+                          ? ` · ${formatDistanceWithUnit(activePt.odometerKm, 0)}`
+                          : ''
+                      }`
                     : ''}
                 </span>
                 <span className="font-semibold" style={{ color: 'var(--accent-green-text)' }}>
-                  {activePt ? `健康度 ${activePt.healthPct.toFixed(1)}% · ${Math.round(activePt.fullRangeKm)} km` : ''}
+                  {activePt
+                    ? t('health.pointSummary', {
+                        pct: activePt.healthPct.toFixed(1),
+                        range: formatDistanceWithUnit(activePt.fullRangeKm, 0),
+                      })
+                    : ''}
                 </span>
               </div>
-              <svg viewBox="0 0 320 116" className="w-full" fill="none" role="img" aria-label="电池健康衰减趋势图">
+              <svg viewBox="0 0 320 116" className="w-full" fill="none" role="img" aria-label={t('health.chartAria')}>
                 <line x1="14" y1="20" x2="306" y2="20" stroke="var(--hairline)" strokeDasharray="3 3" />
                 <line x1="14" y1="58" x2="306" y2="58" stroke="var(--hairline)" strokeDasharray="3 3" />
                 <line x1="14" y1="96" x2="306" y2="96" stroke="var(--hairline)" strokeDasharray="3 3" />
@@ -184,7 +201,11 @@ function ChargesPageInner() {
                 />
                 {coords.map((c) => {
                   const isSel = c.i === activeIdx
-                  const label = `${formatYearMonth(c.date)} 健康度 ${c.healthPct.toFixed(1)}% 满电预估 ${Math.round(c.fullRangeKm)} km`
+                  const label = t('health.pointAria', {
+                    date: formatYm(c.date),
+                    pct: c.healthPct.toFixed(1),
+                    range: formatDistanceWithUnit(c.fullRangeKm, 0),
+                  })
                   return (
                     <g
                       key={c.i}
@@ -215,9 +236,9 @@ function ChargesPageInner() {
                 })}
               </svg>
               <div className="mt-1 flex justify-between text-[12px] tabular-nums ink-muted">
-                <span>{firstOdo.toLocaleString('zh-CN')} km</span>
-                <span>{midOdo.toLocaleString('zh-CN')} km</span>
-                <span>{lastOdo.toLocaleString('zh-CN')} km</span>
+                <span>{formatDistanceWithUnit(firstOdo, 0)}</span>
+                <span>{formatDistanceWithUnit(midOdo, 0)}</span>
+                <span>{formatDistanceWithUnit(lastOdo, 0)}</span>
               </div>
             </>
           )}
@@ -225,10 +246,12 @@ function ChargesPageInner() {
 
         {/* 近期高电量校准样本 */}
         <div className="mt-4">
-          <div className="mb-2 text-[12px] font-medium ink-secondary">近期高电量校准样本（≥75%）</div>
+          <div className="mb-2 text-[12px] font-medium ink-secondary">
+            {t('health.recentSamplesTitle')}
+          </div>
           <div className="divide-y" style={{ borderColor: 'var(--hairline)' }}>
             {(healthData?.recentSamples ?? []).length === 0 ? (
-              <p className="py-6 text-center text-[14px] ink-muted">暂无高电量充电样本</p>
+              <p className="py-6 text-center text-[14px] ink-muted">{t('health.noSamples')}</p>
             ) : (
               (healthData?.recentSamples ?? []).map((sample, idx) => (
                 <div
@@ -237,14 +260,16 @@ function ChargesPageInner() {
                   style={{ borderColor: 'var(--hairline)' }}
                 >
                   <div>
-                    <span className="font-medium ink-primary">{formatYearMonth(sample.date)}</span>
+                    <span className="font-medium ink-primary">{formatYm(sample.date)}</span>
                     <span className="ml-2 text-[12px] ink-muted">
-                      {sample.odometerKm != null ? `${sample.odometerKm.toLocaleString('zh-CN')} km` : '—'}
+                      {sample.odometerKm != null ? formatDistanceWithUnit(sample.odometerKm, 0) : '—'}
                     </span>
                   </div>
                   <div>
                     <span className="font-medium ink-primary">{sample.healthPct.toFixed(1)}%</span>
-                    <span className="ml-2 text-[12px] ink-muted">{Math.round(sample.fullRangeKm)} km</span>
+                    <span className="ml-2 text-[12px] ink-muted">
+                      {formatDistanceWithUnit(sample.fullRangeKm, 0)}
+                    </span>
                   </div>
                 </div>
               ))
@@ -281,10 +306,10 @@ function ChargesPageInner() {
       {/* 顶部分段切换 + 全局日期筛选胶囊 */}
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl
-          options={CHARGE_SUB_TABS}
+          options={chargeSubTabs}
           value="records"
           onChange={switchSubTab}
-          ariaLabel="充电页面视图切换"
+          ariaLabel={t('charges.viewSwitchAria')}
         />
         <DateFilterSheet onSelect={() => setSelectedBarState({ key: '', idx: null })} />
       </div>
@@ -292,18 +317,18 @@ function ChargesPageInner() {
       {/* 100% 原生准确三列汇总 */}
       <div className="mt-6 grid grid-cols-3 gap-2 pb-1 tabular-nums">
         <Stat
-          label="总充入电量"
+          label={t('charges.totalEnergy')}
           value={isLoaded ? totalKwh.toFixed(1).replace(/\.0$/, '') : '—'}
           unit="kWh"
         />
         <Stat
-          label="充电次数"
+          label={t('charges.sessionCount')}
           value={isLoaded ? sessionCount : '—'}
-          unit="次"
+          unit={t('charges.sessionUnit') || undefined}
           align="center"
         />
         <Stat
-          label="总充电时长"
+          label={t('charges.totalDuration')}
           value={isLoaded ? <DurationValue minutes={totalDurationMin} allowZero /> : '—'}
           align="right"
         />
@@ -313,11 +338,11 @@ function ChargesPageInner() {
       <div className="mt-5 pb-1">
         <div className="mb-2 flex items-center justify-between text-[12px] tabular-nums">
           <span className="ink-secondary">
-            AC 慢充 <strong className="font-medium ink-primary">{acPct}%</strong>
+            {t('charges.acSlow')} <strong className="font-medium ink-primary">{acPct}%</strong>
             {acKwh > 0 ? <span className="ml-1 ink-muted">({acKwh.toFixed(1)} kWh)</span> : null}
           </span>
           <span className="ink-secondary">
-            DC 快充 <strong className="font-medium ink-primary">{dcPct}%</strong>
+            {t('charges.dcFast')} <strong className="font-medium ink-primary">{dcPct}%</strong>
             {dcKwh > 0 ? <span className="ml-1 ink-muted">({dcKwh.toFixed(1)} kWh)</span> : null}
           </span>
         </div>
@@ -332,8 +357,11 @@ function ChargesPageInner() {
         <div className="mb-3 flex items-center justify-between gap-2 text-[12px] tabular-nums">
           <span className="truncate font-medium ink-primary">
             {activeBar
-              ? `${activeBar.label} · ${activeBar.totalKwh.toFixed(1)} kWh · ${activeBar.count} 次`
-              : '暂无充入数据'}
+              ? tPlural('charges.barSummary', activeBar.count, {
+                  label: activeBar.label,
+                  kwh: activeBar.totalKwh.toFixed(1),
+                })
+              : t('charges.noEnergyData')}
           </span>
           <div className="flex shrink-0 items-center gap-2.5 text-[12px] ink-muted">
             <span className="inline-flex items-center gap-1">
@@ -354,13 +382,13 @@ function ChargesPageInner() {
               onClick={retryCharges}
               className="inline-flex min-h-[36px] items-center gap-1 px-3 text-[12px] ink-secondary active:opacity-60"
             >
-              <span>加载失败 ·</span>
-              <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+              <span>{t('common.loadFailed')} ·</span>
+              <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
             </button>
           </div>
         ) : buckets.length === 0 ? (
           <div className="flex h-[96px] items-center justify-center text-[12px] ink-muted">
-            {isLoaded ? '该时间段暂无充电记录' : '正在加载充电数据…'}
+            {isLoaded ? t('charges.emptyPeriod') : t('charges.loadingData')}
           </div>
         ) : (
           <div>
@@ -437,13 +465,13 @@ function ChargesPageInner() {
               onClick={retryCharges}
               className="inline-flex min-h-[36px] items-center gap-1 px-3 text-[14px] ink-secondary active:opacity-60"
             >
-              <span>加载失败 ·</span>
-              <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+              <span>{t('common.loadFailed')} ·</span>
+              <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
             </button>
           </div>
         ) : records.length === 0 ? (
           <p className="py-10 text-center text-[14px] ink-muted">
-            {isLoaded ? '该时间段暂无充电记录' : '正在加载充电记录…'}
+            {isLoaded ? t('charges.emptyPeriod') : t('charges.loadingRecords')}
           </p>
         ) : (
           records.map((record) => {
@@ -458,7 +486,7 @@ function ChargesPageInner() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[14px] font-medium ink-primary">
-                      {record.place || '未知地点'}
+                      {record.place || t('common.unknownPlace')}
                     </span>
                     <span className="inline-flex shrink-0 items-center gap-1 text-[12px] tracking-[0.02em] ink-secondary">
                       <i
@@ -470,7 +498,7 @@ function ChargesPageInner() {
                     </span>
                   </div>
                   <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
-                    {formatChargeTime(record.startDate)} · {record.startBattery ?? '—'}% → {record.endBattery ?? '—'}% ·{' '}
+                    {formatDateTime(record.startDate, { includeYear: true })} · {record.startBattery ?? '—'}% → {record.endBattery ?? '—'}% ·{' '}
                     {formatDuration(record.durationMin)}
                   </div>
                 </div>
@@ -480,7 +508,7 @@ function ChargesPageInner() {
                   </div>
                   <div className="mt-0.5 text-[12px] ink-muted">
                     {record.cost != null
-                      ? `¥${record.cost.toFixed(2)}`
+                      ? formatCurrency(record.cost)
                       : record.powerKw != null
                         ? `${Math.round(record.powerKw)} kW`
                         : '—'}
@@ -497,7 +525,7 @@ function ChargesPageInner() {
 
 export default function ChargesPage() {
   return (
-    <Suspense fallback={<div className="py-16 text-center text-[12px] ink-muted">正在加载充电数据…</div>}>
+    <Suspense fallback={<div className="py-16 text-center text-[12px] ink-muted">…</div>}>
       <ChargesPageInner />
     </Suspense>
   )

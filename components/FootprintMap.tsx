@@ -4,15 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import DateFilterSheet from '@/components/DateFilterSheet'
 import FootprintMapCanvas, { type CityPinItem } from '@/components/FootprintMapCanvas'
+import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import { getClientCache, setClientCache } from '@/lib/client-cache'
 import type { PaginatedTrips, Position, Trip } from '@/lib/database'
 import { formatDuration } from '@/lib/utils'
-
-const FOOTPRINT_VIEW_MODES = [
-  { value: 'cities', label: '城市足迹' },
-  { value: 'heat', label: '轨迹热力' },
-] as const
 
 interface FootprintPayload {
   cities: CityPinItem[]
@@ -45,16 +41,6 @@ function emptyFootprint(): FootprintPayload {
   }
 }
 
-function formatTripTime(dateVal: Date | string): string {
-  const shifted = new Date(new Date(dateVal).getTime() + 8 * 60 * 60 * 1000)
-  const y = shifted.getUTCFullYear()
-  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(shifted.getUTCDate()).padStart(2, '0')
-  const hh = String(shifted.getUTCHours()).padStart(2, '0')
-  const mm = String(shifted.getUTCMinutes()).padStart(2, '0')
-  return `${y}-${m}-${d} ${hh}:${mm}`
-}
-
 function computeTripWhPerKm(trip: Trip): number | null {
   const dist = Number(trip.distance || 0)
   if (dist <= 0.2 || trip.start_rated_range_km == null || trip.end_rated_range_km == null) return null
@@ -65,6 +51,17 @@ function computeTripWhPerKm(trip: Trip): number | null {
 }
 
 export default function FootprintMap({ selectedCarId, preset = 'month', from = '', to = '' }: FootprintMapProps) {
+  const {
+    t,
+    tPlural,
+    formatDistanceWithUnit,
+    formatEfficiencyWithUnit,
+    formatDateTime,
+  } = usePreferences()
+  const footprintViewModes = [
+    { value: 'cities' as const, label: t('footprint.modeCities') },
+    { value: 'heat' as const, label: t('footprint.modeHeat') },
+  ]
   const scopeKey = `${selectedCarId ?? ''}|${preset}|${from}|${to}`
   const [viewMode, setViewMode] = useState<'cities' | 'heat'>('cities')
   const [citySelection, setCitySelection] = useState<{ scope: string; city: string | null }>({
@@ -280,8 +277,8 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
 
   return (
     <div className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: 'var(--canvas-bg)' }}>
-      {/* 1. 全屏高德地图铺底 */}
-      <div className="absolute inset-0">
+      {/* 1. 全屏地图铺底（isolate z-0 约束 Leaflet 内部 pane 层级不遮挡悬浮控件） */}
+      <div className="absolute inset-0 z-0 isolate">
         <FootprintMapCanvas
           positions={positions}
           cities={cities}
@@ -298,10 +295,10 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
         <div className="flex items-center justify-between gap-2">
           <div className="pointer-events-auto">
             <SegmentedControl
-              options={FOOTPRINT_VIEW_MODES}
+              options={footprintViewModes}
               value={viewMode}
               onChange={setViewMode}
-              ariaLabel="地图模式切换"
+              ariaLabel={t('footprint.modeAria')}
               glass
             />
           </div>
@@ -325,12 +322,14 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             <span className="font-semibold ink-primary">{selectedCity}</span>
             {selectedCityObj ? (
               <span className="ink-secondary">
-                {selectedCityObj.visit_count} 次 · {Math.round(selectedCityObj.total_km)} km
+                {tPlural('footprint.cityChipStats', selectedCityObj.visit_count, {
+                  dist: formatDistanceWithUnit(selectedCityObj.total_km, 0),
+                })}
               </span>
             ) : null}
             <button
               type="button"
-              aria-label="清除城市筛选"
+              aria-label={t('footprint.clearCityAria')}
               onClick={() => {
                 setCitySelection({ scope: scopeKey, city: null })
                 setPageState({ scope: scopeKey, city: null, page: 1 })
@@ -347,7 +346,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       {/* 3. 底部可上拉行程抽屉（GPU translateY 合成动画，避免 height 重排） */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center">
         <section
-          aria-label="行程抽屉"
+          aria-label={t('footprint.drawerAria')}
           className="pointer-events-auto flex w-full max-w-xl flex-col rounded-t-2xl transition-transform duration-300 hairline-t"
           style={{
             height: '74dvh',
@@ -393,10 +392,15 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             <div className="mx-auto mb-3 h-1 w-9 rounded-full" style={{ background: 'var(--hairline)' }} />
             <div className="flex items-center justify-between gap-3">
               <div className="truncate text-[14px] font-semibold tabular-nums ink-primary">
-                {selectedCity ? `${selectedCity}行程` : `${cityCount} 座城市`} · {totalTripCount} 次行程 ·{' '}
-                {Math.round(totalKm).toLocaleString('zh-CN')} km
+                {selectedCity
+                  ? t('footprint.cityTripsHeader', { city: selectedCity })
+                  : tPlural('footprint.citiesCount', cityCount)}{' '}
+                · {tPlural('footprint.tripsCount', totalTripCount)} ·{' '}
+                {formatDistanceWithUnit(totalKm, 0)}
               </div>
-              <span className="shrink-0 text-[12px] ink-muted">{sheetExpanded ? '收起' : '展开'}</span>
+              <span className="shrink-0 text-[12px] ink-muted">
+                {sheetExpanded ? t('common.collapse') : t('common.expand')}
+              </span>
             </div>
           </button>
 
@@ -442,7 +446,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
           >
             {activeTrips.length === 0 ? (
               <p className="py-8 text-center text-[12px] ink-muted">
-                {fpLoaded ? '该时间段暂无行程' : '正在加载足迹与行程…'}
+                {fpLoaded ? t('footprint.noTrips') : t('footprint.loading')}
               </p>
             ) : (
               <>
@@ -450,7 +454,8 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                   const wh = computeTripWhPerKm(trip)
                   const score = trip.overall_score != null ? Math.round(Number(trip.overall_score)) : null
                   const title =
-                    trip.trip_title || `${trip.start_address || '出发地'} → ${trip.end_address || '目的地'}`
+                    trip.trip_title ||
+                    `${trip.start_address || t('common.origin')} → ${trip.end_address || t('common.destination')}`
                   return (
                     <Link
                       key={trip.id}
@@ -461,17 +466,18 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       <div className="min-w-0">
                         <div className="truncate text-[14px] font-medium ink-primary">{title}</div>
                         <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
-                          {formatTripTime(trip.start_date)} · {formatDuration(trip.duration_min)}
-                          {wh != null ? ` · ${wh} Wh/km` : ''}
+                          {formatDateTime(trip.start_date, { includeYear: true })} ·{' '}
+                          {formatDuration(trip.duration_min)}
+                          {wh != null ? ` · ${formatEfficiencyWithUnit(wh)}` : ''}
                         </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
                         <div className="text-[14px] font-medium ink-primary">
-                          {Number(trip.distance || 0).toFixed(1)} km
+                          {formatDistanceWithUnit(Number(trip.distance || 0), 1)}
                         </div>
                         {score != null ? (
                           <div className="mt-0.5 text-[12px] ink-muted">
-                            {score} 分
+                            {t('footprint.scoreShort', { score })}
                           </div>
                         ) : null}
                       </div>
@@ -491,7 +497,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       }}
                       className="btn-secondary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-70"
                     >
-                      {loadingMore ? '加载中…' : '加载更多行程'}
+                      {loadingMore ? t('common.loading') : t('footprint.loadMore')}
                     </button>
                   </div>
                 ) : null}
