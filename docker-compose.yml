@@ -58,16 +58,17 @@ services:
       - mosquitto-data:/mosquitto/data
 
   matedrive:
-    # 发布后也可直接使用预构建镜像：image: ghcr.io/exixia/matedrive:latest
-    build: .
-    image: matedrive:local
+    image: ghcr.io/exixia/matedrive:latest
+    # 如需从本地源码构建，可注释上一行并取消下面两行注释：
+    # build: .
+    # image: matedrive:local
     restart: always
     depends_on:
       - database
     ports:
       - "3333:3333"
     volumes:
-      # 持久化本地主密钥 (.secret) 与网页端配置 (config.json)，支持零 .env 启动与两步引导初始化
+      # 持久化本地主密钥 (.secret) 与网页端配置 (config.json)，支持命名卷或宿主机目录（如 ./matedrive-data:/app/data）
       - matedrive-data:/app/data
     environment:
       - TZ=Asia/Shanghai

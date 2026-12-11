@@ -46,13 +46,78 @@ function safeNext(value: string | null): { pathname: string; search: string } {
   }
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function buildBootstrapErrorResponse(pathname: string, error: unknown): NextResponse {
+  const message =
+    error instanceof Error && error.message
+      ? error.message
+      : '本地配置目录初始化失败，请检查 /app/data 挂载权限。'
+  console.error('[MateDrive] 启动配置初始化失败:', error)
+
+  if (isApiLike(pathname)) {
+    return NextResponse.json(
+      { error: message },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
+
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MateDrive 初始化异常</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; background: #f7f8fa; color: #111827; display: flex; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+    @media (prefers-color-scheme: dark) { body { background: #111318; color: #f3f4f6; } .muted { color: #9ca3af; } .box { border-color: rgba(255,255,255,.12); } }
+    .box { max-width: 440px; width: 100%; border-top: 1px solid rgba(17,24,39,.12); padding-top: 20px; }
+    h1 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+    p { margin: 0 0 12px; font-size: 14px; line-height: 1.6; }
+    .muted { color: #5f6b7a; font-size: 12px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>MateDrive 配置目录不可写</h1>
+    <p>${escapeHtml(message)}</p>
+    <p class="muted">请确认 <code>/app/data</code> 未以只读方式挂载；若使用旧版本镜像挂载宿主机目录，请升级到最新镜像或执行 <code>chown -R 1001:1001</code> 后重启容器。</p>
+  </div>
+</body>
+</html>`
+
+  return new NextResponse(html, {
+    status: 500,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
   if (isStatic(pathname)) return NextResponse.next()
 
-  const setup = getSetupState()
+  let setup: ReturnType<typeof getSetupState>
+  let sessionSecret: string
+  try {
+    setup = getSetupState()
+    sessionSecret = getSessionSecret()
+  } catch (error) {
+    return buildBootstrapErrorResponse(pathname, error)
+  }
 
-  let session = await readSession(request.cookies.get(COOKIE_NAME)?.value, getSessionSecret())
+  let session = await readSession(request.cookies.get(COOKIE_NAME)?.value, sessionSecret)
   if (session) {
     const expectedVersion = await getSessionVersion().catch(() => null)
     if (expectedVersion && session.v !== expectedVersion) {

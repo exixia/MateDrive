@@ -25,6 +25,9 @@ FROM node:22-alpine AS runner
 # Set the working directory
 WORKDIR /app
 
+# Install su-exec for dropping privileges after fixing mounted /app/data ownership
+RUN apk add --no-cache su-exec
+
 # Create a non-root user
 RUN addgroup -g 1001 -S nodejs
 RUN adduser -S nextjs -u 1001
@@ -39,8 +42,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Create writable local persistence directory for zero-env bootstrap (/app/data)
 RUN mkdir -p /app/data && chown -R nextjs:nodejs /app/data
 
-# Switch to the non-root user
-USER nextjs
+# Copy entrypoint script to auto-fix mounted /app/data ownership before dropping to nextjs
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Expose port 3333
 EXPOSE 3333
@@ -52,6 +56,8 @@ ENV PORT=3333
 ENV MATEDRIVE_DATA_DIR=/app/data
 
 VOLUME ["/app/data"]
+
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # Start the application on port 3333
 CMD ["node", "server.js"]

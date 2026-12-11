@@ -20,20 +20,18 @@ MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端�
 
 ### 1. Docker Compose 零 `.env` 部署（推荐）
 
-只需将下面的 `matedrive` 服务加入你现有的 TeslaMate `docker-compose.yml`（或使用本仓库的 [docker-compose.yml](docker-compose.yml)），挂载 `/app/data` 即可直接启动：
+只需将下面的 `matedrive` 服务加入你现有的 TeslaMate `docker-compose.yml`（或使用本仓库的 [docker-compose.yml](docker-compose.yml)），直接拉取多架构预构建镜像（支持 `amd64` / `arm64`）并挂载 `/app/data` 即可启动：
 
 ```yaml
 services:
   matedrive:
-    build: .
-    image: matedrive:local
+    image: ghcr.io/exixia/matedrive:latest
+    container_name: matedrive
     restart: always
-    depends_on:
-      - database
     ports:
       - "3333:3333"
     volumes:
-      # 持久化自动生成的加密主密钥 (.secret) 与网页端配置 (config.json)
+      # 支持 Docker 命名卷，或直接映射 NAS 本地目录（如 ./matedrive-data:/app/data）
       - matedrive-data:/app/data
     environment:
       - TZ=Asia/Shanghai
@@ -42,10 +40,10 @@ volumes:
   matedrive-data:
 ```
 
-构建并启动：
+启动服务：
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 docker compose logs -f matedrive
 ```
 
@@ -54,19 +52,24 @@ docker compose logs -f matedrive
 2. 强制设置你的个人登录密码并自动退出，使用新密码重新登录；
 3. 填写 TeslaMate PostgreSQL 连接信息（与 TeslaMate 同 Compose 直接填 `database`；若独立部署请填 NAS 局域网 IP 并开放 `5432` 端口），点击「测试连接」通过后点击「保存并进入」即可立即生效。
 
-> **持久化提示**：请务必保留 `/app/data` 卷（其中包含自动生成的 `.secret` 主密钥与加密后的 `config.json`）。容器升级或重建时只要 `/app/data` 卷不变，所有密码、数据库连接与高德密钥都会自动保留。
+> **持久化提示**：请务必保留 `/app/data` 挂载目录或卷（其中包含自动生成的 `.secret` 主密钥与加密后的 `config.json`）。容器升级或重建时只要 `/app/data` 数据不变，所有密码、数据库连接与高德密钥都会自动保留；镜像启动时会自动修正 `/app/data` 权限并降权运行，兼容飞牛 / 群晖等 NAS 的本地目录挂载。
 
-### 2. 独立 Docker 运行
+### 2. 独立 Docker 运行 / 本地源码构建
 
 ```bash
-docker build -t matedrive:local .
 docker run -d \
   --name matedrive \
   --restart always \
   -p 3333:3333 \
   -v matedrive-data:/app/data \
   -e TZ=Asia/Shanghai \
-  matedrive:local
+  ghcr.io/exixia/matedrive:latest
+```
+
+如需从源码自行构建镜像：
+
+```bash
+docker build -t matedrive:local .
 ```
 
 ### 3. 高德地图密钥配置（可选）
