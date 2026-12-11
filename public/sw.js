@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v1'
+const CACHE_VERSION = 'v5'
 const CACHE_NAME = `matedrive-${CACHE_VERSION}`
 const PRECACHE = ['/offline.html', '/manifest.json']
 
@@ -39,6 +39,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/_AMapService') ||
     url.pathname.startsWith('/amap-service') ||
     url.pathname === '/login' ||
+    url.pathname === '/setup' ||
     url.pathname === '/settings' ||
     request.headers.get('rsc') === '1' ||
     url.searchParams.has('_rsc')
@@ -57,8 +58,11 @@ self.addEventListener('fetch', (event) => {
   // 仅对不可变构建产物与公开静态资源使用 Cache-First
   if (
     url.pathname.startsWith('/_next/static/') ||
-    url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/cars/') ||
+    url.pathname === '/logo.svg' ||
+    url.pathname === '/apple-touch-icon.png' ||
+    url.pathname === '/icon-192.png' ||
+    url.pathname === '/icon-512.png' ||
     url.pathname === '/manifest.json'
   ) {
     event.respondWith(

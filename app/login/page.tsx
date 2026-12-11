@@ -1,67 +1,213 @@
 'use client'
 
-import { FormEvent, useState } from 'react'
+import { FormEvent, Suspense, useRef, useState } from 'react'
+import Image from 'next/image'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense } from 'react'
+import CarIllustration from '@/components/CarIllustration'
+import { APP_VERSION } from '@/lib/version'
 
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const passwordChanged = searchParams.get('changed') === '1'
+  const inputRef = useRef<HTMLInputElement>(null)
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [focused, setFocused] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
+    const currentPassword = password || inputRef.current?.value || ''
+    if (!currentPassword) {
+      setError('请输入登录密码')
+      inputRef.current?.focus()
+      return
+    }
     setPending(true)
     setError('')
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password: currentPassword }),
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
         setError(typeof data.error === 'string' ? data.error : '登录失败')
         return
       }
+      if (data.setupStep === 'password') {
+        router.replace('/setup?step=password')
+        router.refresh()
+        return
+      }
+      if (data.setupStep === 'db') {
+        router.replace('/setup?step=db')
+        router.refresh()
+        return
+      }
       const next = searchParams.get('next')
-      const destination = next && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+      const destination =
+        next &&
+        next.startsWith('/') &&
+        !/^\/[\/\\]/.test(next) &&
+        !next.startsWith('/login')
+          ? next
+          : '/'
       router.replace(destination)
       router.refresh()
     } catch {
-      setError('登录失败')
+      setError('登录失败，请检查网络连接')
     } finally {
       setPending(false)
     }
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f5f7] text-neutral-900 flex items-center justify-center px-6">
-      <form onSubmit={onSubmit} className="w-full max-w-sm">
-        <p className="text-sm text-neutral-500">MateDrive</p>
-        <h1 className="mt-2 text-3xl font-medium tracking-tight">登录</h1>
-        <label className="mt-10 block text-sm text-neutral-500" htmlFor="password">
-          密码
-        </label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          className="mt-2 w-full border-0 border-b border-neutral-300 bg-transparent py-3 text-lg outline-none focus:border-[#3b6ff5]"
-        />
-        {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={pending || password.length === 0}
-          className="mt-8 w-full rounded-full bg-[#3b6ff5] py-3 text-white disabled:opacity-50"
-        >
-          {pending ? '正在登录' : '进入'}
-        </button>
-      </form>
+    <main
+      className="page-enter flex min-h-dvh flex-col px-6 pt-6 pb-[max(24px,env(safe-area-inset-bottom))]"
+      style={{ background: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}
+    >
+      <div className="my-auto mx-auto w-full max-w-[340px] pb-10">
+        {/* 轻视觉点缀：复用本地 2D 星空灰 Model Y 矢量车图 */}
+        <div className="mb-3">
+          <CarIllustration
+            modelId="model-y"
+            exteriorColor="StealthGrey"
+            interactive={false}
+            className="w-[74%] max-w-[240px]"
+          />
+        </div>
+
+        {/* 极简品牌标题与副标题（28×28 Logo 与标题同行居中并排） */}
+        <div className="text-center">
+          <div className="inline-flex items-center justify-center gap-2">
+            <Image
+              src="/logo.svg"
+              alt=""
+              width={28}
+              height={28}
+              unoptimized
+              className="h-7 w-7 shrink-0"
+            />
+            <h1 className="text-[22px] font-semibold leading-none tracking-[-0.02em] ink-primary">
+              MateDrive
+            </h1>
+          </div>
+          <p className="mt-1.5 text-[12px] ink-muted">TeslaMate 移动端面板</p>
+        </div>
+
+        {/* 无框登录表单 */}
+        <form onSubmit={onSubmit} className="mt-9">
+          {passwordChanged && !error ? (
+            <p
+              role="status"
+              className="mb-3 text-center text-[12px] font-medium"
+              style={{ color: 'var(--accent-green-text)' }}
+            >
+              新密码已保存，请使用新密码重新登录
+            </p>
+          ) : null}
+          <label className="sr-only" htmlFor="password">
+            登录密码
+          </label>
+          <div
+            className="flex items-center rounded-lg border transition-[border-color,box-shadow] duration-150"
+            style={{
+              background: 'var(--panel-bg)',
+              borderColor: error
+                ? 'var(--accent-red)'
+                : focused
+                  ? 'var(--ink-primary)'
+                  : 'var(--hairline)',
+              boxShadow: focused
+                ? '0 0 0 3px var(--surface-tint)'
+                : 'none',
+            }}
+          >
+            <input
+              ref={inputRef}
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              enterKeyHint="go"
+              placeholder="输入访问密码"
+              value={password}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onChange={(event) => {
+                setPassword(event.target.value)
+                if (error) setError('')
+              }}
+              className="min-w-0 flex-1 bg-transparent py-3.5 pl-4 pr-1 text-[16px] outline-none focus-visible:outline-none ink-primary placeholder:text-[var(--ink-muted)]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? '隐藏密码' : '显示密码'}
+              aria-pressed={showPassword}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-r-lg ink-muted transition-colors hover:ink-primary active:opacity-60"
+            >
+              {showPassword ? (
+                <svg
+                  className="h-[18px] w-[18px]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                  <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                  <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                  <line x1="2" x2="22" y1="2" y2="22" />
+                </svg>
+              ) : (
+                <svg
+                  className="h-[18px] w-[18px]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </button>
+          </div>
+
+          {error ? (
+            <p
+              role="alert"
+              className="mt-2.5 px-1 text-[12px]"
+              style={{ color: 'var(--accent-red-text)' }}
+            >
+              {error}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={pending}
+            className="btn-primary mt-4 flex h-[48px] w-full items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-80"
+          >
+            {pending ? '正在登录…' : '进入'}
+          </button>
+        </form>
+      </div>
+
+      {/* 极轻底部说明 */}
+      <footer className="mt-auto pt-4 text-center text-[12px] tabular-nums ink-muted">
+        MateDrive v{APP_VERSION} · 本地直连 PostgreSQL
+      </footer>
     </main>
   )
 }

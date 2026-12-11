@@ -1,30 +1,215 @@
-import { Pool, PoolClient, defaults, types } from 'pg'
+import { createHash } from 'crypto'
+import { Pool, defaults, types } from 'pg'
 import { getAddressesWithCache } from './address-cache'
+import { clearAmapMemoryCaches } from './amap'
+import { getResolvedDbConfig } from './app-config'
+import { CACHE_TTL, serverCaches } from './server-cache'
 import { simplifyAddress } from './utils'
-import { wgs84ToGcj02 } from './coordinate-transform'
 
 // TeslaMate 把 UTC 存在 timestamp without time zone 里。按本地时区解析会少 8 小时。
 defaults.parseInputDatesAsUTC = true
 types.setTypeParser(1114, (value: string) => new Date(value.replace(' ', 'T') + 'Z'))
 
-// 数据库连接配置
-let pool: Pool;
-
-// 只在运行时创建数据库连接池，构建时跳过
-if (process.env.SKIP_DB_CONNECTION !== 'true') {
-  pool = new Pool({
-    user: process.env.DB_USER || 'teslamate',
-    host: process.env.DB_HOST || 'localhost',
-    database: process.env.DB_NAME || 'teslamate',
-    password: process.env.DB_PASSWORD || 'password',
-    port: parseInt(process.env.DB_PORT || '5432'),
-  });
-} else {
-  // 构建时使用空对象
-  pool = {} as Pool;
+interface PoolState {
+  pool: Pool
+  signature: string
 }
 
+const globalForPg = globalThis as typeof globalThis & {
+  __matedrivePgPoolState?: PoolState | null
+}
+
+function configSignature(cfg: {
+  host: string
+  port: number
+  database: string
+  user: string
+  password: string
+}): string {
+  const pwHash = createHash('sha256').update(cfg.password).digest('hex').slice(0, 12)
+  return `${cfg.host}:${cfg.port}/${cfg.database}@${cfg.user}:${pwHash}`
+}
+
+export function getPool(): Pool {
+  if (process.env.SKIP_DB_CONNECTION === 'true') {
+    return {} as Pool
+  }
+
+  const cfg = getResolvedDbConfig()
+  if (!cfg) {
+    const err = new Error('尚未配置 TeslaMate 数据库连接') as Error & { code?: string }
+    err.code = 'DB_NOT_CONFIGURED'
+    throw err
+  }
+
+  const signature = configSignature(cfg)
+  const existing = globalForPg.__matedrivePgPoolState
+  if (existing && existing.signature === signature) {
+    return existing.pool
+  }
+
+  if (existing?.pool) {
+    existing.pool.end().catch(() => undefined)
+  }
+
+  const createdPool = new Pool({
+    user: cfg.user,
+    host: cfg.host,
+    database: cfg.database,
+    password: cfg.password,
+    port: cfg.port,
+    max: 20,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  })
+  createdPool.on('error', (err) => {
+    console.error('PostgreSQL pool idle client error:', err)
+  })
+  globalForPg.__matedrivePgPoolState = { pool: createdPool, signature }
+  return createdPool
+}
+
+// 动态代理：所有 import { pool } 的模块自动指向当前活跃连接池，支持网页保存后热重载
+const pool: Pool = new Proxy({} as Pool, {
+  get(_target, prop) {
+    const active = getPool() as unknown as Record<PropertyKey, unknown>
+    const value = active[prop]
+    return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(active) : value
+  },
+})
+
 export { pool }
+
+export async function resetPool(): Promise<void> {
+  mateDriveTablesPromise = null
+  serverCaches.version.clear()
+  serverCaches.status.clear()
+  serverCaches.query.clear()
+  serverCaches.detail.clear()
+  serverCaches.vehicles.clear()
+  clearAmapMemoryCaches()
+
+  const existing = globalForPg.__matedrivePgPoolState
+  globalForPg.__matedrivePgPoolState = null
+  if (existing?.pool) {
+    await existing.pool.end().catch(() => undefined)
+  }
+}
+
+export function translatePgConnectionError(error: any): string {
+  const code = String(error?.code || '')
+  const message = String(error?.message || '')
+
+  if (code === 'ECONNREFUSED') {
+    return '无法连接到数据库主机与端口（连接被拒绝），请检查主机地址、端口或 Docker 网络'
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return '找不到该数据库主机名；若与 TeslaMate 不在同一 Docker Compose，请填写宿主机/NAS 局域网 IP'
+  }
+  if (code === 'ETIMEDOUT' || message.includes('timeout')) {
+    return '数据库连接超时，请检查主机 IP、防火墙或 5432 端口是否已放行'
+  }
+  if (code === '28P01' || code === '28000') {
+    return '数据库用户名或密码不正确'
+  }
+  if (code === '3D000') {
+    return '指定的数据库名不存在（TeslaMate 默认数据库名为 teslamate）'
+  }
+  if (code === '42P01') {
+    return '已连上 PostgreSQL，但未找到 cars 表，请确认所填数据库为 TeslaMate 库'
+  }
+  return '数据库连接失败，请检查地址、端口、库名与账号密码'
+}
+
+export async function testDbConnection(input: {
+  host: string
+  port: number
+  database: string
+  user: string
+  password: string
+}): Promise<{ ok: true; carCount: number } | { ok: false; error: string }> {
+  const testPool = new Pool({
+    host: input.host.trim(),
+    port: Number(input.port) || 5432,
+    database: input.database.trim(),
+    user: input.user.trim(),
+    password: input.password,
+    max: 1,
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 2000,
+    statement_timeout: 5000,
+  })
+  try {
+    const res = await testPool.query('SELECT COUNT(*)::int AS car_count FROM cars')
+    return { ok: true, carCount: Number(res.rows[0]?.car_count ?? 0) }
+  } catch (error) {
+    return { ok: false, error: translatePgConnectionError(error) }
+  } finally {
+    await testPool.end().catch(() => undefined)
+  }
+}
+
+/**
+ * 统一的城市/县级归属提取 SQL（供足迹聚合与行程按城市筛选共用）：
+ * - 剔除邮编（5-6位数字）、国家名（中国/中华人民共和国）与省级单位（*省/*自治区）
+ * - 优先取合法的 a.city，其次从 display_name 由右向左匹配 市/州/盟/地区/自治县/县
+ * - 避免海南省直辖县（如陵水黎族自治县）因含邮编而被错误归到"海南省"
+ */
+export function normalizedCitySql(addrAlias: string, geoAlias?: string): string {
+  const a = addrAlias
+  const fallbackGeo = geoAlias ? `, NULLIF(BTRIM(${geoAlias}.name), '')` : ''
+  return `COALESCE(
+    (
+      SELECT part
+      FROM (
+        SELECT BTRIM(val) AS part, ord
+        FROM unnest(string_to_array(COALESCE(${a}.display_name, ''), ',')) WITH ORDINALITY AS t(val, ord)
+      ) parts
+      WHERE part <> ''
+        AND part NOT IN ('中国', '中华人民共和国')
+        AND part !~ '^\\d{5,6}$'
+        AND part !~ '(省|自治区)$'
+        AND part ~ '(市|州|盟|地区|自治县|县)$'
+      ORDER BY CASE WHEN part ~ '(市|州|盟|地区)$' THEN 0 ELSE 1 END ASC, ord DESC
+      LIMIT 1
+    ),
+    CASE
+      WHEN NULLIF(BTRIM(${a}.city), '') IS NOT NULL
+        AND BTRIM(${a}.city) !~ '(省|自治区)$'
+        AND BTRIM(${a}.city) !~ '^\\d{5,6}$'
+        AND BTRIM(${a}.city) NOT IN ('中国', '中华人民共和国')
+      THEN BTRIM(${a}.city)
+      ELSE NULL
+    END,
+    CASE
+      WHEN NULLIF(BTRIM(${a}.county), '') IS NOT NULL
+        AND BTRIM(${a}.county) !~ '(省|自治区)$'
+      THEN BTRIM(${a}.county)
+      ELSE NULL
+    END,
+    CASE
+      WHEN NULLIF(BTRIM(${a}.state), '') IS NOT NULL
+        AND BTRIM(${a}.state) !~ '(省|自治区)$'
+        AND BTRIM(${a}.state) NOT IN ('中国', '中华人民共和国')
+      THEN BTRIM(${a}.state)
+      ELSE NULL
+    END${fallbackGeo}
+  )`
+}
+
+function addressDisplaySql(addrAlias: string, geoAlias: string): string {
+  return `COALESCE(
+    NULLIF(BTRIM(${geoAlias}.name), ''),
+    NULLIF(CONCAT_WS(', ',
+      COALESCE(
+        NULLIF(BTRIM(${addrAlias}.name), ''),
+        NULLIF(BTRIM(CONCAT_WS(' ', ${addrAlias}.road, ${addrAlias}.house_number)), '')
+      ),
+      COALESCE(NULLIF(BTRIM(${addrAlias}.city), ''), NULLIF(BTRIM(${addrAlias}.county), ''))
+    ), ''),
+    NULLIF(BTRIM(${addrAlias}.display_name), '')
+  )`
+}
 
 // 时区配置
 export const TIMEZONE = process.env.TZ || process.env.TIMEZONE || 'Asia/Shanghai'
@@ -59,6 +244,12 @@ export interface Trip {
   start_longitude: number | null
   end_latitude: number | null
   end_longitude: number | null
+  start_battery_level?: number | null
+  end_battery_level?: number | null
+  ascent?: number | null
+  descent?: number | null
+  car_efficiency?: number | null
+  overall_score?: number | null
   // 新增详细地址字段（从高德地图API批量获取）
   start_detailed_address?: string | null
   end_detailed_address?: string | null
@@ -78,6 +269,7 @@ export interface Position {
   battery_level: number | null
   outside_temp: number | null
   inside_temp: number | null
+  elevation?: number | null
   drive_id: number
 }
 
@@ -196,6 +388,88 @@ export async function createTripScoresTable(): Promise<void> {
   }
 }
 
+let mateDriveTablesPromise: Promise<void> | null = null
+
+// 幂等初始化 MateDrive 扩展缓存表（不触碰 TeslaMate 原表）
+export async function ensureMateDriveTables(): Promise<void> {
+  if (process.env.SKIP_DB_CONNECTION === 'true') {
+    return
+  }
+  if (mateDriveTablesPromise) {
+    return mateDriveTablesPromise
+  }
+  mateDriveTablesPromise = (async () => {
+    try {
+      await createCoordinateAddressesTable()
+      await createTripScoresTable()
+    } catch (error) {
+      mateDriveTablesPromise = null
+      throw error
+    }
+  })()
+  return mateDriveTablesPromise
+}
+
+// 批量查询缓存地址（单次 UNNEST 查询避免 N+1 连接耗尽）
+export async function getCachedAddressesBatch(
+  coords: Array<{ longitude: number; latitude: number }>
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  if (process.env.SKIP_DB_CONNECTION === 'true' || coords.length === 0) {
+    return map
+  }
+  await ensureMateDriveTables().catch(() => {})
+  const lngs = coords.map((c) => c.longitude)
+  const lats = coords.map((c) => c.latitude)
+  try {
+    const result = await pool.query(
+      `
+        SELECT ca.longitude::float8 AS longitude, ca.latitude::float8 AS latitude, ca.address
+        FROM coordinate_addresses ca
+        JOIN UNNEST($1::numeric[], $2::numeric[]) AS q(lng, lat)
+          ON ca.longitude = q.lng AND ca.latitude = q.lat
+      `,
+      [lngs, lats]
+    )
+    for (const row of result.rows) {
+      const key = `${Number(row.longitude).toFixed(3)},${Number(row.latitude).toFixed(3)}`
+      if (row.address) {
+        map.set(key, String(row.address))
+      }
+    }
+  } catch (error) {
+    console.error('批量查询缓存地址失败:', error)
+  }
+  return map
+}
+
+// 批量写入地址缓存
+export async function cacheAddressesBatch(
+  entries: Array<{ longitude: number; latitude: number; address: string }>
+): Promise<void> {
+  if (process.env.SKIP_DB_CONNECTION === 'true' || entries.length === 0) {
+    return
+  }
+  await ensureMateDriveTables().catch(() => {})
+  const lngs = entries.map((e) => e.longitude)
+  const lats = entries.map((e) => e.latitude)
+  const addrs = entries.map((e) => e.address.slice(0, 500))
+  try {
+    await pool.query(
+      `
+        INSERT INTO coordinate_addresses (longitude, latitude, address, updated_at)
+        SELECT lng, lat, addr, NOW()
+        FROM UNNEST($1::numeric[], $2::numeric[], $3::text[]) AS t(lng, lat, addr)
+        ON CONFLICT (longitude, latitude)
+        DO UPDATE SET address = EXCLUDED.address, updated_at = NOW()
+      `,
+      [lngs, lats, addrs]
+    )
+  } catch (error) {
+    console.error('批量缓存地址失败:', error)
+  }
+}
+
 // 获取缓存的地址信息
 export async function getCachedAddress(longitude: number, latitude: number): Promise<string | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') {
@@ -245,6 +519,7 @@ export async function getCachedTripScore(tripId: number): Promise<TripDrivingSco
     return null;
   }
 
+  await ensureMateDriveTables().catch(() => {})
   const client = await pool.connect()
   try {
     const result = await client.query(
@@ -266,6 +541,7 @@ export async function cacheTripScore(tripId: number, score: any, dataPoints: num
     return;
   }
 
+  await ensureMateDriveTables().catch(() => {})
   const client = await pool.connect()
   try {
     await client.query(`
@@ -318,93 +594,64 @@ export async function getTrips(carId?: number): Promise<Trip[]> {
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return [];
   }
-  
-  const client = await pool.connect()
-  try {
-    let query = `
-      SELECT 
-        d.id,
-        d.start_date,
-        d.end_date,
-        d.start_address_id,
-        d.end_address_id,
-        d.start_geofence_id,
-        d.end_geofence_id,
-        d.start_km,
-        d.end_km,
-        d.distance,
-        d.duration_min,
-        d.outside_temp_avg,
-        d.inside_temp_avg,
-        d.speed_max,
-        d.power_max,
-        d.power_min,
-        d.start_ideal_range_km,
-        d.end_ideal_range_km,
-        d.start_rated_range_km,
-        d.end_rated_range_km,
-        d.car_id,
-        COALESCE(start_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(start_address.name, 
-              NULLIF(CONCAT_WS(' ', start_address.road, start_address.house_number), '')
-            ), 
-            start_address.city
-          )
-        ) AS start_address,
-        COALESCE(end_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(end_address.name, 
-              NULLIF(CONCAT_WS(' ', end_address.road, end_address.house_number), '')
-            ), 
-            end_address.city
-          )
-        ) AS end_address,
-        -- 获取起始坐标（行程第一个位置点）
-        start_pos.latitude AS start_latitude,
-        start_pos.longitude AS start_longitude,
-        -- 获取结束坐标（行程最后一个位置点）
-        end_pos.latitude AS end_latitude,
-        end_pos.longitude AS end_longitude
-      FROM drives d
-      LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
-      LEFT JOIN addresses end_address ON d.end_address_id = end_address.id
-      LEFT JOIN geofences start_geofence ON d.start_geofence_id = start_geofence.id
-      LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
-      -- 获取起始位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date ASC 
-        LIMIT 1
-      ) start_pos ON true
-      -- 获取结束位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date DESC 
-        LIMIT 1
-      ) end_pos ON true
-      WHERE d.end_date IS NOT NULL
-    `;
-    
-    const params: any[] = [];
-    
-    // 如果指定了车辆ID，则添加过滤条件
-    if (carId !== undefined) {
-      query += ` AND d.car_id = $1`;
-      params.push(carId);
-    }
-    
-    query += ` ORDER BY d.start_date DESC LIMIT 50`;
-    
-    const result = await client.query(query, params);
-    return result.rows
-  } finally {
-    client.release()
+
+  const params: any[] = [];
+  let filterSql = '';
+
+  // 如果指定了车辆ID，则添加过滤条件
+  if (carId !== undefined) {
+    filterSql = ` AND d.car_id = $1`;
+    params.push(carId);
   }
+
+  const query = `
+    WITH paged_drives AS (
+      SELECT d.*
+      FROM drives d
+      WHERE d.end_date IS NOT NULL${filterSql}
+      ORDER BY d.start_date DESC
+      LIMIT 50
+    )
+    SELECT 
+      d.id,
+      d.start_date,
+      d.end_date,
+      d.start_address_id,
+      d.end_address_id,
+      d.start_geofence_id,
+      d.end_geofence_id,
+      d.start_km,
+      d.end_km,
+      d.distance,
+      d.duration_min,
+      d.outside_temp_avg,
+      d.inside_temp_avg,
+      d.speed_max,
+      d.power_max,
+      d.power_min,
+      d.start_ideal_range_km,
+      d.end_ideal_range_km,
+      d.start_rated_range_km,
+      d.end_rated_range_km,
+      d.car_id,
+      ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
+      ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
+      start_pos.latitude AS start_latitude,
+      start_pos.longitude AS start_longitude,
+      end_pos.latitude AS end_latitude,
+      end_pos.longitude AS end_longitude
+    FROM paged_drives d
+    LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
+    LEFT JOIN addresses end_address ON d.end_address_id = end_address.id
+    LEFT JOIN geofences start_geofence ON d.start_geofence_id = start_geofence.id
+    LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
+    LEFT JOIN positions start_pos ON start_pos.id = d.start_position_id
+    LEFT JOIN positions end_pos ON end_pos.id = d.end_position_id
+    ORDER BY d.start_date DESC
+  `;
+
+  const result = await pool.query(query, params);
+  return result.rows
 }
 
 // 分页获取行程列表
@@ -412,7 +659,8 @@ export async function getTripsPaginated(
   page: number = 1,
   limit: number = 10,
   carId?: number,
-  range?: { start: Date | null; end: Date | null }
+  range?: { start: Date | null; end: Date | null },
+  city?: string
 ): Promise<PaginatedTrips> {
   // 构建时返回空数据
   if (process.env.SKIP_DB_CONNECTION === 'true') {
@@ -422,227 +670,211 @@ export async function getTripsPaginated(
       total: 0
     };
   }
+
+  await ensureMateDriveTables().catch(() => {})
+
+  const offset = (page - 1) * limit
+  const normalizedCity = city?.trim() || ''
+
+  // 组装公共筛选条件，先分页 drives 再按主键关联 addresses/geofences/positions
+  let filterSql = ''
+  const filterParams: any[] = []
+
+  if (carId !== undefined) {
+    filterParams.push(carId)
+    filterSql += ` AND d.car_id = $${filterParams.length}`
+  }
+  if (range?.start) {
+    filterParams.push(range.start)
+    filterSql += ` AND d.start_date >= $${filterParams.length}`
+  }
+  if (range?.end) {
+    filterParams.push(range.end)
+    filterSql += ` AND d.start_date < $${filterParams.length}`
+  }
+
+  let cityJoinSql = ''
+  if (normalizedCity) {
+    filterParams.push(normalizedCity)
+    const cityParam = `$${filterParams.length}`
+    cityJoinSql = `
+      LEFT JOIN addresses ca ON d.start_address_id = ca.id
+      LEFT JOIN geofences cg ON d.start_geofence_id = cg.id
+    `
+    filterSql += ` AND ${normalizedCitySql('ca', 'cg')} = ${cityParam}`
+  }
+
+  const countQuery = `
+    SELECT COUNT(*) as total
+    FROM drives d${cityJoinSql}
+    WHERE d.end_date IS NOT NULL${filterSql}
+  `
+
+  const dataParams = [...filterParams, limit, offset]
+  const limitIndex = filterParams.length + 1
+  const offsetIndex = filterParams.length + 2
+  const dataQuery = `
+    WITH paged_drives AS (
+      SELECT d.*
+      FROM drives d${cityJoinSql}
+      WHERE d.end_date IS NOT NULL${filterSql}
+      ORDER BY d.start_date DESC
+      LIMIT $${limitIndex} OFFSET $${offsetIndex}
+    )
+    SELECT 
+      d.id,
+      d.start_date,
+      d.end_date,
+      d.start_address_id,
+      d.end_address_id,
+      d.start_geofence_id,
+      d.end_geofence_id,
+      d.start_km,
+      d.end_km,
+      d.distance,
+      d.duration_min,
+      d.outside_temp_avg,
+      d.inside_temp_avg,
+      d.speed_max,
+      d.power_max,
+      d.power_min,
+      d.start_ideal_range_km,
+      d.end_ideal_range_km,
+      d.start_rated_range_km,
+      d.end_rated_range_km,
+      d.car_id,
+      d.ascent,
+      d.descent,
+      c.efficiency AS car_efficiency,
+      s.overall_score,
+      ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
+      ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
+      start_pos.latitude AS start_latitude,
+      start_pos.longitude AS start_longitude,
+      start_pos.battery_level AS start_battery_level,
+      end_pos.latitude AS end_latitude,
+      end_pos.longitude AS end_longitude,
+      end_pos.battery_level AS end_battery_level
+    FROM paged_drives d
+    LEFT JOIN cars c ON c.id = d.car_id
+    LEFT JOIN trip_driving_scores s ON s.trip_id = d.id
+    LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
+    LEFT JOIN addresses end_address ON d.end_address_id = end_address.id
+    LEFT JOIN geofences start_geofence ON d.start_geofence_id = start_geofence.id
+    LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
+    LEFT JOIN positions start_pos ON start_pos.id = d.start_position_id
+    LEFT JOIN positions end_pos ON end_pos.id = d.end_position_id
+    ORDER BY d.start_date DESC
+  `
+
+  const [countResult, result] = await Promise.all([
+    pool.query(countQuery, filterParams),
+    pool.query(dataQuery, dataParams),
+  ])
+
+  const total = parseInt(countResult.rows[0].total, 10)
+  const trips: Trip[] = result.rows
   
-  const client = await pool.connect()
-  try {
-    const offset = (page - 1) * limit
-    
-    // 获取总数
-    let countQuery = `
-      SELECT COUNT(*) as total
-      FROM drives d
-      WHERE d.end_date IS NOT NULL
-    `;
-    const countParams: any[] = [];
-    
-    // 如果指定了车辆ID，则添加过滤条件
-    if (carId !== undefined) {
-      countQuery += ` AND d.car_id = $1`;
-      countParams.push(carId);
-    }
-    if (range?.start) {
-      countParams.push(range.start);
-      countQuery += ` AND d.start_date >= $${countParams.length}`;
-    }
-    if (range?.end) {
-      countParams.push(range.end);
-      countQuery += ` AND d.start_date < $${countParams.length}`;
-    }
-    
-    const countResult = await client.query(countQuery, countParams);
-    const total = parseInt(countResult.rows[0].total)
-    
-    // 获取分页数据
-    let dataQuery = `
-      SELECT 
-        d.id,
-        d.start_date,
-        d.end_date,
-        d.start_address_id,
-        d.end_address_id,
-        d.start_geofence_id,
-        d.end_geofence_id,
-        d.start_km,
-        d.end_km,
-        d.distance,
-        d.duration_min,
-        d.outside_temp_avg,
-        d.inside_temp_avg,
-        d.speed_max,
-        d.power_max,
-        d.power_min,
-        d.start_ideal_range_km,
-        d.end_ideal_range_km,
-        d.start_rated_range_km,
-        d.end_rated_range_km,
-        d.car_id,
-        COALESCE(start_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(start_address.name, 
-              NULLIF(CONCAT_WS(' ', start_address.road, start_address.house_number), '')
-            ), 
-            start_address.city
-          )
-        ) AS start_address,
-        COALESCE(end_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(end_address.name, 
-              NULLIF(CONCAT_WS(' ', end_address.road, end_address.house_number), '')
-            ), 
-            end_address.city
-          )
-        ) AS end_address,
-        -- 获取起始坐标（行程第一个位置点）
-        start_pos.latitude AS start_latitude,
-        start_pos.longitude AS start_longitude,
-        -- 获取结束坐标（行程最后一个位置点）
-        end_pos.latitude AS end_latitude,
-        end_pos.longitude AS end_longitude
-      FROM drives d
-      LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
-      LEFT JOIN addresses end_address ON d.end_address_id = end_address.id
-      LEFT JOIN geofences start_geofence ON d.start_geofence_id = start_geofence.id
-      LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
-      -- 获取起始位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date ASC 
-        LIMIT 1
-      ) start_pos ON true
-      -- 获取结束位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date DESC 
-        LIMIT 1
-      ) end_pos ON true
-      WHERE d.end_date IS NOT NULL
-    `;
-    
-    const dataParams: any[] = [];
-    
-    // 如果指定了车辆ID，则添加过滤条件
-    if (carId !== undefined) {
-      dataQuery += ` AND d.car_id = $1`;
-      dataParams.push(carId);
-    }
-    if (range?.start) {
-      dataParams.push(range.start);
-      dataQuery += ` AND d.start_date >= $${dataParams.length}`;
-    }
-    if (range?.end) {
-      dataParams.push(range.end);
-      dataQuery += ` AND d.start_date < $${dataParams.length}`;
-    }
-    
-    const limitIndex = dataParams.length + 1
-    const offsetIndex = dataParams.length + 2
-    dataQuery += ` ORDER BY d.start_date DESC LIMIT $${limitIndex} OFFSET $${offsetIndex}`;
-    dataParams.push(limit, offset);
-    
-    const result = await client.query(dataQuery, dataParams);
-    
-    const trips: Trip[] = result.rows
-    
-            // 批量获取详细地址
-        if (trips.length > 0) {
-          try {
-            // 准备坐标数据（起始和结束坐标）
-            const coordinates: Array<{ longitude: number | string; latitude: number | string }> = []
-            const coordinateMap: Array<{ tripIndex: number; type: 'start' | 'end' }> = []
-            
-            trips.forEach((trip, index) => {
-              // 添加起始坐标
-              if (trip.start_longitude !== null && trip.start_latitude !== null) {
-                // 直接使用原始WGS84坐标，getAddressesByCoordinatesBatch函数会处理坐标转换
-                coordinates.push({
-                  longitude: trip.start_longitude,
-                  latitude: trip.start_latitude
-                })
-                coordinateMap.push({ tripIndex: index, type: 'start' })
-              }
-              
-              // 添加结束坐标
-              if (trip.end_longitude !== null && trip.end_latitude !== null) {
-                // 直接使用原始WGS84坐标，getAddressesByCoordinatesBatch函数会处理坐标转换
-                coordinates.push({
-                  longitude: trip.end_longitude,
-                  latitude: trip.end_latitude
-                })
-                coordinateMap.push({ tripIndex: index, type: 'end' })
-              }
-            })
-        
-        // 批量获取地址
-        if (coordinates.length > 0) {
-          const addresses = await getAddressesWithCache(coordinates)
-          
-          // 将地址分配回对应的行程
-          addresses.forEach((address, index) => {
-            const mapping = coordinateMap[index]
-            if (mapping) {
-              const trip = trips[mapping.tripIndex]
-              if (mapping.type === 'start') {
-                trip.start_detailed_address = address
-              } else {
-                trip.end_detailed_address = address
-              }
-            }
+  // 批量获取详细地址
+  if (trips.length > 0) {
+    try {
+      // 准备坐标数据（起始和结束坐标）
+      const coordinates: Array<{ longitude: number | string; latitude: number | string }> = []
+      const coordinateMap: Array<{ tripIndex: number; type: 'start' | 'end' }> = []
+      
+      trips.forEach((trip, index) => {
+        // 添加起始坐标
+        if (trip.start_longitude !== null && trip.start_latitude !== null) {
+          // 直接使用原始WGS84坐标，getAddressesByCoordinatesBatch函数会处理坐标转换
+          coordinates.push({
+            longitude: trip.start_longitude,
+            latitude: trip.start_latitude
           })
+          coordinateMap.push({ tripIndex: index, type: 'start' })
         }
         
-        // 生成行程标题
-        trips.forEach(trip => {
-          const startAddr = (trip.start_detailed_address !== null && trip.start_detailed_address !== undefined) 
-            ? trip.start_detailed_address 
-            : simplifyAddress(trip.start_address);
-          const endAddr = (trip.end_detailed_address !== null && trip.end_detailed_address !== undefined) 
-            ? trip.end_detailed_address 
-            : simplifyAddress(trip.end_address);
-          
-          if (startAddr === '未知位置' && endAddr === '未知位置') {
-            trip.trip_title = '未知行程'
-          } else {
-            trip.trip_title = `${startAddr} → ${endAddr}`
+        // 添加结束坐标
+        if (trip.end_longitude !== null && trip.end_latitude !== null) {
+          // 直接使用原始WGS84坐标，getAddressesByCoordinatesBatch函数会处理坐标转换
+          coordinates.push({
+            longitude: trip.end_longitude,
+            latitude: trip.end_latitude
+          })
+          coordinateMap.push({ tripIndex: index, type: 'end' })
+        }
+      })
+  
+      // 批量获取地址
+      if (coordinates.length > 0) {
+        const addresses = await getAddressesWithCache(coordinates)
+        
+        // 将有效的高德地址分配回对应的行程（不让 '未知位置' 覆盖库内已有地址）
+        addresses.forEach((address, index) => {
+          const mapping = coordinateMap[index]
+          const clean = address?.trim()
+          if (mapping && clean && clean !== '未知位置') {
+            const trip = trips[mapping.tripIndex]
+            if (mapping.type === 'start') {
+              trip.start_detailed_address = clean
+            } else {
+              trip.end_detailed_address = clean
+            }
           }
         })
-        
-      } catch (error) {
-        console.error('批量获取地址失败:', error)
-        // 如果获取详细地址失败，使用数据库地址生成标题
-        trips.forEach(trip => {
-          const startAddr = simplifyAddress(trip.start_address)
-          const endAddr = simplifyAddress(trip.end_address)
-          trip.trip_title = `${startAddr} → ${endAddr}`
-        })
       }
+
+      // 生成行程标题（优先高德有效地址，否则回退数据库地址）
+      const isUsableAddress = (val?: string | null): val is string =>
+        Boolean(val && val.trim() && val.trim() !== '未知位置')
+
+      trips.forEach((trip) => {
+        const startAddr = isUsableAddress(trip.start_detailed_address)
+          ? trip.start_detailed_address.trim()
+          : simplifyAddress(trip.start_address)
+        const endAddr = isUsableAddress(trip.end_detailed_address)
+          ? trip.end_detailed_address.trim()
+          : simplifyAddress(trip.end_address)
+
+        if (startAddr === '未知位置' && endAddr === '未知位置') {
+          trip.trip_title = '未知行程'
+        } else {
+          trip.trip_title = `${startAddr} → ${endAddr}`
+        }
+      })
+      
+    } catch (error) {
+      console.error('批量获取地址失败:', error)
+      // 如果获取详细地址失败，使用数据库地址生成标题
+      trips.forEach(trip => {
+        const startAddr = simplifyAddress(trip.start_address)
+        const endAddr = simplifyAddress(trip.end_address)
+        trip.trip_title = `${startAddr} → ${endAddr}`
+      })
     }
-    
-    const hasMore = offset + limit < total
-    
-    return {
-      trips,
-      hasMore,
-      total
-    }
-  } finally {
-    client.release()
+  }
+  
+  const hasMore = offset + limit < total
+  
+  return {
+    trips,
+    hasMore,
+    total
   }
 }
 
-// 根据ID获取行程详情
+// 根据ID获取行程详情（已完成行程写入 24h 内存 LRU 缓存）
 export async function getTripById(id: number): Promise<Trip | null> {
   // 构建时返回null
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return null;
   }
-  
-  const client = await pool.connect()
-  try {
-    const result = await client.query(`
+
+  const cacheKey = `trip:${id}`
+  const { value } = await serverCaches.detail.getOrLoad(
+    cacheKey,
+    CACHE_TTL.IMMUTABLE_DETAIL_MS,
+    async () => {
+      const result = await pool.query(`
       SELECT 
         d.id,
         d.start_date,
@@ -665,81 +897,64 @@ export async function getTripById(id: number): Promise<Trip | null> {
         d.start_rated_range_km,
         d.end_rated_range_km,
         d.car_id,
-        COALESCE(start_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(start_address.name, 
-              NULLIF(CONCAT_WS(' ', start_address.road, start_address.house_number), '')
-            ), 
-            start_address.city
-          )
-        ) AS start_address,
-        COALESCE(end_geofence.name, 
-          CONCAT_WS(', ', 
-            COALESCE(end_address.name, 
-              NULLIF(CONCAT_WS(' ', end_address.road, end_address.house_number), '')
-            ), 
-            end_address.city
-          )
-        ) AS end_address,
-        -- 获取起始坐标（行程第一个位置点）
+        d.ascent,
+        d.descent,
+        c.efficiency AS car_efficiency,
+        ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
+        ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
+        -- 获取起始坐标与电量
         start_pos.latitude AS start_latitude,
         start_pos.longitude AS start_longitude,
-        -- 获取结束坐标（行程最后一个位置点）
+        start_pos.battery_level AS start_battery_level,
+        -- 获取结束坐标与电量
         end_pos.latitude AS end_latitude,
-        end_pos.longitude AS end_longitude
+        end_pos.longitude AS end_longitude,
+        end_pos.battery_level AS end_battery_level
       FROM drives d
+      LEFT JOIN cars c ON c.id = d.car_id
       LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
       LEFT JOIN addresses end_address ON d.end_address_id = end_address.id
       LEFT JOIN geofences start_geofence ON d.start_geofence_id = start_geofence.id
       LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
-      -- 获取起始位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date ASC 
-        LIMIT 1
-      ) start_pos ON true
-      -- 获取结束位置坐标
-      LEFT JOIN LATERAL (
-        SELECT latitude, longitude 
-        FROM positions 
-        WHERE drive_id = d.id 
-        ORDER BY date DESC 
-        LIMIT 1
-      ) end_pos ON true
+      LEFT JOIN positions start_pos ON start_pos.id = d.start_position_id
+      LEFT JOIN positions end_pos ON end_pos.id = d.end_position_id
       WHERE d.id = $1
     `, [id])
-    return result.rows[0] || null
-  } finally {
-    client.release()
-  }
+      return (result.rows[0] as Trip | undefined) || null
+    },
+    { shouldCache: (trip) => Boolean((trip as Trip | null)?.end_date) }
+  )
+  return value as Trip | null
 }
 
-// 获取行程的位置数据（用于绘制轨迹）
-export async function getTripPositions(tripId: number): Promise<Position[]> {
+// 获取行程的位置数据（用于绘制轨迹；已完成行程命中 24h 内存 LRU 缓存）
+export async function getTripPositions(tripId: number, immutable = false): Promise<Position[]> {
   // 构建时返回空数组
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return [];
   }
-  
-  const client = await pool.connect()
-  try {
-    const result = await client.query(`
+
+  const cacheKey = `trip-pos:${tripId}`
+  const { value } = await serverCaches.detail.getOrLoad(
+    cacheKey,
+    CACHE_TTL.IMMUTABLE_DETAIL_MS,
+    async () => {
+      const result = await pool.query(`
       SELECT 
         id, 
         date, 
         latitude, longitude, speed, power, 
         odometer, ideal_battery_range_km, battery_level,
-        outside_temp, inside_temp, drive_id
+        outside_temp, inside_temp, elevation, drive_id
       FROM positions 
       WHERE drive_id = $1 
       ORDER BY date ASC
     `, [tripId])
-    
-    // 直接返回原始数据，保持字符串格式以维持精度
-    return result.rows
-  } finally {
-    client.release()
-  }
+
+      // 直接返回原始数据，保持字符串格式以维持精度
+      return result.rows as Position[]
+    },
+    { shouldCache: (rows) => immutable && Array.isArray(rows) && rows.length > 0 }
+  )
+  return value as Position[]
 }

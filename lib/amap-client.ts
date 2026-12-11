@@ -1,5 +1,8 @@
 export function mapStyle(): string {
   if (typeof window === 'undefined') return 'amap://styles/normal'
+  const attr = document.documentElement.getAttribute('data-theme')
+  if (attr === 'dark') return 'amap://styles/dark'
+  if (attr === 'light') return 'amap://styles/normal'
   return window.matchMedia('(prefers-color-scheme: dark)').matches
     ? 'amap://styles/dark'
     : 'amap://styles/normal'
@@ -24,7 +27,7 @@ export function loadAmap(): Promise<void> {
       }
       await new Promise<void>((resolve, reject) => {
         const script = document.createElement('script')
-        script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`
+        script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.HeatMap`
         script.async = true
         script.onload = () => resolve()
         script.onerror = () => reject(new Error('地图加载失败'))
@@ -37,4 +40,17 @@ export function loadAmap(): Promise<void> {
   })()
 
   return loading
+}
+
+export function ensureAmapPlugin(pluginName: string): Promise<void> {
+  if (typeof window === 'undefined' || !window.AMap) return Promise.resolve()
+  const shortName = pluginName.replace(/^AMap\./, '')
+  if (window.AMap[shortName]) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    try {
+      window.AMap.plugin([pluginName], () => resolve())
+    } catch {
+      resolve()
+    }
+  })
 }

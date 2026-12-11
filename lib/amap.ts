@@ -38,13 +38,20 @@ interface AmapGeoResponse {
 
 // 引入坐标转换函数
 import { wgs84ToGcj02 } from './coordinate-transform'
+import { CACHE_TTL, TtlLruCache } from './server-cache'
 
-// 缓存已查询的地址，避免重复API调用
-const addressCache = new Map<string, string>()
+// 有界 LRU 缓存，避免长期运行内存无界增长
+const addressCache = new TtlLruCache<string>(2000)
+const formattedCache = new TtlLruCache<string>(2000)
+
+export function clearAmapMemoryCaches(): void {
+  addressCache.clear()
+  formattedCache.clear()
+}
 
 // 坐标精度处理：保留3位小数（约100米精度）
 function normalizeCoordinate(coord: number): number {
-  return Math.round(coord * 1000) / 1000;
+  return Math.round(coord * 1000) / 1000
 }
 
 /**
@@ -53,24 +60,30 @@ function normalizeCoordinate(coord: number): number {
  * @param latitude 纬度（数字或字符串）
  * @returns 详细地址字符串
  */
-const formattedCache = new Map<string, string>()
-
 export async function getFormattedAddress(longitude: number, latitude: number): Promise<string | null> {
   const amapKey = await webServiceKey()
   if (!amapKey) return null
   const [gcjLng, gcjLat] = wgs84ToGcj02(latitude, longitude)
   const cacheKey = `${gcjLng.toFixed(5)},${gcjLat.toFixed(5)}`
   const cached = formattedCache.get(cacheKey)
-  if (cached) return cached
+  if (cached) return cached.value
 
-  const url = `https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(amapKey)}&location=${gcjLng},${gcjLat}&radius=1000&extensions=base`
-  const response = await fetch(url, { headers: { 'User-Agent': 'MateDrive/1.0' } })
-  if (!response.ok) return null
-  const data: AmapGeoResponse = await response.json()
-  const formatted = data.status === '1' ? data.regeocode?.formatted_address?.replace(/^中国/, '').trim() : ''
-  if (!formatted) return null
-  formattedCache.set(cacheKey, formatted)
-  return formatted
+  try {
+    const url = `https://restapi.amap.com/v3/geocode/regeo?key=${encodeURIComponent(amapKey)}&location=${gcjLng},${gcjLat}&radius=1000&extensions=base`
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'MateDrive/1.0' },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok) return null
+    const data: AmapGeoResponse = await response.json()
+    const formatted = data.status === '1' ? data.regeocode?.formatted_address?.replace(/^中国/, '').trim() : ''
+    if (!formatted) return null
+    formattedCache.set(cacheKey, formatted, CACHE_TTL.IMMUTABLE_DETAIL_MS)
+    return formatted
+  } catch (error) {
+    console.error('高德格式化地址调用失败:', error)
+    return null
+  }
 }
 
 export async function getAddressByCoordinate(longitude: number | string, latitude: number | string): Promise<string> {
@@ -80,20 +93,24 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
   }
 
   // 转换坐标系：WGS84 -> GCJ-02（高德地图需要GCJ-02坐标）
-  const rawLng = typeof longitude === 'number' ? longitude : parseFloat(longitude);
-  const rawLat = typeof latitude === 'number' ? latitude : parseFloat(latitude);
-  const [gcjLng, gcjLat] = wgs84ToGcj02(rawLat, rawLng);
+  const rawLng = typeof longitude === 'number' ? longitude : parseFloat(longitude)
+  const rawLat = typeof latitude === 'number' ? latitude : parseFloat(latitude)
+  if (!Number.isFinite(rawLng) || !Number.isFinite(rawLat)) {
+    return '未知位置'
+  }
+  const [gcjLng, gcjLat] = wgs84ToGcj02(rawLat, rawLng)
 
   // 标准化坐标精度以提高缓存命中率
-  const normalizedLng = normalizeCoordinate(gcjLng);
-  const normalizedLat = normalizeCoordinate(gcjLat);
+  const normalizedLng = normalizeCoordinate(gcjLng)
+  const normalizedLat = normalizeCoordinate(gcjLat)
 
   // 使用标准化后的坐标创建缓存键，确保一致性
   const cacheKey = `${normalizedLng},${normalizedLat}`
 
   // 检查内存缓存
-  if (addressCache.has(cacheKey)) {
-    return addressCache.get(cacheKey)!
+  const cached = addressCache.get(cacheKey)
+  if (cached) {
+    return cached.value
   }
   try {
     // 使用转换后的坐标构建URL
@@ -103,7 +120,8 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
       method: 'GET',
       headers: {
         'User-Agent': 'MateDrive/1.0'
-      }
+      },
+      signal: AbortSignal.timeout(8000),
     })
 
     if (!response.ok) {
@@ -121,17 +139,11 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
 
       // 优先使用POI信息（小区名/建筑名/饭店/酒店等）
       if (regeocode.pois && regeocode.pois.length > 0) {
-        // 选择最相关的POI，通常第一个是最相关的
-        const relevantPoi = regeocode.pois[0];
-        address = relevantPoi.name;
-      }
-      // 如果没有POI信息，则使用格式化地址
-      else if (regeocode.formatted_address) {
+        const relevantPoi = regeocode.pois[0]
+        address = relevantPoi.name
+      } else if (regeocode.formatted_address) {
         address = simplifyAmapAddress(regeocode.formatted_address, addressComponent)
-      }
-      // 最后使用手动构建的地址
-      else {
-        // 手动构建地址
+      } else {
         const parts = [
           addressComponent.city,
           addressComponent.district,
@@ -144,8 +156,9 @@ export async function getAddressByCoordinate(longitude: number | string, latitud
 
       const finalAddress = address || '未知位置'
 
-      // 缓存结果到内存
-      addressCache.set(cacheKey, finalAddress)
+      if (finalAddress !== '未知位置') {
+        addressCache.set(cacheKey, finalAddress, CACHE_TTL.IMMUTABLE_DETAIL_MS)
+      }
 
       return finalAddress
     } else {
@@ -268,21 +281,21 @@ export async function getAddressesByCoordinatesBatch(
     return []
   }
 
-  // 使用Promise.all并行执行单个查询，利用缓存机制
-  try {
-    const promises = coordinates.map(async (coord) => {
-      try {
-        return await getAddressByCoordinate(coord.longitude, coord.latitude);
-      } catch (error) {
-        console.error('单个地址查询失败:', error);
-        return '未知位置';
+  const results: string[] = new Array(coordinates.length).fill('未知位置')
+  let cursor = 0
+  const workers = Math.min(3, coordinates.length)
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (cursor < coordinates.length) {
+        const idx = cursor++
+        const coord = coordinates[idx]
+        try {
+          results[idx] = await getAddressByCoordinate(coord.longitude, coord.latitude)
+        } catch (error) {
+          console.error('单个地址查询失败:', error)
+        }
       }
-    });
-
-    const results = await Promise.all(promises);
-    return results;
-  } catch (error) {
-    console.error('批量地址查询失败:', error);
-    return coordinates.map(() => '未知位置');
-  }
-} 
+    })
+  )
+  return results
+}

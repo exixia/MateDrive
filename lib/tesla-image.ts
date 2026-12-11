@@ -1,85 +1,233 @@
-const COLOR_CODES: Record<string, string> = {
-  SolidBlack: 'PBSB',
-  MidnightSilver: 'PMNG',
-  MidnightSilverMetallic: 'PMNG',
-  DeepBlue: 'PPSB',
-  DeepBlueMetallic: 'PPSB',
-  PearlWhite: 'PPSW',
-  PearlWhiteMultiCoat: 'PPSW',
-  RedMultiCoat: 'PPMR',
-  UltraWhite: 'PN01',
-  Quicksilver: 'PR01',
-  SilverMetallic: 'PMSS',
+export interface PaintPalette {
+  name: string
+  swatch: string
+  /** 顶部受光色（0%） */
+  top: string
+  /** 腰线中调色（50%） */
+  mid: string
+  /** 下部暗面色（100%） */
+  bottom: string
+  /** 金属斜向反光层（mix-blend-mode: screen）强度 */
+  specularOpacity: number
+  /** 金属反光高光 RGB（默认冷白 225, 232, 245；星光金等暖漆使用暖白） */
+  specularRgb?: string
+  /** 是否属于深色车漆：深色主题下增加柔和背光与轮廓分离 */
+  isDarkPaint: boolean
 }
 
-const COLOR_NAMES: Record<string, string> = {
-  SolidBlack: '纯黑',
-  MidnightSilver: '星空灰',
-  MidnightSilverMetallic: '星空灰',
-  DeepBlue: '深蓝',
-  DeepBlueMetallic: '深海蓝',
-  PearlWhite: '珍珠白',
-  PearlWhiteMultiCoat: '珍珠白',
-  RedMultiCoat: '中国红',
-  UltraWhite: '冷光白',
-  Quicksilver: '快银',
-  SilverMetallic: '银色',
+const PAINT_MAP: Record<string, PaintPalette> = {
+  StealthGrey: {
+    name: '星空灰',
+    swatch: '#444954',
+    top: '#6E7482',
+    mid: '#444954',
+    bottom: '#252830',
+    specularOpacity: 0.28,
+    isDarkPaint: true,
+  },
+  MidnightSilver: {
+    name: '冷光银',
+    swatch: '#5E6570',
+    top: '#7D8490',
+    mid: '#5B626D',
+    bottom: '#393F48',
+    specularOpacity: 0.26,
+    isDarkPaint: true,
+  },
+  MidnightSilverMetallic: {
+    name: '冷光银',
+    swatch: '#5E6570',
+    top: '#7D8490',
+    mid: '#5B626D',
+    bottom: '#393F48',
+    specularOpacity: 0.26,
+    isDarkPaint: true,
+  },
+  Quicksilver: {
+    name: '快银',
+    swatch: '#949CA6',
+    top: '#C4CBD4',
+    mid: '#949CA6',
+    bottom: '#636A73',
+    specularOpacity: 0.34,
+    isDarkPaint: false,
+  },
+  GlacierBlue: {
+    name: '冰河蓝',
+    swatch: '#7396B2',
+    top: '#9EC0D9',
+    mid: '#7396B2',
+    bottom: '#4E6D87',
+    specularOpacity: 0.28,
+    isDarkPaint: false,
+  },
+  StarlightGold: {
+    name: '星光金',
+    swatch: '#B6B4B0',
+    top: '#E6E5E2',
+    mid: '#B6B4B0',
+    bottom: '#66635E',
+    specularOpacity: 0.4,
+    specularRgb: '255, 255, 255',
+    isDarkPaint: false,
+  },
+  PearlWhite: {
+    name: '珍珠白',
+    swatch: '#F3F5F8',
+    top: '#FFFFFF',
+    mid: '#F5F7FA',
+    bottom: '#E5EAF0',
+    specularOpacity: 0.14,
+    isDarkPaint: false,
+  },
+  PearlWhiteMultiCoat: {
+    name: '珍珠白',
+    swatch: '#F3F5F8',
+    top: '#FFFFFF',
+    mid: '#F5F7FA',
+    bottom: '#E5EAF0',
+    specularOpacity: 0.14,
+    isDarkPaint: false,
+  },
+  UltraWhite: {
+    name: '珍珠白',
+    swatch: '#F3F5F8',
+    top: '#FFFFFF',
+    mid: '#F5F7FA',
+    bottom: '#E5EAF0',
+    specularOpacity: 0.14,
+    isDarkPaint: false,
+  },
+  SolidBlack: {
+    name: '纯黑',
+    swatch: '#26292F',
+    top: '#444852',
+    mid: '#292C33',
+    bottom: '#16181C',
+    specularOpacity: 0.26,
+    isDarkPaint: true,
+  },
+  ObsidianBlack: {
+    name: '纯黑',
+    swatch: '#26292F',
+    top: '#444852',
+    mid: '#292C33',
+    bottom: '#16181C',
+    specularOpacity: 0.26,
+    isDarkPaint: true,
+  },
+  DeepBlue: {
+    name: '深海蓝',
+    swatch: '#254275',
+    top: '#3B5E99',
+    mid: '#264376',
+    bottom: '#16284A',
+    specularOpacity: 0.28,
+    isDarkPaint: true,
+  },
+  DeepBlueMetallic: {
+    name: '深海蓝',
+    swatch: '#254275',
+    top: '#3B5E99',
+    mid: '#264376',
+    bottom: '#16284A',
+    specularOpacity: 0.28,
+    isDarkPaint: true,
+  },
+  UltraRed: {
+    name: '烈焰红',
+    swatch: '#9D1F28',
+    top: '#C4323B',
+    mid: '#9B1E26',
+    bottom: '#671218',
+    specularOpacity: 0.28,
+    isDarkPaint: false,
+  },
+  RedMultiCoat: {
+    name: '中国红',
+    swatch: '#B8252E',
+    top: '#D93B44',
+    mid: '#B6242C',
+    bottom: '#80171E',
+    specularOpacity: 0.25,
+    isDarkPaint: false,
+  },
+  RedMulticoat: {
+    name: '中国红',
+    swatch: '#B8252E',
+    top: '#D93B44',
+    mid: '#B6242C',
+    bottom: '#80171E',
+    specularOpacity: 0.25,
+    isDarkPaint: false,
+  },
+  MidnightCherryRed: {
+    name: '午夜樱桃红',
+    swatch: '#621926',
+    top: '#852838',
+    mid: '#611825',
+    bottom: '#3B0D15',
+    specularOpacity: 0.28,
+    isDarkPaint: true,
+  },
+  SilverMetallic: {
+    name: '经典银',
+    swatch: '#A8B0BA',
+    top: '#CFD5DC',
+    mid: '#A8B0BA',
+    bottom: '#7E8690',
+    specularOpacity: 0.26,
+    isDarkPaint: false,
+  },
+  StainlessSteel: {
+    name: '不锈钢原色',
+    swatch: '#B7BFC9',
+    top: '#FFFFFF',
+    mid: '#FFFFFF',
+    bottom: '#FFFFFF',
+    specularOpacity: 0,
+    isDarkPaint: false,
+  },
 }
 
-const COLOR_SWATCH: Record<string, string> = {
-  SolidBlack: '#171717',
-  MidnightSilver: '#5c5e66',
-  MidnightSilverMetallic: '#5c5e66',
-  DeepBlue: '#1d3f73',
-  DeepBlueMetallic: '#1d3f73',
-  PearlWhite: '#f4f4f2',
-  PearlWhiteMultiCoat: '#f4f4f2',
-  RedMultiCoat: '#9b2335',
-  UltraWhite: '#f7f7f5',
-  Quicksilver: '#8d8f98',
-  SilverMetallic: '#c5c7cb',
-}
-
-const WHEEL_CODES: Record<string, string> = {
-  Induction20Black: 'WY20P',
-  Gemini19: 'WY19B',
-}
+const DEFAULT_PAINT: PaintPalette = PAINT_MAP.PearlWhite
 
 function modelCode(model: string | null): string {
   return (model || '').trim().toLowerCase().replace(/\s+/g, '')
 }
 
-export function teslaCutoutUrl(model: string | null, color: string | null, wheel: string | null): string {
-  const code = modelCode(model)
-  const colorCode = (color && COLOR_CODES[color]) || 'PPSW'
-  const base = 'https://static-assets.tesla.com/configurator/compositor'
-  const tail = 'view=STUD_FRONT34&size=1920&bkba_opt=1&crop=0,0,0,0&overlay=0'
-  if (code === '3' || code === 'model3') {
-    return `${base}?context=design_studio_2&options=$MT372,$${colorCode},$W38A,$IPB2&${tail}&model=m3`
+export function paintPalette(color: string | null | undefined): PaintPalette {
+  if (!color) return DEFAULT_PAINT
+  if (PAINT_MAP[color]) return PAINT_MAP[color]
+  const normalized = color.trim().toLowerCase()
+  for (const [key, value] of Object.entries(PAINT_MAP)) {
+    if (key.toLowerCase() === normalized) return value
   }
-  if (code === 's' || code === 'models') {
-    return `${base}?context=design_studio_2&options=$MTS13,$${colorCode},$WT20,$IBC00&${tail}&model=ms`
+  if (normalized.includes('gold') || normalized.includes('starlight')) return PAINT_MAP.StarlightGold
+  if (normalized.includes('black')) return PAINT_MAP.SolidBlack
+  if (normalized.includes('stealth')) return PAINT_MAP.StealthGrey
+  if (normalized.includes('midnight') && normalized.includes('cherry')) return PAINT_MAP.MidnightCherryRed
+  if (normalized.includes('midnight') || normalized.includes('grey') || normalized.includes('gray')) {
+    return PAINT_MAP.MidnightSilver
   }
-  if (code === 'x' || code === 'modelx') {
-    return `${base}?context=design_studio_2&options=$MTX13,$${colorCode},$WX00,$IBC00&${tail}&model=mx`
-  }
-  if (code === 'y' || code === 'modely') {
-    const wheelCode = (wheel && WHEEL_CODES[wheel]) || 'WY19B'
-    return `${base}?context=design_studio_2&options=$MTY13,$${colorCode},$${wheelCode},$INPB0&${tail}&model=my`
-  }
-  if (code.includes('cyber')) {
-    return 'https://digitalassets.tesla.com/tesla-contents/image/upload/f_auto,q_auto/Mega-Menu-Vehicles-Cybertruck.png'
-  }
-  return ''
+  if (normalized.includes('quicksilver')) return PAINT_MAP.Quicksilver
+  if (normalized.includes('silver')) return PAINT_MAP.SilverMetallic
+  if (normalized.includes('glacier')) return PAINT_MAP.GlacierBlue
+  if (normalized.includes('blue')) return PAINT_MAP.DeepBlue
+  if (normalized.includes('ultra') && normalized.includes('red')) return PAINT_MAP.UltraRed
+  if (normalized.includes('red')) return PAINT_MAP.RedMultiCoat
+  if (normalized.includes('white')) return PAINT_MAP.PearlWhite
+  return DEFAULT_PAINT
 }
 
 export function modelTitle(model: string | null): string {
   const code = modelCode(model)
   if (code === '3' || code === 'model3') return 'Model 3'
   if (code === 'y' || code === 'modely') return 'Model Y'
+  if (code === 'yl' || code === 'modelyl') return 'Model YL'
   if (code === 's' || code === 'models') return 'Model S'
   if (code === 'x' || code === 'modelx') return 'Model X'
-  if (code.includes('cyber')) return 'Cybertruck'
+  if (code.includes('cyber') || code === 'c') return 'Cybertruck'
   return model || '—'
 }
 
@@ -102,10 +250,10 @@ export function trimTitle(marketingName: string | null, trimBadging: string | nu
 
 export function colorTitle(color: string | null): string {
   if (!color) return '—'
-  return COLOR_NAMES[color] || color
+  return paintPalette(color).name
 }
 
 export function colorSwatch(color: string | null): string {
   if (!color) return '#d4d4d4'
-  return COLOR_SWATCH[color] || '#d4d4d4'
+  return paintPalette(color).swatch
 }

@@ -3,37 +3,123 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-const LINKS = [
-  { href: '/', label: '首页' },
-  { href: '/charges', label: '充电' },
-  { href: '/footprint', label: '足迹' },
-]
+const PRIMARY_TABS = [
+  { href: '/', label: '首页', icon: 'home' },
+  { href: '/charges', label: '充电', icon: 'charges' },
+  { href: '/analytics', label: '分析', icon: 'analytics' },
+  { href: '/footprint', label: '足迹', icon: 'footprint' },
+] as const
 
-function active(pathname: string, href: string) {
-  if (href === '/') return pathname === '/' || pathname.startsWith('/trip')
-  return pathname.startsWith(href)
+function isPrimaryTabRoute(pathname: string): boolean {
+  return (
+    pathname === '/' ||
+    pathname === '/charges' ||
+    pathname === '/analytics' ||
+    pathname === '/footprint'
+  )
+}
+
+function activeIndex(pathname: string): number {
+  if (pathname === '/charges') return 1
+  if (pathname === '/analytics') return 2
+  if (pathname === '/footprint') return 3
+  return 0
+}
+
+function TabIcon({ name }: { name: (typeof PRIMARY_TABS)[number]['icon'] }) {
+  if (name === 'home') {
+    return (
+      <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" />
+        <circle cx="7" cy="17" r="2" />
+        <path d="M9 17h6" />
+        <circle cx="17" cy="17" r="2" />
+      </svg>
+    )
+  }
+  if (name === 'charges') {
+    return (
+      <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+      </svg>
+    )
+  }
+  if (name === 'analytics') {
+    return (
+      <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+      </svg>
+    )
+  }
+  return (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+      <circle cx="12" cy="10" r="3" />
+    </svg>
+  )
 }
 
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const showDock = isPrimaryTabRoute(pathname)
+  const isFullscreenMap = pathname === '/footprint'
+  const currentIdx = activeIndex(pathname)
+
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto min-h-screen w-full max-w-3xl px-5 pb-24">
-        {children}
-      </div>
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-black/5 bg-background/95 px-8 py-3 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl justify-between text-sm">
-          {LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={active(pathname, link.href) ? 'font-medium text-[#3b6ff5]' : 'text-neutral-400'}
-            >
-              {link.label}
-            </Link>
-          ))}
+    <div className="min-h-dvh" style={{ backgroundColor: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}>
+      {isFullscreenMap ? (
+        <div className="relative min-h-dvh w-full">{children}</div>
+      ) : (
+        <div
+          className={`mx-auto min-h-dvh w-full max-w-xl ${
+            showDock ? 'px-6 pb-28' : ''
+          }`}
+        >
+          {children}
         </div>
-      </nav>
+      )}
+
+      {showDock ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(18px,env(safe-area-inset-bottom))]">
+          <nav
+            aria-label="主导航"
+            className="pointer-events-auto relative grid w-full max-w-[380px] grid-cols-4 rounded-full p-[5px]"
+            style={{
+              background: 'var(--dock-bg)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+              border: '1px solid var(--dock-border)',
+              boxShadow: 'var(--dock-shadow)',
+            }}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-[5px] left-[5px] top-[5px] rounded-full transition-transform duration-200"
+              style={{
+                width: 'calc((100% - 10px) / 4)',
+                background: 'var(--dock-pill)',
+                transform: `translateX(${currentIdx * 100}%)`,
+                transitionTimingFunction: 'var(--ease-out-expo)',
+              }}
+            />
+            {PRIMARY_TABS.map((tab, idx) => {
+              const isActive = idx === currentIdx
+              return (
+                <Link
+                  key={tab.href}
+                  href={tab.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  className="relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 py-1.5 transition-colors active:opacity-70"
+                  style={{ color: isActive ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
+                >
+                  <TabIcon name={tab.icon} />
+                  <span className="text-[11px] font-medium leading-tight">{tab.label}</span>
+                </Link>
+              )
+            })}
+          </nav>
+        </div>
+      ) : null}
     </div>
   )
 }

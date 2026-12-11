@@ -36,6 +36,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # Copy public directory if it exists
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
+# Create writable local persistence directory for zero-env bootstrap (/app/data)
+RUN mkdir -p /app/data && chown -R nextjs:nodejs /app/data
+
 # Switch to the non-root user
 USER nextjs
 
@@ -46,6 +49,9 @@ EXPOSE 3333
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 ENV PORT=3333
+ENV MATEDRIVE_DATA_DIR=/app/data
+
+VOLUME ["/app/data"]
 
 # Start the application on port 3333
 CMD ["node", "server.js"]

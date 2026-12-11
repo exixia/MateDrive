@@ -1,37 +1,26 @@
 # MateDrive
 
-MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端面板，直连现有 TeslaMate PostgreSQL 数据库，提供简洁直观的实时车况、行程轨迹、驾驶评分、充电曲线与行车足迹体验，并支持 PWA 安装到手机主屏幕。
+MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端面板，直连现有 TeslaMate PostgreSQL 数据库（**对 TeslaMate 原表 100% 只读零侵入**），采用极简无框画廊风格与明暗双主题设计，支持**零 `.env` 一键部署 + 网页两步初始化引导**以及 PWA 主屏幕安装。
 
-> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，在保留原有 TeslaMate 行程查询、驾驶评分算法与高德坐标转换等核心逻辑的基础上，升级至 Next.js 16 + React 19，并全面重绘了移动端界面，新增单密码登录认证、数据库加密密钥管理、高德安全密钥服务端代理、充电记录与功率曲线、车况与四轮胎压以及 PWA 支持。
+> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，升级至 Next.js 16 + React 19，重绘全部移动端页面与交互，并新增零 `.env` 本地持久化配置、两步引导初始化、动态车漆着色、充电 AC/DC 汇总与峰谷电价、温度-能耗分析、足迹飞线/热力双模式、轻量级 GitHub 版本检测与完整 PWA 体验。
 
 ## 核心特性
 
-- **极简移动端体验与 PWA**：专为手机日常查看设计的卡片式布局，支持添加到主屏幕，离线时自动展示友好提示且绝不缓存敏感接口与认证页面。
-- **实时车况与多车切换**：直观展示车辆外观图（含本地图片回退）、电量与续航、车内外温度、四轮胎压与低压提示、总里程与软件版本；多车账号自动显示车辆切换器。
-- **行程与驾驶评分**：支持今日/昨日/近7日/本月/上月/全部/自定义周期统计，结合高德地图绘制行程轨迹、解析中文地址并计算驾驶评分。
-- **充电记录与功率曲线**：按周期汇总充入电量，详情页展示交互式功率/电量双曲线、电表用电量、续航增加与费用。
-- **行车足迹**：结合高德地图展示城市访问统计与行车轨迹，针对百万级 `positions` 表优化了索引查询。
-- **安全与自托管友好**：
-  - 单密码登录 + HMAC-SHA256 `HttpOnly` 会话 Cookie（`md_session`），登录接口支持反向代理真实 IP 识别与限流；
-  - 高德 JS API Key、安全密钥与 Web 服务 Key 均在登录后通过设置页配置，服务端使用 AES-256-GCM 加密持久化至 PostgreSQL；
-  - 高德安全密钥通过 `/_AMapService/*` 服务端代理注入，不暴露到前端代码。
+- **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
+- **车况主页与动态车漆**：根据 TeslaMate `exterior_color` 与车型字段匹配本地去底 2D 车型图并叠加三段金属漆质感；支持五格分段电池条、驻车掉电感知、胎压异常静默提醒（正常时隐藏，偏低时醒目展开四轮数据）与多车切换。
+- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；详情页提供可拖动双轴功率/电量曲线与时间刻度；支持基于 TeslaMate 地理围栏配置峰谷分时电价、手动补录费用，以及高电量样本反推电池健康衰减趋势。
+- **温度与能耗分析**：过滤短途噪点统计 6 个温区（`<-10°` 至 `>30°`）的平均能耗（Wh/km）与续航达成率（%），汇总四维驾驶评分及周期亮点行程。
+- **全屏行车足迹**：结合高德地图提供「城市足迹（流动跨城飞线 + 中心枢纽光环）」与「轨迹热力（城市对数热力光晕 + 发光橙色走廊）」双模式，底部可上拉行程抽屉支持城市快捷筛选与分页加载。
+- **零 `.env` 启动与安全隔离**：
+  - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
+  - 高德 JS API Key、安全密钥与 Web 服务 Key 使用 AES-256-GCM 加密存储，安全密钥由服务端 `/_AMapService/*` 代理注入，绝不暴露给浏览器；
+  - 首页在有新 Release 时自动给出可忽略的轻量更新胶囊（服务端缓存 6 小时，3 秒超时静默降级）。
 
 ## 快速开始
 
-### 1. Docker Compose 部署（推荐）
+### 1. Docker Compose 零 `.env` 部署（推荐）
 
-如果你已经在运行 TeslaMate，只需将下面的 `matedrive` 服务加入现有 `docker-compose.yml`，并将 `DB_HOST`、`DB_PASSWORD` 指向已有的 TeslaMate 数据库即可（无需重复启动 PostgreSQL，也无需将数据库端口暴露到宿主机）。
-
-启动前请先设置并**持久化保存**登录密码和加密主密钥（建议写入同级 `.env` 文件）：
-
-```bash
-export MATEDRIVE_PASSWORD='你的初始登录密码'
-export MATEDRIVE_SECRET='一串足够长的随机字符串_请持久化保存切勿随意修改'
-```
-
-> **关于 `MATEDRIVE_SECRET` 的持久化说明**：
-> - `MATEDRIVE_PASSWORD` 仅在首次启动、数据库 `dashboard_settings` 表中尚无密码时写入；之后修改密码请直接在面板「设置」页操作。
-> - `MATEDRIVE_SECRET` 作为 AES-256-GCM 主密钥用于加密保存在数据库中的高德密钥，同时用于签名登录会话。**容器重建或升级时必须保持该值不变**，否则数据库里已加密的高德密钥将无法解密（需在设置页重新填写）。
+只需将下面的 `matedrive` 服务加入你现有的 TeslaMate `docker-compose.yml`（或使用本仓库的 [docker-compose.yml](docker-compose.yml)），挂载 `/app/data` 即可直接启动：
 
 ```yaml
 services:
@@ -43,15 +32,14 @@ services:
       - database
     ports:
       - "3333:3333"
+    volumes:
+      # 持久化自动生成的加密主密钥 (.secret) 与网页端配置 (config.json)
+      - matedrive-data:/app/data
     environment:
-      - DB_HOST=database
-      - DB_PORT=5432
-      - DB_NAME=teslamate
-      - DB_USER=teslamate
-      - DB_PASSWORD=your_teslamate_db_password
-      - MATEDRIVE_PASSWORD=${MATEDRIVE_PASSWORD:?set MATEDRIVE_PASSWORD}
-      - MATEDRIVE_SECRET=${MATEDRIVE_SECRET:?set MATEDRIVE_SECRET}
       - TZ=Asia/Shanghai
+
+volumes:
+  matedrive-data:
 ```
 
 构建并启动：
@@ -61,7 +49,12 @@ docker compose up -d --build
 docker compose logs -f matedrive
 ```
 
-完整编排示例可参考仓库根目录的 [docker-compose.yml](docker-compose.yml)。
+首次启动后会进入**两步引导初始化**：
+1. 打开 `http://<你的IP>:3333`，使用默认初始密码 `matedrive` 登录（终端日志也会打印提示）；
+2. 强制设置你的个人登录密码并自动退出，使用新密码重新登录；
+3. 填写 TeslaMate PostgreSQL 连接信息（与 TeslaMate 同 Compose 直接填 `database`；若独立部署请填 NAS 局域网 IP 并开放 `5432` 端口），点击「测试连接」通过后点击「保存并进入」即可立即生效。
+
+> **持久化提示**：请务必保留 `/app/data` 卷（其中包含自动生成的 `.secret` 主密钥与加密后的 `config.json`）。容器升级或重建时只要 `/app/data` 卷不变，所有密码、数据库连接与高德密钥都会自动保留。
 
 ### 2. 独立 Docker 运行
 
@@ -69,29 +62,24 @@ docker compose logs -f matedrive
 docker build -t matedrive:local .
 docker run -d \
   --name matedrive \
+  --restart always \
   -p 3333:3333 \
-  -e DB_HOST=your_database_host \
-  -e DB_PORT=5432 \
-  -e DB_NAME=teslamate \
-  -e DB_USER=teslamate \
-  -e DB_PASSWORD=your_password \
-  -e MATEDRIVE_PASSWORD=your_login_password \
-  -e MATEDRIVE_SECRET=your_long_random_secret \
+  -v matedrive-data:/app/data \
   -e TZ=Asia/Shanghai \
   matedrive:local
 ```
 
-### 3. 配置高德地图密钥
+### 3. 高德地图密钥配置（可选）
 
-启动后访问 `http://localhost:3333` 登录，进入右上角「设置」页填写：
+不填高德密钥也可正常查看首页车况、充电曲线与分析页；如需查看足迹地图、行程轨迹与中文地址解析，可在初始化引导页或「设置 → 高德地图密钥」中填写：
 
-- **JS API Key**（用于行程轨迹与足迹地图展示）
-- **安全密钥**（由服务端 `/_AMapService/*` 代理转发，不暴露给浏览器）
-- **Web 服务 Key**（用于逆地理编码与中文地址解析）
+- **JS API Key**（高德开放平台 Web 端 JS API 密钥）
+- **安全密钥 jscode**（由服务端 `/_AMapService/*` 代理转发，不暴露给前端）
+- **Web 服务 Key**（用于服务端逆地理编码与中文地名缓存）
 
 ### 4. 反向代理配置建议
 
-若通过 Nginx / Caddy / Cloudflare 等反向代理暴露到公网（HTTPS），请透传客户端真实 IP 与协议头，以确保登录限流按真实客户端生效以及 `Secure` Cookie 正常工作：
+若通过 Nginx / Caddy / Cloudflare 等反向代理暴露到公网（HTTPS），请透传真实客户端 IP 与协议头，确保登录限流与 `Secure` Cookie 正常工作：
 
 ```nginx
 proxy_set_header Host $host;
@@ -100,70 +88,63 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-## 环境变量说明
+## 环境变量说明（全部可选）
 
-| 变量名 | 必填 | 说明 |
+默认通过 `/app/data` 与网页端配置，无需配置环境变量；如需自动化部署或跳过引导，可按需传入：
+
+| 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
-| `DB_HOST` | 是 | TeslaMate PostgreSQL 主机地址（Docker 内通常为 `database`） |
-| `DB_PORT` | 否 | 数据库端口，默认 `5432` |
-| `DB_NAME` | 否 | 数据库名，默认 `teslamate` |
-| `DB_USER` | 否 | 数据库用户名，默认 `teslamate` |
-| `DB_PASSWORD` | 是 | 数据库密码 |
-| `MATEDRIVE_PASSWORD` | 是 | 首次启动写入数据库的初始登录密码 |
-| `MATEDRIVE_SECRET` | 是 | AES-256-GCM 主密钥与会话签名密钥，需持久化保存 |
-| `ALLOWED_DEV_ORIGINS` | 否 | 开发模式允许访问的来源，逗号分隔，默认 `127.0.0.1` |
-| `TZ` | 否 | 时区，建议 `Asia/Shanghai` |
-
-## 项目目录结构
-
-```text
-.
-├── app/                   # Next.js App Router 页面与 API 路由
-│   ├── (main)/            # 主视图（首页 / 充电 / 足迹 / 设置）
-│   ├── (trip)/            # 行程详情页
-│   ├── amap-service/      # 高德安全密钥服务端代理
-│   ├── api/               # 后端数据与认证接口
-│   └── login/             # 登录页
-├── components/            # 页面 UI 组件（地图、胎压、充电曲线、筛选等）
-├── hooks/                 # 客户端 React Hooks（车辆选择状态等）
-├── lib/                   # 数据库查询、高德封装、加密、会话与评分算法
-├── public/                # 静态资源（车型本地回退图、字体、PWA 图标与 sw.js）
-├── docs/                  # 架构与接口说明文档
-├── proxy.ts               # 全站登录态拦截与 API 缓存控制
-├── docker-compose.yml     # Docker Compose 部署编排示例
-└── Dockerfile             # 多阶段 Node 22 Alpine 生产镜像构建文件
-```
-
-更多模块说明、API 清单与安全/缓存设计请参阅 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
-
-## 技术栈
-
-- **框架**：Next.js 16 (App Router / Turbopack) + React 19
-- **样式与组件**：Tailwind CSS + Radix UI
-- **地图服务**：高德地图 JavaScript API 2.0 + Web 服务 API
-- **数据库**：PostgreSQL（直连 TeslaMate 库，自动维护 `dashboard_settings`、`coordinate_addresses`、`trip_driving_scores` 辅助表）
-- **语言**：TypeScript 5
+| `MATEDRIVE_DATA_DIR` | 容器 `/app/data`，本地 `./data` | 本地持久化配置目录（存放 `.secret` 与 `config.json`） |
+| `DB_HOST` | — | TeslaMate PostgreSQL 主机地址（传入后优先于本地配置并跳过数据库向导） |
+| `DB_PORT` | `5432` | PostgreSQL 端口 |
+| `DB_NAME` | `teslamate` | 数据库名 |
+| `DB_USER` | `teslamate` | 数据库用户名 |
+| `DB_PASSWORD` | — | 数据库密码 |
+| `MATEDRIVE_PASSWORD` | 首次默认 `matedrive` | 环境变量指定的初始登录密码（传入后跳过首次强制改密） |
+| `MATEDRIVE_SECRET` | 自动生成并持久化 | AES-256-GCM 主密钥与会话签名密钥 |
+| `MATEDRIVE_GITHUB_REPO` | `lib/version.ts` 常量 | 版本更新检测使用的 GitHub 仓库（`<owner>/<repo>`） |
+| `ALLOWED_DEV_ORIGINS` | 自动放行局域网 IPv4 | 开发模式额外允许访问的来源（逗号分隔） |
+| `TZ` | `Asia/Shanghai` | 时区 |
 
 ## 本地开发
 
 ```bash
-# 安装依赖
 npm install
-
-# 复制环境变量模板并按需修改（.env 已被忽略，切勿提交）
-cp .env.example .env
-
-# 启动开发服务器
 npm run dev
-
-# 代码检查与构建验证
-npm run lint
-npx tsc --noEmit
-SKIP_DB_CONNECTION=true npm run build
 ```
 
-## 致谢与许可证
+访问 `http://localhost:3000`。若本地已创建 `.env`（可参考 [.env.example](.env.example)），应用会自动直连对应数据库并跳过初始化向导。
 
-- 感谢 [TeslaMate](https://github.com/teslamate-org/teslamate) 提供强大的数据采集基础。
-- 感谢 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) 作为本项目的初始代码基础。
-- 本项目遵循 [MIT License](LICENSE) 开源。
+校验命令：
+
+```bash
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+## 目录结构
+
+```text
+.
+├── app/
+│   ├── (main)/                 # 一级 Tab 页面（车况 / 充电 / 分析 / 足迹）与设置、充电详情
+│   ├── (trip)/trip/[id]/       # 行程详情页
+│   ├── login/                  # 单密码登录页
+│   ├── setup/                  # 两步强制初始化引导页（改密 + 连库）
+│   ├── amap-service/[...path]/ # 高德安全密钥服务端代理
+│   └── api/                    # 业务、认证、初始化与版本检测 API
+├── components/                 # 导航框架、车图着色、图表、地图、日期浮层与复用基础组件
+├── hooks/                      # 客户端 SWR 请求、车辆选择、全局日期范围 Hook
+├── lib/                        # 本地配置、动态连接池、缓存、峰谷计费、评分与版本工具
+├── public/                     # 品牌 Logo、PWA 图标、去底车型图与 Service Worker
+├── docs/ARCHITECTURE.md        # 详细架构与缓存/安全边界说明
+├── Dockerfile
+└── docker-compose.yml
+```
+
+更多模块与缓存/安全边界说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

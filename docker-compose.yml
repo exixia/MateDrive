@@ -58,6 +58,7 @@ services:
       - mosquitto-data:/mosquitto/data
 
   matedrive:
+    # 发布后也可直接使用预构建镜像：image: ghcr.io/exixia/matedrive:latest
     build: .
     image: matedrive:local
     restart: always
@@ -65,21 +66,24 @@ services:
       - database
     ports:
       - "3333:3333"
+    volumes:
+      # 持久化本地主密钥 (.secret) 与网页端配置 (config.json)，支持零 .env 启动与两步引导初始化
+      - matedrive-data:/app/data
     environment:
-      - DB_HOST=database
-      - DB_PORT=5432
-      - DB_NAME=teslamate
-      - DB_USER=teslamate
-      - DB_PASSWORD=123456
-      # 首次启动时写入数据库的登录密码，后续可在设置页修改
-      - MATEDRIVE_PASSWORD=${MATEDRIVE_PASSWORD:?set MATEDRIVE_PASSWORD}
-      # AES-256-GCM 主密钥（用于加密存储在数据库中的高德密钥及签发会话）
-      # 请务必在 .env 或编排配置中持久化保存，容器重建时不可变动，否则已保存的高德密钥将无法解密
-      - MATEDRIVE_SECRET=${MATEDRIVE_SECRET:?set MATEDRIVE_SECRET}
       - TZ=Asia/Shanghai
+      - MATEDRIVE_DATA_DIR=/app/data
+      # 以下环境变量均为可选项；留空时默认以初始密码 matedrive 启动，登录后在网页引导页完成改密与数据库配置
+      # - DB_HOST=database
+      # - DB_PORT=5432
+      # - DB_NAME=teslamate
+      # - DB_USER=teslamate
+      # - DB_PASSWORD=123456
+      # - MATEDRIVE_PASSWORD=your-password
+      # - MATEDRIVE_SECRET=your-secret
 
 volumes:
   teslamate-db:
   teslamate-grafana-data:
   mosquitto-conf:
   mosquitto-data:
+  matedrive-data:

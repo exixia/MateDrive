@@ -1,10 +1,12 @@
+import { getMasterSecret } from './app-config'
+
 const COOKIE_NAME = 'md_session'
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000
 
 export { COOKIE_NAME, SESSION_MS }
 
 export function getSessionSecret(): string {
-  return process.env.MATEDRIVE_SECRET || process.env.MATEDRIVE_PASSWORD || ''
+  return getMasterSecret()
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -44,22 +46,32 @@ function safeEqual(a: string, b: string): boolean {
   return mismatch === 0
 }
 
-export async function signSession(secret: string, now = Date.now()): Promise<string> {
-  const payload = textToBase64Url(JSON.stringify({ exp: now + SESSION_MS }))
+export async function signSession(
+  secret: string,
+  now = Date.now(),
+  version?: string
+): Promise<string> {
+  const body = version ? { exp: now + SESSION_MS, v: version } : { exp: now + SESSION_MS }
+  const payload = textToBase64Url(JSON.stringify(body))
   const signature = await hmac(secret, payload)
   return `${payload}.${signature}`
 }
 
-export async function readSession(token: string | undefined, secret: string): Promise<{ exp: number } | null> {
+export async function readSession(
+  token: string | undefined,
+  secret: string
+): Promise<{ exp: number; v?: string } | null> {
   if (!token || !secret) return null
-  const [payload, signature] = token.split('.')
+  const parts = token.split('.')
+  if (parts.length !== 2) return null
+  const [payload, signature] = parts
   if (!payload || !signature) return null
   const expected = await hmac(secret, payload)
   if (!safeEqual(expected, signature)) return null
   try {
-    const data = JSON.parse(base64UrlToText(payload)) as { exp?: number }
+    const data = JSON.parse(base64UrlToText(payload)) as { exp?: number; v?: string }
     if (typeof data.exp !== 'number' || data.exp < Date.now()) return null
-    return { exp: data.exp }
+    return typeof data.v === 'string' ? { exp: data.exp, v: data.v } : { exp: data.exp }
   } catch {
     return null
   }

@@ -2,126 +2,348 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  @font-face {
-    font-family: 'AlibabaPuHuiTi';
-    src: url('/fonts/AlibabaPuHuiTi-3-55-Regular.woff2') format('woff2');
-    font-weight: normal;
-    font-style: normal;
-    font-display: swap;
-  }
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 
-  @font-face {
-    font-family: 'AlibabaPuHuiTi';
-    src: url('/fonts/AlibabaPuHuiTi-3-65-Medium.woff2') format('woff2');
-    font-weight: 500;
-    font-style: normal;
-    font-display: swap;
-  }
+  /* 默认柔和浅色画廊主题（全项通过 WCAG AA 对比度校准） */
+  --canvas-bg: #F7F8FA;
+  --panel-bg: #FFFFFF;
+  --surface-tint: #EFEFF3;
+  --ink-primary: #111827;
+  --ink-secondary: #374151;
+  --ink-muted: #5F6B7A;
+  --hairline: rgba(17, 24, 39, 0.08);
+  --battery-frame: rgba(17, 24, 39, 0.22);
+  --accent-green: #10B981;
+  --accent-green-text: #047857;
+  --accent-amber: #F59E0B;
+  --accent-amber-text: #B45309;
+  --accent-red: #EF4444;
+  --accent-red-text: #DC2626;
+  --accent-red-soft: rgba(239, 68, 68, 0.12);
+  --accent-sky: #2563EB;
+  --dock-bg: rgba(255, 255, 255, 0.84);
+  --dock-border: rgba(17, 24, 39, 0.07);
+  --dock-shadow: 0 12px 32px -8px rgba(17, 24, 39, 0.14);
+  --dock-pill: #EFEFF3;
+  --topbar-bg: rgba(247, 248, 250, 0.84);
+  --sheet-bg: rgba(247, 248, 250, 0.95);
+  --toast-bg: rgba(17, 24, 39, 0.92);
+  --toast-ink: #FFFFFF;
+  --scrim: rgba(17, 24, 39, 0.28);
 
-  @font-face {
-    font-family: 'AlibabaPuHuiTi';
-    src: url('/fonts/AlibabaPuHuiTi-3-85-Bold.woff2') format('woff2');
-    font-weight: bold;
-    font-style: normal;
-    font-display: swap;
-  }
+  /* Tailwind/Radix 语义兼容变量 */
+  --background: 220 20% 97.5%;
+  --foreground: 221 39% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 221 39% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 221 39% 11%;
+  --primary: 221 39% 11%;
+  --primary-foreground: 220 20% 97.5%;
+  --secondary: 240 10% 94%;
+  --secondary-foreground: 221 39% 11%;
+  --muted: 240 10% 94%;
+  --muted-foreground: 213 13% 43%;
+  --accent: 240 10% 94%;
+  --accent-foreground: 221 39% 11%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 13% 91%;
+  --input: 220 13% 91%;
+  --ring: 221 39% 11%;
+  --radius: 0.75rem;
 }
 
-@layer base {
-  :root {
-    --background: 220 16% 96%;
-    --foreground: 222.2 84% 4.9%;
+[data-theme="dark"],
+.dark {
+  /* 深色极简画廊主题（全项通过 WCAG AA 对比度校准） */
+  --canvas-bg: #111318;
+  --panel-bg: #171A21;
+  --surface-tint: rgba(255, 255, 255, 0.075);
+  --ink-primary: #F3F4F6;
+  --ink-secondary: #A8B1C0;
+  --ink-muted: #848D9C;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --battery-frame: rgba(255, 255, 255, 0.26);
+  --accent-green: #34D399;
+  --accent-green-text: #34D399;
+  --accent-amber: #FBBF24;
+  --accent-amber-text: #FBBF24;
+  --accent-red: #F87171;
+  --accent-red-text: #F87171;
+  --accent-red-soft: rgba(248, 113, 113, 0.16);
+  --accent-sky: #60A5FA;
+  --dock-bg: rgba(23, 26, 33, 0.84);
+  --dock-border: rgba(255, 255, 255, 0.08);
+  --dock-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.55);
+  --dock-pill: rgba(255, 255, 255, 0.12);
+  --topbar-bg: rgba(17, 19, 24, 0.84);
+  --sheet-bg: rgba(17, 19, 24, 0.95);
+  --toast-bg: rgba(243, 244, 246, 0.94);
+  --toast-ink: #111827;
+  --scrim: rgba(0, 0, 0, 0.56);
 
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
- 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
- 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
- 
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222.2 84% 4.9%;
- 
-    --muted: 210 40% 96%;
-    --muted-foreground: 215.4 16.3% 46.9%;
- 
-    --accent: 210 40% 96%;
-    --accent-foreground: 222.2 84% 4.9%;
- 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
- 
-    --radius: 0.5rem;
-  }
- 
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --background: 222.2 84% 4.9%;
-      --foreground: 210 40% 98%;
-      --card: 222.2 84% 4.9%;
-      --card-foreground: 210 40% 98%;
-      --popover: 222.2 84% 4.9%;
-      --popover-foreground: 210 40% 98%;
-      --primary: 210 40% 98%;
-      --primary-foreground: 222.2 47.4% 11.2%;
-      --secondary: 217.2 32.6% 17.5%;
-      --secondary-foreground: 210 40% 98%;
-      --muted: 217.2 32.6% 17.5%;
-      --muted-foreground: 215 20.2% 65.1%;
-      --accent: 217.2 32.6% 17.5%;
-      --accent-foreground: 210 40% 98%;
-      --destructive: 0 62.8% 30.6%;
-      --destructive-foreground: 210 40% 98%;
-      --border: 217.2 32.6% 17.5%;
-      --input: 217.2 32.6% 17.5%;
-      --ring: 212.7 26.8% 83.9%;
-    }
-  }
-
-  .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
- 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
- 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
- 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222.2 47.4% 11.2%;
- 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
- 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
- 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
- 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
- 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 212.7 26.8% 83.9%;
-  }
+  --background: 223 17% 8%;
+  --foreground: 220 14% 96%;
+  --card: 222 18% 11%;
+  --card-foreground: 220 14% 96%;
+  --popover: 222 18% 11%;
+  --popover-foreground: 220 14% 96%;
+  --primary: 220 14% 96%;
+  --primary-foreground: 223 17% 8%;
+  --secondary: 222 14% 16%;
+  --secondary-foreground: 220 14% 96%;
+  --muted: 222 14% 16%;
+  --muted-foreground: 218 11% 65%;
+  --accent: 222 14% 16%;
+  --accent-foreground: 220 14% 96%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 222 14% 18%;
+  --input: 222 14% 18%;
+  --ring: 218 11% 65%;
 }
 
 @layer base {
   * {
-    @apply border-border;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    border-color: var(--hairline);
   }
+
+  html,
   body {
-    @apply bg-background text-foreground;
-    font-family: 'AlibabaPuHuiTi', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background-color: var(--canvas-bg);
+    color: var(--ink-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'SF Pro Display', 'Helvetica Neue', sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
   }
-} 
+
+  h1,
+  h2,
+  h3,
+  .text-center {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button:focus:not(:focus-visible),
+  a:focus:not(:focus-visible),
+  [role="button"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid var(--accent-sky);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    background: var(--ink-primary);
+    color: var(--canvas-bg);
+  }
+
+  .btn-primary:disabled {
+    background: var(--surface-tint);
+    color: var(--ink-muted);
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .btn-secondary {
+    background: var(--surface-tint);
+    color: var(--ink-primary);
+  }
+
+  .btn-secondary:disabled {
+    color: var(--ink-muted);
+    cursor: not-allowed;
+  }
+}
+
+/* 行程电量消耗段斜纹指示 */
+.soc-consumed-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(245, 158, 11, 0.34) 0px,
+    rgba(245, 158, 11, 0.34) 4px,
+    rgba(245, 158, 11, 0.12) 4px,
+    rgba(245, 158, 11, 0.12) 8px
+  );
+}
+
+/* 克制的页面入场与柱状图高度过渡 */
+.page-enter {
+  animation: mdPageEnter 220ms var(--ease-out-expo) both;
+}
+
+@keyframes mdPageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bar-fill-transition {
+  transition: height 260ms var(--ease-out-expo), opacity 160ms ease;
+}
+
+.hairline-t {
+  border-top: 1px solid var(--hairline);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.ink-primary {
+  color: var(--ink-primary);
+}
+
+.ink-secondary {
+  color: var(--ink-secondary);
+}
+
+.ink-muted {
+  color: var(--ink-muted);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 五格电池微动效 */
+.bat-seg {
+  transform-origin: center bottom;
+  transition: opacity 180ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
+}
+
+.bat-seg-reveal {
+  animation: mdSegReveal 220ms var(--ease-out-expo) both;
+}
+
+@keyframes mdSegReveal {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+.bat-seg-charging {
+  animation: mdChargePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes mdChargePulse {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+/* 车辆轻弹性点击刷新 */
+.car-bounce {
+  animation: mdCarSpring 340ms var(--ease-out-expo);
+}
+
+@keyframes mdCarSpring {
+  0% {
+    transform: translateY(0);
+  }
+  38% {
+    transform: translateY(-5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* 车辆展台双主题自适应光影（纯 CSS 驱动，避免 SSR/CSR 水合不一致） */
+.car-stage-backlight {
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 66% 50% at 50% 55%,
+    rgba(255, 255, 255, 0.045) 0%,
+    transparent 78%
+  );
+  transition: opacity 200ms ease;
+}
+
+.car-stage-backlight--dark-paint {
+  background: radial-gradient(
+    ellipse 68% 54% at 50% 54%,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(255, 255, 255, 0.025) 58%,
+    transparent 82%
+  );
+}
+
+[data-theme="dark"] .car-stage-backlight,
+.dark .car-stage-backlight {
+  opacity: 1;
+}
+
+.car-stage-shadow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(17, 24, 39, 0.16) 0%,
+    rgba(17, 24, 39, 0.06) 56%,
+    transparent 80%
+  );
+}
+
+[data-theme="dark"] .car-stage-shadow,
+.dark .car-stage-shadow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.62) 0%,
+    rgba(0, 0, 0, 0.22) 55%,
+    transparent 80%
+  );
+}
+
+[data-theme="dark"] .car-stage-body,
+.dark .car-stage-body {
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.4));
+}
+
+[data-theme="dark"] .car-stage-body--dark-paint,
+.dark .car-stage-body--dark-paint {
+  filter: drop-shadow(0 0 1.25px rgba(255, 255, 255, 0.24))
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

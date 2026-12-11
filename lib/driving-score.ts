@@ -38,21 +38,6 @@ const SCORING_CONFIG = {
 }
 
 /**
- * 计算两个GPS点之间的距离（米）
- */
-function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371000; // 地球半径（米）
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = 
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-/**
  * 计算加速度（m/s²）
  */
 function calculateAcceleration(speed1: number, speed2: number, timeDiff: number): number {
@@ -87,7 +72,7 @@ function calculateAccelerationScore(positions: Position[]): { score: number; har
     const prev = positions[i - 1];
     const curr = positions[i];
 
-    if (!prev.speed || !curr.speed) continue;
+    if (prev.speed == null || curr.speed == null) continue;
 
     const speed1 = typeof prev.speed === 'number' ? prev.speed : parseFloat(prev.speed);
     const speed2 = typeof curr.speed === 'number' ? curr.speed : parseFloat(curr.speed);
@@ -130,7 +115,7 @@ function calculateBrakingScore(positions: Position[]): { score: number; hardCoun
     const prev = positions[i - 1];
     const curr = positions[i];
 
-    if (!prev.speed || !curr.speed) continue;
+    if (prev.speed == null || curr.speed == null) continue;
 
     const speed1 = typeof prev.speed === 'number' ? prev.speed : parseFloat(prev.speed);
     const speed2 = typeof curr.speed === 'number' ? curr.speed : parseFloat(curr.speed);
@@ -173,7 +158,7 @@ function calculateSmoothnessScore(positions: Position[]): { score: number; rapid
     const prev = positions[i - 1];
     const curr = positions[i];
 
-    if (!prev.speed || !curr.speed) continue;
+    if (prev.speed == null || curr.speed == null) continue;
 
     const speed1 = typeof prev.speed === 'number' ? prev.speed : parseFloat(prev.speed);
     const speed2 = typeof curr.speed === 'number' ? curr.speed : parseFloat(curr.speed);
@@ -195,16 +180,9 @@ function calculateSmoothnessScore(positions: Position[]): { score: number; rapid
     }
   }
 
-  const avgVariation = speedVariations.length > 0 
-    ? speedVariations.reduce((a, b) => a + b, 0) / speedVariations.length 
+  const avgVariation = speedVariations.length > 0
+    ? speedVariations.reduce((a, b) => a + b, 0) / speedVariations.length
     : 0;
-
-  console.log('平稳性计算调试:', {
-    totalMeasurements: speedVariations.length,
-    speedVariations: speedVariations.slice(0, 10), // 显示前10个值
-    avgVariation: avgVariation,
-    rapidSpeedChanges: rapidSpeedChanges
-  });
 
   // 计算平稳性分数
   const rapidChangeRate = speedVariations.length > 0 ? rapidSpeedChanges / speedVariations.length : 0;
@@ -229,34 +207,26 @@ function calculateEfficiencyScore(positions: Position[], trip?: Trip): { score: 
   // 优先使用行程汇总数据
   if (trip) {
     // 计算电量消耗（使用rated range）
-    const energyConsumed = trip.start_rated_range_km && trip.end_rated_range_km
-      ? trip.start_rated_range_km - trip.end_rated_range_km 
-      : null;
-    
+    const energyConsumed =
+      trip.start_rated_range_km != null && trip.end_rated_range_km != null
+        ? trip.start_rated_range_km - trip.end_rated_range_km
+        : null;
+
     // 计算行驶距离
-    const distance = trip.distance || (trip.start_km && trip.end_km ? trip.end_km - trip.start_km : null);
-    
-    console.log('使用行程汇总数据计算能效:', {
-      start_rated_range: trip.start_rated_range_km,
-      end_rated_range: trip.end_rated_range_km,
-      energyConsumed: energyConsumed,
-      distance: distance,
-      trip_distance: trip.distance
-    });
-    
-    if (energyConsumed && distance && energyConsumed > 0 && distance > 0) {
+    const distance =
+      trip.distance != null && trip.distance > 0
+        ? trip.distance
+        : trip.start_km != null && trip.end_km != null
+          ? trip.end_km - trip.start_km
+          : null;
+
+    if (energyConsumed != null && distance != null && energyConsumed > 0 && distance > 0) {
       // 计算能效比率：电量消耗 / 行驶距离
       const efficiency = energyConsumed / distance;
-      
-      console.log('能效计算结果:', {
-        energyConsumed: energyConsumed,
-        distance: distance,
-        efficiency: efficiency
-      });
-      
+
       // 理想效率：消耗1km续航行驶1km，即比率为1.0
       const idealRatio = 1.0;
-      
+
       // 计算评分：比率越接近1.0分数越高
       let efficiencyScore;
       if (efficiency <= idealRatio) {
@@ -267,15 +237,14 @@ function calculateEfficiencyScore(positions: Position[], trip?: Trip): { score: 
         efficiencyScore = Math.max(25, 100 - penalty);
       }
 
-      return { 
-        score: Math.min(100, efficiencyScore), 
+      return {
+        score: Math.min(100, efficiencyScore),
         efficiency: efficiency
       };
     }
   }
-  
-  // 回退到原始逻辑：使用位置数据计算
-  console.log('行程汇总数据不足，回退到位置数据计算');
+
+  // 回退到默认分值
   return { score: 100, efficiency: 100 };
 }
 
@@ -323,8 +292,8 @@ export function calculateDrivingScore(positions: Position[], trip?: Trip): Drivi
       hardAccelerations: accelResult.hardCount,
       hardBrakings: brakingResult.hardCount,
       rapidSpeedChanges: smoothnessResult.rapidChanges,
-      avgSpeedVariation: Math.round(smoothnessResult.avgVariation * 100) / 100,
-      powerEfficiency: Math.round(efficiencyResult.efficiency * 100) / 100
+      avgSpeedVariation: Math.min(999999.99, Math.max(0, Math.round(smoothnessResult.avgVariation * 100) / 100)),
+      powerEfficiency: Math.min(999999.99, Math.max(0, Math.round(efficiencyResult.efficiency * 100) / 100))
     }
   };
 }

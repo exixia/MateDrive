@@ -1,8 +1,10 @@
 import { notFound } from 'next/navigation'
-import BackLink from '@/components/BackLink'
+import ChargeCostSection from '@/components/ChargeCostSection'
 import ChargeCurve from '@/components/ChargeCurve'
-import { getChargeById, getChargeSamples } from '@/lib/vehicle-data'
+import SecondaryTopBar from '@/components/SecondaryTopBar'
+import { parsePositiveInt32 } from '@/lib/server-cache'
 import { formatDuration } from '@/lib/utils'
+import { getChargeById, getChargeSamples } from '@/lib/vehicle-data'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,13 +13,16 @@ function one(value: number | null) {
   return value.toFixed(1).replace(/\.0$/, '')
 }
 
-function when(value: string | null) {
-  if (!value) return '—'
-  return new Date(value).toLocaleString('zh-CN', {
+function formatDateDay(value: string): string {
+  const shifted = new Date(new Date(value).getTime() + 8 * 60 * 60 * 1000)
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`
+}
+
+function formatClock(value: string | null): string {
+  if (!value) return '进行中'
+  return new Date(value).toLocaleTimeString('zh-CN', {
     timeZone: 'Asia/Shanghai',
     hour12: false,
-    month: 'numeric',
-    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
@@ -25,54 +30,81 @@ function when(value: string | null) {
 
 export default async function ChargeDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const chargeId = Number(id)
-  if (!Number.isInteger(chargeId)) notFound()
-  const [charge, samples] = await Promise.all([
-    getChargeById(chargeId),
-    getChargeSamples(chargeId),
-  ])
+  const chargeId = parsePositiveInt32(id)
+  if (chargeId == null) notFound()
+
+  const charge = await getChargeById(chargeId)
   if (!charge) notFound()
+  const samples = await getChargeSamples(chargeId, Boolean(charge.endDate))
 
-  const rangeGain = charge.startRangeKm != null && charge.endRangeKm != null
-    ? charge.endRangeKm - charge.startRangeKm
-    : null
+  const rangeGain =
+    charge.startRangeKm != null && charge.endRangeKm != null
+      ? charge.endRangeKm - charge.startRangeKm
+      : null
+
+  const isAc = charge.chargeType === 'AC'
+  const metrics: Array<[string, string]> = [
+    ['充入电量', `${one(charge.energyKwh)} kWh`],
+    ['起止电量', `${charge.startBattery ?? '—'}% → ${charge.endBattery ?? '—'}%`],
+    ['充电时长', formatDuration(charge.durationMin)],
+    ['峰值功率', `${one(charge.powerKw)} kW`],
+    ['电表用电', `${one(charge.energyUsedKwh)} kWh`],
+    ['续航增加', rangeGain == null ? '—' : `+${one(rangeGain)} km`],
+    ['车外温度', charge.outsideTemp == null ? '—' : `${charge.outsideTemp.toFixed(1)}°C`],
+  ]
+
+  const startDay = formatDateDay(charge.startDate)
+  const endDay = charge.endDate ? formatDateDay(charge.endDate) : ''
+  const chargeTimeText = !charge.endDate
+    ? `${startDay} · ${formatClock(charge.startDate)} – 进行中`
+    : endDay !== startDay
+      ? `${startDay} ${formatClock(charge.startDate)} – ${endDay} ${formatClock(charge.endDate)}`
+      : `${startDay} · ${formatClock(charge.startDate)} – ${formatClock(charge.endDate)}`
 
   return (
-    <main className="pt-3">
-      <BackLink href="/charges" />
-      <h1 className="mt-1 text-2xl">{charge.place || '未知地点'}</h1>
-      {charge.address ? <p className="mt-2 text-sm text-neutral-500">{charge.address}</p> : null}
-      <p className="mt-2 text-sm text-neutral-400">
-        {when(charge.startDate)} – {when(charge.endDate)}
-      </p>
+    <div className="page-enter">
+      <SecondaryTopBar title="充电详情" fallbackHref="/charges" />
+      <main className="px-6 pb-12 pt-5">
+        <div className="flex items-center gap-2">
+          <h2 className="truncate text-[16px] font-semibold ink-primary">
+            {charge.place || '未知地点'}
+          </h2>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[12px] tracking-[0.02em] ink-secondary">
+            <i
+              className="inline-block h-1.5 w-1.5 rounded-full"
+              style={{ background: isAc ? 'var(--accent-green)' : 'var(--accent-amber)' }}
+              aria-hidden="true"
+            />
+            {isAc ? 'AC 慢充' : 'DC 快充'}
+          </span>
+        </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-4">
-        <Stat value={one(charge.energyKwh)} unit="kWh" label="充入电量" />
-        <Stat value={`${charge.startBattery ?? '—'} → ${charge.endBattery ?? '—'}`} unit="%" label="电量" />
-        <Stat value={formatDuration(charge.durationMin)} label="时长" />
-        <Stat value={one(charge.powerKw)} unit="kW" label="最大功率" />
-      </div>
+        {charge.address ? (
+          <p className="mt-1 text-[12px] leading-relaxed ink-muted">{charge.address}</p>
+        ) : null}
+        <p className="mt-0.5 text-[12px] tabular-nums ink-muted">{chargeTimeText}</p>
 
-      <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 md:grid-cols-4">
-        <Stat value={charge.cost == null ? '—' : `¥${one(charge.cost)}`} label="费用" small />
-        <Stat value={one(charge.energyUsedKwh)} unit="kWh" label="电表用电" small />
-        <Stat value={rangeGain == null ? '—' : one(rangeGain)} unit="km" label="续航增加" small />
-        <Stat value={one(charge.outsideTemp)} unit="°" label="车外" small />
-      </div>
+        {/* 交互式双轴双曲线（左轴功率 / 右轴电量 / X轴时间刻度） */}
+        <ChargeCurve samples={samples} />
 
-      <ChargeCurve samples={samples} />
-    </main>
-  )
-}
+        {/* 核心指标网格 */}
+        <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 pb-5 tabular-nums hairline-b">
+          {metrics.map(([label, value]) => (
+            <div key={label}>
+              <div className="text-[12px] ink-muted">{label}</div>
+              <div className="mt-0.5 text-[14px] font-medium ink-primary">{value}</div>
+            </div>
+          ))}
+        </div>
 
-function Stat({ value, unit, label, small }: { value: string; unit?: string; label: string; small?: boolean }) {
-  return (
-    <div>
-      <div className={`${small ? 'text-2xl' : 'text-4xl'} font-medium tabular-nums`}>
-        {value}
-        {unit ? <span className="ml-1 text-base font-normal text-neutral-400">{unit}</span> : null}
-      </div>
-      <div className="mt-1 text-xs text-neutral-400">{label}</div>
+        {/* 底部唯一电费区块 */}
+        <ChargeCostSection
+          chargeId={charge.id}
+          initialBreakdown={
+            charge.costBreakdown ?? { hasCost: false, source: null, total: null, lines: [] }
+          }
+        />
+      </main>
     </div>
   )
 }

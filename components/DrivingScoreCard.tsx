@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { invalidateClientCachePrefix } from '@/lib/client-cache'
 
 interface DrivingScore {
   overall: number
@@ -21,77 +22,115 @@ interface DrivingScoreResponse {
   tripId: number
   dataPoints: number
   score: DrivingScore
+  fromCache?: boolean
 }
 
-function level(score: number): string {
+function scoreLevel(score: number): string {
   if (score >= 90) return '优秀'
   if (score >= 80) return '良好'
   if (score >= 70) return '一般'
   return '需改进'
 }
 
-function one(value: number) {
-  return value.toFixed(1).replace(/\.0$/, '')
+function scoreBarColor(score: number): string {
+  if (score >= 80) return 'var(--accent-green)'
+  if (score >= 60) return 'var(--accent-amber)'
+  return 'var(--accent-red)'
+}
+
+function scoreTextColor(score: number): string {
+  if (score >= 80) return 'var(--accent-green-text)'
+  if (score >= 60) return 'var(--accent-amber-text)'
+  return 'var(--accent-red-text)'
 }
 
 export default function DrivingScoreCard({ tripId }: { tripId: number }) {
-  const [scoreData, setScoreData] = useState<DrivingScoreResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [state, setState] = useState<{
+    tripId: number
+    data: DrivingScoreResponse | null
+    error: string | null
+  } | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/trips/${tripId}/score`)
+    const controller = new AbortController()
+
+    fetch(`/api/trips/${tripId}/score`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error('获取评分失败')
         return response.json()
       })
-      .then((data) => {
-        if (!cancelled) setScoreData(data)
+      .then((data: DrivingScoreResponse) => {
+        if (cancelled) return
+        if (data.fromCache === false) {
+          invalidateClientCachePrefix('analytics:')
+        }
+        setState({ tripId, data, error: null })
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err.message)
+        if (cancelled || err.name === 'AbortError') return
+        setState({ tripId, data: null, error: err.message })
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+
     return () => {
       cancelled = true
+      controller.abort()
     }
   }, [tripId])
 
-  if (loading) return <p className="mt-8 text-sm text-neutral-400">正在计算评分</p>
-  if (error || !scoreData) return <p className="mt-8 text-sm text-neutral-400">{error || '无法计算评分'}</p>
+  const loading = state?.tripId !== tripId
+  const scoreData = state?.tripId === tripId ? state.data : null
+  const error = state?.tripId === tripId ? state.error : null
+
+  if (loading) return <p className="mt-6 text-[12px] ink-muted">正在计算驾驶评分…</p>
+  if (error || !scoreData) return <p className="mt-6 text-[12px] ink-muted">{error || '暂无驾驶评分'}</p>
 
   const { score } = scoreData
-  return (
-    <div className="mt-8">
-      <div className="flex items-end justify-between">
-        <div>
-          <div className="text-4xl font-medium tabular-nums">{one(score.overall)}</div>
-          <div className="mt-1 text-xs text-neutral-400">驾驶评分 · {level(score.overall)}</div>
-        </div>
-        <div className="text-xs text-neutral-400">{scoreData.dataPoints.toLocaleString('zh-CN')} 个点</div>
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5">
-        <Item label="急加速" value={`${score.details.hardAccelerations} 次`} />
-        <Item label="加速" value={one(score.acceleration)} />
-        <Item label="急刹车" value={`${score.details.hardBrakings} 次`} />
-        <Item label="制动" value={one(score.braking)} />
-        <Item label="速度变化" value={`${one(score.details.avgSpeedVariation)} (km/h)/s`} />
-        <Item label="平稳" value={one(score.smoothness)} />
-        <Item label="能效比" value={score.details.powerEfficiency > 0 ? score.details.powerEfficiency.toFixed(2) : '—'} />
-        <Item label="能效" value={one(score.efficiency)} />
-      </div>
-    </div>
-  )
-}
+  const dims = [
+    { name: '加速', value: Math.round(score.acceleration) },
+    { name: '刹车', value: Math.round(score.braking) },
+    { name: '平稳度', value: Math.round(score.smoothness) },
+    { name: '能效', value: Math.round(score.efficiency) },
+  ]
 
-function Item({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <div className="text-lg tabular-nums">{value}</div>
-      <div className="text-xs text-neutral-400">{label}</div>
-    </div>
+    <section className="mt-6">
+      <div className="mb-3.5 flex items-baseline justify-between">
+        <div>
+          <h2 className="text-[16px] font-semibold ink-primary">驾驶评分</h2>
+          <p className="mt-0.5 text-[12px] tabular-nums ink-muted">
+            {scoreLevel(score.overall)} · 急加速 {score.details.hardAccelerations} 次 · 急刹车 {score.details.hardBrakings} 次
+          </p>
+        </div>
+        <div className="tabular-nums">
+          <span
+            className="text-[22px] font-semibold tracking-[-0.02em]"
+            style={{ color: scoreTextColor(score.overall) }}
+          >
+            {score.overall.toFixed(1).replace(/\.0$/, '')}
+          </span>
+          <span className="ml-1 text-[12px] ink-muted">分</span>
+        </div>
+      </div>
+
+      <div className="space-y-2.5 text-[14px] tabular-nums">
+        {dims.map((dim) => (
+          <div key={dim.name} className="flex items-center gap-3">
+            <span className="w-12 text-[12px] ink-secondary">{dim.name}</span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--surface-tint)' }}>
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(0, Math.min(100, dim.value))}%`,
+                  background: scoreBarColor(dim.value),
+                  transitionTimingFunction: 'var(--ease-out-expo)',
+                }}
+              />
+            </div>
+            <span className="w-7 text-right font-medium ink-primary">{dim.value}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }

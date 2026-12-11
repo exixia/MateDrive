@@ -1,106 +1,286 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ChargeSample } from '@/lib/vehicle-data'
 
-const WIDTH = 360
-const HEIGHT = 168
-const PAD = { left: 28, right: 28, top: 12, bottom: 24 }
+const WIDTH = 320
+const HEIGHT = 124
+const X0 = 32
+const X1 = 286
+const PLOT_X0 = X0 + 4
+const PLOT_X1 = X1 - 4
+const Y_TOP = 14
+const Y_BOT = 98
 
-function clock(value: string) {
-  return new Date(value).toLocaleString('zh-CN', {
+interface TimedSample extends ChargeSample {
+  ms: number
+}
+
+function formatClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString('zh-CN', {
     timeZone: 'Asia/Shanghai',
     hour12: false,
-    month: 'numeric',
-    day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
 }
 
-function hourMinute(value: string) {
-  return new Date(value).toLocaleTimeString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
+function buildPowerPaths(
+  samples: TimedSample[],
+  scaleX: (ms: number) => number,
+  scaleY: (kw: number) => number
+): { linePath: string; areaPath: string } {
+  const segments: Array<Array<{ x: number; y: number }>> = []
+  let current: Array<{ x: number; y: number }> = []
 
-function line(samples: ChargeSample[], pick: (sample: ChargeSample) => number | null, scale: (value: number) => number, xOf: (sample: ChargeSample) => number) {
-  let path = ''
-  let drawing = false
-  for (const sample of samples) {
-    const value = pick(sample)
-    if (value == null) {
-      drawing = false
+  for (const s of samples) {
+    if (s.powerKw == null || !Number.isFinite(s.powerKw)) {
+      if (current.length > 0) {
+        segments.push(current)
+        current = []
+      }
       continue
     }
-    path += `${drawing ? 'L' : 'M'}${xOf(sample).toFixed(1)},${scale(value).toFixed(1)} `
-    drawing = true
+    current.push({ x: scaleX(s.ms), y: scaleY(s.powerKw) })
   }
-  return path.trim()
+  if (current.length > 0) segments.push(current)
+
+  const lineParts: string[] = []
+  const areaParts: string[] = []
+  for (const seg of segments) {
+    if (seg.length === 0) continue
+    const path = seg
+      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+      .join(' ')
+    lineParts.push(path)
+    if (seg.length >= 2) {
+      const first = seg[0]
+      const last = seg[seg.length - 1]
+      areaParts.push(
+        `${path} L${last.x.toFixed(1)},${Y_BOT} L${first.x.toFixed(1)},${Y_BOT} Z`
+      )
+    }
+  }
+
+  return {
+    linePath: lineParts.join(' '),
+    areaPath: areaParts.join(' '),
+  }
+}
+
+/**
+ * TeslaMate 的 battery_level 为整数百分比，直接逐点连线会产生细碎阶梯波纹；
+ * 仅在电量整数跳变中点与首尾节点取锚点，让虚线平滑反映真实充入趋势。
+ */
+function buildSmoothBatteryPath(
+  samples: TimedSample[],
+  scaleX: (ms: number) => number,
+  scaleY: (soc: number) => number
+): string {
+  const valid = samples.filter((s) => s.battery != null && Number.isFinite(s.battery))
+  if (valid.length < 2) return ''
+
+  const anchors: Array<{ ms: number; soc: number }> = [
+    { ms: valid[0].ms, soc: valid[0].battery! },
+  ]
+
+  let runStart = 0
+  for (let i = 1; i < valid.length; i += 1) {
+    if (valid[i].battery !== valid[runStart].battery) {
+      // 在每一段相同百分比区间的中点落一个平滑锚点
+      const midMs = (valid[runStart].ms + valid[i - 1].ms) / 2
+      if (runStart > 0) {
+        anchors.push({ ms: midMs, soc: valid[runStart].battery! })
+      }
+      runStart = i
+    }
+  }
+
+  const last = valid[valid.length - 1]
+  if (anchors[anchors.length - 1].ms !== last.ms) {
+    anchors.push({ ms: last.ms, soc: last.battery! })
+  }
+
+  return anchors
+    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${scaleX(pt.ms).toFixed(1)},${scaleY(pt.soc).toFixed(1)}`)
+    .join(' ')
 }
 
 export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
-  const [hover, setHover] = useState<number | null>(null)
-  if (samples.length < 2) {
-    return <p className="mt-10 text-sm text-neutral-400">这次充电没有足够的采样，画不出曲线。</p>
+  const svgRef = useRef<SVGSVGElement>(null)
+  const validSamples = useMemo<TimedSample[]>(
+    () =>
+      samples
+        .map((s) => ({ ...s, ms: new Date(s.time).getTime() }))
+        .filter((s) => Number.isFinite(s.ms)),
+    [samples]
+  )
+
+  const [activeIdx, setActiveIdx] = useState<number>(() => Math.floor(validSamples.length / 2))
+
+  if (validSamples.length < 2) {
+    return (
+      <section className="mt-6 pb-5 hairline-b">
+        <p className="py-6 text-center text-[12px] ink-muted">本次充电采样不足，暂无法绘制曲线</p>
+      </section>
+    )
   }
 
-  const start = new Date(samples[0].time).getTime()
-  const end = new Date(samples[samples.length - 1].time).getTime()
-  const span = Math.max(end - start, 1)
-  const innerWidth = WIDTH - PAD.left - PAD.right
-  const innerHeight = HEIGHT - PAD.top - PAD.bottom
-  const maxPower = Math.max(1, ...samples.map((sample) => sample.powerKw ?? 0))
-  const xOf = (sample: ChargeSample) => PAD.left + ((new Date(sample.time).getTime() - start) / span) * innerWidth
-  const yPower = (value: number) => PAD.top + (1 - value / maxPower) * innerHeight
-  const yBattery = (value: number) => PAD.top + (1 - value / 100) * innerHeight
-  const point = hover == null ? null : samples[hover]
+  const startMs = validSamples[0].ms
+  const endMs = validSamples[validSamples.length - 1].ms
+  const spanMs = Math.max(endMs - startMs, 1)
+
+  const peakPower = Math.max(1, ...validSamples.map((s) => s.powerKw ?? 0))
+  const maxAxisKw =
+    peakPower <= 15
+      ? Math.max(12, Math.ceil(peakPower / 2) * 2)
+      : Math.ceil(peakPower / 25) * 25
+
+  // 裁掉首尾瞬态握手/断电的 0kW 边缘采样（避免交流慢充左右两侧出现生硬垂直竖线）
+  let powerStartIdx = 0
+  let powerEndIdx = validSamples.length - 1
+  while (
+    powerStartIdx < Math.min(2, validSamples.length - 2) &&
+    (validSamples[powerStartIdx].powerKw ?? 0) < peakPower * 0.25 &&
+    (validSamples[powerStartIdx + 1].powerKw ?? 0) >= peakPower * 0.5
+  ) {
+    powerStartIdx += 1
+  }
+  while (
+    powerEndIdx > Math.max(powerStartIdx + 1, validSamples.length - 3) &&
+    (validSamples[powerEndIdx].powerKw ?? 0) < peakPower * 0.25 &&
+    (validSamples[powerEndIdx - 1].powerKw ?? 0) >= peakPower * 0.5
+  ) {
+    powerEndIdx -= 1
+  }
+  const powerSamples = validSamples.slice(powerStartIdx, powerEndIdx + 1)
+
+  const scaleX = (ms: number) => PLOT_X0 + ((ms - startMs) / spanMs) * (PLOT_X1 - PLOT_X0)
+  const scalePowerY = (kw: number) => Y_BOT - (Math.max(0, kw) / maxAxisKw) * (Y_BOT - Y_TOP)
+  const scaleBatteryY = (soc: number) =>
+    Y_BOT - (Math.max(0, Math.min(100, soc)) / 100) * (Y_BOT - Y_TOP)
+
+  const { linePath: powerPath, areaPath } = buildPowerPaths(powerSamples, scaleX, scalePowerY)
+  const batteryPath = buildSmoothBatteryPath(validSamples, scaleX, scaleBatteryY)
+
+  const safeIdx = Math.min(validSamples.length - 1, Math.max(0, activeIdx))
+  const cur = validSamples[safeIdx]
+  const crossX = scaleX(cur.ms)
+  const crossKwY = cur.powerKw != null ? scalePowerY(cur.powerKw) : null
+
+  const t1 = formatClock(startMs + spanMs / 3)
+  const t2 = formatClock(startMs + (spanMs * 2) / 3)
+
+  function updateFromClientX(clientX: number) {
+    const svg = svgRef.current
+    if (!svg) return
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const xNorm = (clientX - rect.left) / rect.width
+    const plotNorm = (xNorm - PLOT_X0 / WIDTH) / ((PLOT_X1 - PLOT_X0) / WIDTH)
+    const clamped = Math.min(1, Math.max(0, plotNorm))
+    const targetMs = startMs + clamped * spanMs
+    let nearest = 0
+    let best = Infinity
+    for (let i = 0; i < validSamples.length; i += 1) {
+      const dist = Math.abs(validSamples[i].ms - targetMs)
+      if (dist < best) {
+        best = dist
+        nearest = i
+      }
+    }
+    setActiveIdx(nearest)
+  }
 
   return (
-    <section className="mt-10">
-      <div className="mb-3 flex gap-5 text-xs text-neutral-400">
-        <span className="flex items-center gap-2"><span className="inline-block h-px w-4 bg-[#3b6ff5]" />功率 kW</span>
-        <span className="flex items-center gap-2"><span className="inline-block h-px w-4 bg-neutral-400" />电量 %</span>
+    <section className="mt-6 pb-5 hairline-b">
+      <div className="mb-2 flex items-center justify-between gap-2 text-[12px] tabular-nums">
+        <span className="font-medium ink-primary">
+          {formatClock(cur.ms)} · {cur.powerKw != null ? `${cur.powerKw.toFixed(1).replace(/\.0$/, '')} kW` : '—'} ·{' '}
+          {cur.battery != null ? `${cur.battery}%` : '—'}
+        </span>
+        <div className="flex shrink-0 items-center gap-3 text-[11px] ink-muted">
+          <span className="inline-flex items-center gap-1">
+            <i className="inline-block h-0.5 w-3" style={{ background: 'var(--accent-green)' }} />
+            功率(kW)
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <i className="inline-block w-3 border-t border-dashed" style={{ borderColor: 'var(--ink-secondary)' }} />
+            电量(%)
+          </span>
+        </div>
       </div>
+
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        className="h-52 w-full"
+        className="w-full cursor-ew-resize touch-pan-y select-none"
+        fill="none"
         role="img"
-        aria-label="充电曲线"
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(event) => {
-          const bounds = event.currentTarget.getBoundingClientRect()
-          const ratio = (event.clientX - bounds.left) / bounds.width
-          const target = start + ratio * span
-          let nearest = 0
-          let best = Infinity
-          samples.forEach((sample, index) => {
-            const distance = Math.abs(new Date(sample.time).getTime() - target)
-            if (distance < best) {
-              best = distance
-              nearest = index
-            }
-          })
-          setHover(nearest)
+        aria-label="交互式双轴充电曲线"
+        onPointerDown={(event) => {
+          updateFromClientX(event.clientX)
+        }}
+        onPointerMove={(event) => {
+          if (event.buttons === 1 || event.pointerType === 'mouse') {
+            updateFromClientX(event.clientX)
+          }
         }}
       >
-        <line x1={PAD.left} y1={PAD.top + innerHeight} x2={WIDTH - PAD.right} y2={PAD.top + innerHeight} stroke="#e5e5e5" />
-        <text x={PAD.left} y={14} fill="#a3a3a3" fontSize="10">{Math.round(maxPower)}</text>
-        <text x={PAD.left} y={PAD.top + innerHeight - 4} fill="#a3a3a3" fontSize="10">0</text>
-        <text x={WIDTH - PAD.right} y={14} fill="#a3a3a3" fontSize="10" textAnchor="end">100</text>
-        <text x={WIDTH - PAD.right} y={PAD.top + innerHeight - 4} fill="#a3a3a3" fontSize="10" textAnchor="end">0</text>
-        <path d={line(samples, (sample) => sample.battery, yBattery, xOf)} fill="none" stroke="#a3a3a3" strokeWidth="1.5" />
-        <path d={line(samples, (sample) => sample.powerKw, yPower, xOf)} fill="none" stroke="#3b6ff5" strokeWidth="2" />
-        <text x={PAD.left} y={HEIGHT - 4} fill="#a3a3a3" fontSize="10">{hourMinute(samples[0].time)}</text>
-        <text x={WIDTH - PAD.right} y={HEIGHT - 4} fill="#a3a3a3" fontSize="10" textAnchor="end">{hourMinute(samples[samples.length - 1].time)}</text>
-        {point ? <line x1={xOf(point)} y1={PAD.top} x2={xOf(point)} y2={PAD.top + innerHeight} stroke="#d4d4d4" /> : null}
+        {/* 左 Y 轴（功率 kW） */}
+        <text x="26" y="18" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
+          {maxAxisKw}
+        </text>
+        <text x="26" y="60" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
+          {Math.round(maxAxisKw / 2)}
+        </text>
+        <text x="26" y="100" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
+          0
+        </text>
+
+        {/* 右 Y 轴（电量 %） */}
+        <text x="292" y="18" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
+          100%
+        </text>
+        <text x="292" y="60" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
+          50%
+        </text>
+        <text x="292" y="100" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
+          0%
+        </text>
+
+        {/* 水平参考线 */}
+        <line x1={X0} y1={Y_TOP} x2={X1} y2={Y_TOP} stroke="var(--hairline)" strokeDasharray="3 3" />
+        <line x1={X0} y1={(Y_TOP + Y_BOT) / 2} x2={X1} y2={(Y_TOP + Y_BOT) / 2} stroke="var(--hairline)" strokeDasharray="3 3" />
+        <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
+
+        {/* 功率面积与曲线 + 平滑电量虚线 */}
+        {areaPath ? <path d={areaPath} fill="var(--accent-green)" opacity="0.12" /> : null}
+        {powerPath ? (
+          <path d={powerPath} stroke="var(--accent-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        ) : null}
+        {batteryPath ? (
+          <path d={batteryPath} stroke="var(--ink-secondary)" strokeWidth="1.5" strokeDasharray="4 3" strokeLinecap="round" />
+        ) : null}
+
+        {/* 拖动标线 */}
+        <line x1={crossX} y1={Y_TOP} x2={crossX} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.38" />
+        {crossKwY != null ? <circle cx={crossX} cy={crossKwY} r="3.8" fill="var(--accent-green)" /> : null}
+
+        {/* X 轴时间刻度（起止 + 中间节点） */}
+        <text x={X0} y="116" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
+          {formatClock(startMs)}
+        </text>
+        <text x={X0 + (X1 - X0) / 3} y="116" textAnchor="middle" fill="var(--ink-muted)" fontSize="9.5">
+          {t1}
+        </text>
+        <text x={X0 + ((X1 - X0) * 2) / 3} y="116" textAnchor="middle" fill="var(--ink-muted)" fontSize="9.5">
+          {t2}
+        </text>
+        <text x={X1} y="116" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
+          {formatClock(endMs)}
+        </text>
       </svg>
-      <p className="mt-2 h-4 text-xs text-neutral-400">
-        {point ? `${clock(point.time)} · 功率 ${point.powerKw ?? '—'} kW · 电量 ${point.battery ?? '—'}%` : ' '}
-      </p>
     </section>
   )
 }

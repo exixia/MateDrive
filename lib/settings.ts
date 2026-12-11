@@ -1,6 +1,15 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto'
+import { randomBytes } from 'crypto'
+import {
+  decryptConfigValue,
+  encryptConfigValue,
+  ensureBootstrappedLocalConfig,
+  getLocalAmapConfig,
+  getResolvedDbConfig,
+  readLocalConfigFile,
+  updateLocalConfig,
+} from './app-config'
 import { pool } from './database'
-import { hashPassword } from './passwords'
+import { hashPasswordAsync } from './passwords'
 
 const TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS dashboard_settings (
@@ -12,8 +21,14 @@ const TABLE_SQL = `
 
 let tableReady: Promise<void> | null = null
 
+export function resetSettingsTableState(): void {
+  tableReady = null
+}
+
 export function ensureSettingsTable(): Promise<void> {
-  if (process.env.SKIP_DB_CONNECTION === 'true') return Promise.resolve()
+  if (process.env.SKIP_DB_CONNECTION === 'true' || !getResolvedDbConfig()) {
+    return Promise.resolve()
+  }
   if (!tableReady) {
     tableReady = pool.query(TABLE_SQL).then(() => undefined).catch((error) => {
       tableReady = null
@@ -24,15 +39,47 @@ export function ensureSettingsTable(): Promise<void> {
 }
 
 export async function getSetting(key: string): Promise<string | null> {
+  // 1. 优先读取本地 /app/data/config.json 中的认证与高德配置（不依赖数据库连接）
+  if (key === 'password_hash') {
+    const local = ensureBootstrappedLocalConfig()
+    if (local?.passwordHash) return local.passwordHash
+  } else if (key === 'amap_js_key') {
+    const amap = getLocalAmapConfig()
+    if (amap.jsKey) return amap.jsKey
+  } else if (key === 'amap_security') {
+    const amap = getLocalAmapConfig()
+    if (amap.securityEncrypted) return amap.securityEncrypted
+  } else if (key === 'amap_web_key') {
+    const amap = getLocalAmapConfig()
+    if (amap.webKeyEncrypted) return amap.webKeyEncrypted
+  }
+
+  // 2. 回退读取数据库 dashboard_settings（兼容老版本已存密钥/密码及峰谷电价等业务配置）
+  if (process.env.SKIP_DB_CONNECTION === 'true' || !getResolvedDbConfig()) {
+    return null
+  }
   await ensureSettingsTable()
-  if (process.env.SKIP_DB_CONNECTION === 'true') return null
   const result = await pool.query('SELECT value FROM dashboard_settings WHERE key = $1', [key])
   return result.rows[0]?.value ?? null
 }
 
+export async function getJsonSetting<T>(key: string, fallback: T): Promise<T> {
+  const raw = await getSetting(key)
+  if (!raw) return fallback
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+export async function setJsonSetting(key: string, value: unknown): Promise<void> {
+  await setSetting(key, JSON.stringify(value))
+}
+
 export async function setSetting(key: string, value: string): Promise<void> {
+  if (process.env.SKIP_DB_CONNECTION === 'true' || !getResolvedDbConfig()) return
   await ensureSettingsTable()
-  if (process.env.SKIP_DB_CONNECTION === 'true') return
   await pool.query(
     `INSERT INTO dashboard_settings (key, value, updated_at)
      VALUES ($1, $2, now())
@@ -42,46 +89,69 @@ export async function setSetting(key: string, value: string): Promise<void> {
 }
 
 export async function ensureInitialPassword(): Promise<boolean> {
+  const local = ensureBootstrappedLocalConfig()
+  if (local?.passwordHash) return true
+
   const existing = await getSetting('password_hash')
   if (existing) return true
-  const initial = process.env.MATEDRIVE_PASSWORD
+
+  const initial = process.env.MATEDRIVE_PASSWORD?.trim()
   if (!initial) return false
-  await setSetting('password_hash', hashPassword(initial))
+  const hashed = await hashPasswordAsync(initial)
+  if (getResolvedDbConfig()) {
+    await setSetting('password_hash', hashed)
+  } else {
+    updateLocalConfig((current) => ({ ...current, passwordHash: hashed }))
+  }
   return true
 }
 
-let warnedFallbackSecret = false
+const SESSION_VER_TTL_MS = 15_000
+const globalForSessionVer = globalThis as typeof globalThis & {
+  __matedriveSessionVer?: { value: string | null; expiresAt: number }
+}
 
-function encryptionKey(): Buffer | null {
-  const secret = process.env.MATEDRIVE_SECRET || process.env.MATEDRIVE_PASSWORD || ''
-  if (!secret) return null
-  if (!process.env.MATEDRIVE_SECRET && !warnedFallbackSecret) {
-    warnedFallbackSecret = true
-    console.warn('[MateDrive] 未配置 MATEDRIVE_SECRET，正回退使用 MATEDRIVE_PASSWORD 作为加密密钥；请在环境变量中持久化 MATEDRIVE_SECRET。')
+export async function getSessionVersion(): Promise<string | null> {
+  if (process.env.SKIP_DB_CONNECTION === 'true') return null
+
+  const localVer = readLocalConfigFile()?.sessionVersion
+  if (localVer) return localVer
+
+  if (!getResolvedDbConfig()) return null
+
+  const now = Date.now()
+  const cached = globalForSessionVer.__matedriveSessionVer
+  if (cached && cached.expiresAt > now) {
+    return cached.value
   }
-  return createHash('sha256').update(secret).digest()
+  const value = await getSetting('session_version').catch(() => null)
+  globalForSessionVer.__matedriveSessionVer = {
+    value: value || null,
+    expiresAt: now + SESSION_VER_TTL_MS,
+  }
+  return value || null
+}
+
+export async function rotateSessionVersion(): Promise<string> {
+  const next = randomBytes(12).toString('base64url')
+  updateLocalConfig((current) => ({
+    ...current,
+    sessionVersion: next,
+  }))
+  if (getResolvedDbConfig()) {
+    await setSetting('session_version', next).catch(() => undefined)
+  }
+  globalForSessionVer.__matedriveSessionVer = {
+    value: next,
+    expiresAt: Date.now() + SESSION_VER_TTL_MS,
+  }
+  return next
 }
 
 export function encryptSecret(plain: string): string {
-  const key = encryptionKey()
-  if (!key) throw new Error('未配置 MATEDRIVE_SECRET，无法保存密钥')
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`
+  return encryptConfigValue(plain)
 }
 
 export function decryptSecret(stored: string): string {
-  const key = encryptionKey()
-  if (!key) throw new Error('未配置 MATEDRIVE_SECRET，无法读取密钥')
-  const [ivPart, tagPart, dataPart] = stored.split('.')
-  if (!ivPart || !tagPart || !dataPart) throw new Error('密钥格式无效')
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64url'))
-  decipher.setAuthTag(Buffer.from(tagPart, 'base64url'))
-  const plain = Buffer.concat([
-    decipher.update(Buffer.from(dataPart, 'base64url')),
-    decipher.final(),
-  ])
-  return plain.toString('utf8')
+  return decryptConfigValue(stored)
 }

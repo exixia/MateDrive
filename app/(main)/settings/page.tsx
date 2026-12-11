@@ -1,101 +1,963 @@
 'use client'
 
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import InstallPrompt from '@/components/InstallPrompt'
+import SecondaryTopBar from '@/components/SecondaryTopBar'
+import { useCachedFetch } from '@/hooks/use-cached-fetch'
+import { useSelectedCar } from '@/hooks/use-selected-car'
+import { CAR_MODELS, inferCarModel } from '@/lib/car-models'
+import { clearClientCaches } from '@/lib/client-cache'
+import type { TariffRulesMap, TariffSegment } from '@/lib/tariff'
+import { APP_VERSION, getGithubRepoUrl, type VersionInfo } from '@/lib/version'
+
+interface GeofenceItem {
+  id: number
+  name: string
+}
+
+interface AmapState {
+  jsKeyMask: string | null
+  securityConfigured: boolean
+  webConfigured: boolean
+}
+
+interface DbState {
+  configured: boolean
+  source: 'config' | 'env' | null
+  host: string
+  port: number
+  database: string
+  user: string
+  hasPassword: boolean
+}
 
 export default function SettingsPage() {
   const router = useRouter()
-  const [amap, setAmap] = useState({ jsKeyMask: null as string | null, securityConfigured: false, webConfigured: false })
-  const [message, setMessage] = useState('')
+  const { cars } = useSelectedCar()
+  const { data: versionInfo } = useCachedFetch<VersionInfo>(
+    'app-version',
+    '/api/version',
+    30 * 60_000
+  )
+
+  const [amap, setAmap] = useState<AmapState>({
+    jsKeyMask: null,
+    securityConfigured: false,
+    webConfigured: false,
+  })
+  const [amapLoaded, setAmapLoaded] = useState(false)
+  const [amapEditing, setAmapEditing] = useState(false)
+
+  const [dbInfo, setDbInfo] = useState<DbState>({
+    configured: false,
+    source: null,
+    host: 'database',
+    port: 5432,
+    database: 'teslamate',
+    user: 'teslamate',
+    hasPassword: false,
+  })
+  const [dbEditing, setDbEditing] = useState(false)
+  const [dbHost, setDbHost] = useState('database')
+  const [dbPort, setDbPort] = useState('5432')
+  const [dbName, setDbName] = useState('teslamate')
+  const [dbUser, setDbUser] = useState('teslamate')
+  const [dbPassword, setDbPassword] = useState('')
+  const [dbTesting, setDbTesting] = useState(false)
+
+  const [geofences, setGeofences] = useState<GeofenceItem[]>([])
+  const [selectedGeoId, setSelectedGeoId] = useState<string>('')
+  const [tariffRules, setTariffRules] = useState<TariffRulesMap>({})
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({})
+
+  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>({})
+  const [modelExpanded, setModelExpanded] = useState(false)
+
+  const [pwdExpanded, setPwdExpanded] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [nextPassword, setNextPassword] = useState('')
+
   const [jsKey, setJsKey] = useState('')
   const [security, setSecurity] = useState('')
   const [webKey, setWebKey] = useState('')
 
-  function reload() {
-    fetch('/api/settings')
-      .then((response) => response.json())
-      .then((data) => {
-        setAmap(data.amap || { jsKeyMask: null, securityConfigured: false, webConfigured: false })
-      })
-      .catch(() => setMessage('设置读取失败'))
-  }
+  const [logoutConfirm, setLogoutConfirm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState('')
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useEffect(() => {
-    reload()
+  const showToast = useCallback((msg: string) => {
+    setToast(msg)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToast(''), 2600)
   }, [])
 
-  async function save(body: unknown) {
-    setMessage('')
-    const response = await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) {
-      setMessage(data.error || '保存失败')
-      return
+  const applyLoadedSettings = useCallback(
+    (
+      settingsData: {
+        db?: DbState
+        amap?: AmapState
+        tariffRules?: TariffRulesMap
+        carModelOverrides?: Record<string, string>
+      },
+      geoList: GeofenceItem[] | null
+    ) => {
+      if (settingsData.db) {
+        setDbInfo(settingsData.db)
+        setDbHost(settingsData.db.host || 'database')
+        setDbPort(String(settingsData.db.port || 5432))
+        setDbName(settingsData.db.database || 'teslamate')
+        setDbUser(settingsData.db.user || 'teslamate')
+      }
+      const nextAmap: AmapState = settingsData.amap || {
+        jsKeyMask: null,
+        securityConfigured: false,
+        webConfigured: false,
+      }
+      setAmap(nextAmap)
+      setAmapLoaded(true)
+      const rules: TariffRulesMap = settingsData.tariffRules || {}
+      setTariffRules(rules)
+      setPriceDrafts({})
+      setModelOverrides(settingsData.carModelOverrides || {})
+
+      if (geoList) {
+        setGeofences(geoList)
+        setSelectedGeoId((prev) => {
+          if (prev) return prev
+          const firstConfigured = geoList.find((g) => (rules[String(g.id)]?.length ?? 0) > 0)
+          return firstConfigured ? String(firstConfigured.id) : geoList[0] ? String(geoList[0].id) : ''
+        })
+      }
+    },
+    []
+  )
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [settingsRes, geoRes] = await Promise.all([
+        fetch('/api/settings'),
+        fetch('/api/geofences'),
+      ])
+      if (settingsRes.ok) {
+        const data = await settingsRes.json()
+        const geoList = geoRes.ok ? ((await geoRes.json()) as GeofenceItem[]) : null
+        applyLoadedSettings(data, Array.isArray(geoList) ? geoList : null)
+      }
+    } catch {
+      showToast('设置读取失败')
     }
-    setMessage('已保存')
-    setJsKey('')
-    setSecurity('')
-    setWebKey('')
-    setCurrentPassword('')
-    setNextPassword('')
-    reload()
+  }, [applyLoadedSettings, showToast])
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([fetch('/api/settings'), fetch('/api/geofences')])
+      .then(async ([settingsRes, geoRes]) => {
+        if (cancelled || !settingsRes.ok) return
+        const data = await settingsRes.json()
+        const geoList = geoRes.ok ? ((await geoRes.json()) as GeofenceItem[]) : null
+        if (cancelled) return
+        applyLoadedSettings(data, Array.isArray(geoList) ? geoList : null)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAmapLoaded(true)
+          showToast('设置读取失败')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAmapLoaded(true)
+      })
+
+    return () => {
+      cancelled = true
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [applyLoadedSettings, showToast])
+
+  async function savePayload(body: Record<string, unknown>, successText: string): Promise<boolean> {
+    setSaving(true)
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        showToast(data.error || '保存失败')
+        return false
+      }
+      showToast(successText)
+      return true
+    } catch {
+      showToast('保存失败，请检查网络')
+      return false
+    } finally {
+      setSaving(false)
+    }
   }
 
+  const currentGeoRules: TariffSegment[] = selectedGeoId ? tariffRules[selectedGeoId] || [] : []
+
+  function updateCurrentGeoRules(nextList: TariffSegment[]) {
+    if (!selectedGeoId) return
+    setTariffRules((prev) => {
+      const next = { ...prev }
+      if (nextList.length === 0) {
+        delete next[selectedGeoId]
+      } else {
+        next[selectedGeoId] = nextList
+      }
+      return next
+    })
+  }
+
+  function handleAddSegment() {
+    if (!selectedGeoId) return
+    if (currentGeoRules.length === 0) {
+      updateCurrentGeoRules([
+        { id: `r-${Date.now()}`, label: '谷电', start: '22:00', end: '08:00', price: 0.35 },
+      ])
+      return
+    }
+    if (currentGeoRules.length === 1) {
+      updateCurrentGeoRules([
+        ...currentGeoRules,
+        { id: `r-${Date.now()}`, label: '峰电', start: '08:00', end: '22:00', price: 0.65 },
+      ])
+      return
+    }
+    // 添加第 3 条时段时，如存在默认 08:00-22:00 峰电，自动拆分为不重叠的 08:00-12:00 + 12:00-18:00
+    const nextList = currentGeoRules.map((seg) =>
+      seg.start === '08:00' && seg.end === '22:00' ? { ...seg, end: '12:00' } : seg
+    )
+    nextList.push({
+      id: `r-${Date.now()}`,
+      label: '平电',
+      start: '12:00',
+      end: '18:00',
+      price: 0.5,
+    })
+    updateCurrentGeoRules(nextList)
+  }
+
+  async function handleSaveTariff() {
+    // 合并所有未失焦/编辑中的单价草稿并校验
+    const merged: TariffRulesMap = {}
+    for (const [geoId, list] of Object.entries(tariffRules)) {
+      const nextList: TariffSegment[] = []
+      for (const seg of list) {
+        const draftKey = `${geoId}:${seg.id}`
+        const raw = priceDrafts[draftKey]
+        const parsedPrice = raw !== undefined ? Number(raw.trim()) : seg.price
+        if (raw !== undefined && raw.trim() === '') {
+          showToast(`请填写时段「${seg.label || '时段'}」的电价`)
+          return
+        }
+        if (!Number.isFinite(parsedPrice) || parsedPrice < 0 || parsedPrice > 100) {
+          showToast(`时段「${seg.label || '时段'}」的电价应在 0–100 元/度之间`)
+          return
+        }
+        nextList.push({ ...seg, price: Number(parsedPrice.toFixed(4)) })
+      }
+      if (nextList.length > 0) merged[geoId] = nextList
+    }
+    setTariffRules(merged)
+    const ok = await savePayload({ tariffRules: merged }, '峰谷电价规则已保存，账单已重算')
+    if (ok) {
+      clearClientCaches()
+      await loadAll()
+    }
+  }
+
+  async function handleSaveAmap(event: FormEvent) {
+    event.preventDefault()
+    if (!jsKey.trim() && !security.trim() && !webKey.trim()) {
+      showToast('请至少填写一项需要保存的高德密钥')
+      return
+    }
+    const ok = await savePayload({ amap: { jsKey, security, webKey } }, '高德密钥已保存')
+    if (ok) {
+      setJsKey('')
+      setSecurity('')
+      setWebKey('')
+      setAmapEditing(false)
+      await loadAll()
+    }
+  }
+
+  async function handleClearAmap() {
+    const ok = await savePayload(
+      { amap: { clearJs: true, clearSecurity: true, clearWeb: true } },
+      '已清除高德密钥'
+    )
+    if (ok) {
+      setJsKey('')
+      setSecurity('')
+      setWebKey('')
+      setAmapEditing(true)
+      await loadAll()
+    }
+  }
+
+  async function handleTestDb() {
+    setDbTesting(true)
+    try {
+      const response = await fetch('/api/setup/test-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: dbHost.trim(),
+          port: Number(dbPort) || 5432,
+          database: dbName.trim(),
+          user: dbUser.trim(),
+          password: dbPassword,
+          keepExistingPassword: true,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.ok) {
+        showToast(data.error || '数据库连接测试失败')
+        return
+      }
+      showToast(`连接成功 · 已检测到 ${data.carCount ?? 0} 辆车`)
+    } catch {
+      showToast('测试连接失败，请检查网络')
+    } finally {
+      setDbTesting(false)
+    }
+  }
+
+  async function handleSaveDb(event: FormEvent) {
+    event.preventDefault()
+    const ok = await savePayload(
+      {
+        db: {
+          host: dbHost.trim(),
+          port: Number(dbPort) || 5432,
+          database: dbName.trim(),
+          user: dbUser.trim(),
+          password: dbPassword,
+          keepExistingPassword: true,
+        },
+      },
+      '数据库连接已更新并热重载'
+    )
+    if (ok) {
+      setDbPassword('')
+      setDbEditing(false)
+      clearClientCaches()
+      await loadAll()
+    }
+  }
+
+  async function handleSavePassword(event: FormEvent) {
+    event.preventDefault()
+    const ok = await savePayload(
+      { password: { current: currentPassword, next: nextPassword } },
+      '登录密码已更新'
+    )
+    if (ok) {
+      setCurrentPassword('')
+      setNextPassword('')
+      setPwdExpanded(false)
+    }
+  }
+
+  async function handleModelOverrideChange(carId: number, modelId: string) {
+    const previous = modelOverrides
+    const next = { ...modelOverrides }
+    if (!modelId) {
+      delete next[String(carId)]
+    } else {
+      next[String(carId)] = modelId
+    }
+    setModelOverrides(next)
+    const ok = await savePayload({ carModelOverrides: next }, '车型底图设置已保存')
+    if (ok) {
+      clearClientCaches()
+    } else {
+      setModelOverrides(previous)
+    }
+  }
+
+  const amapConfigured = Boolean(amap.jsKeyMask && amap.securityConfigured)
+  const showAmapForm = !amapLoaded ? false : !amapConfigured || amapEditing
+
   return (
-    <div className="space-y-10 pt-6">
-      <h1 className="text-2xl">设置</h1>
+    <div className="page-enter">
+      <SecondaryTopBar title="设置" fallbackHref="/" />
 
-      <form
-        className="space-y-3"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault()
-          save({ password: { current: currentPassword, next: nextPassword } })
-        }}
-      >
-        <h2 className="text-sm text-neutral-400">密码</h2>
-        <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="当前密码" className="w-full border-b bg-transparent py-2" />
-        <input type="password" value={nextPassword} onChange={(event) => setNextPassword(event.target.value)} placeholder="新密码" className="w-full border-b bg-transparent py-2" />
-        <button type="submit" className="text-sm text-[#3b6ff5]">修改密码</button>
-      </form>
-
-      <form
-        className="space-y-3"
-        onSubmit={(event: FormEvent) => {
-          event.preventDefault()
-          save({ amap: { jsKey, security, webKey } })
-        }}
-      >
-        <h2 className="text-sm text-neutral-400">高德</h2>
-        <p className="text-xs text-neutral-400">JS API Key {amap.jsKeyMask || '未配置'}。安全密钥{amap.securityConfigured ? '已配置' : '未配置'}。Web 服务 Key {amap.webConfigured ? '已配置' : '未配置'}。留空表示不修改。</p>
-        <input value={jsKey} onChange={(event) => setJsKey(event.target.value)} placeholder="JS API Key" className="w-full border-b bg-transparent py-2" autoComplete="off" />
-        <input value={security} onChange={(event) => setSecurity(event.target.value)} placeholder="安全密钥" className="w-full border-b bg-transparent py-2" autoComplete="off" />
-        <input value={webKey} onChange={(event) => setWebKey(event.target.value)} placeholder="Web 服务 Key" className="w-full border-b bg-transparent py-2" autoComplete="off" />
-        <div className="flex gap-4 text-sm">
-          <button type="submit" className="text-[#3b6ff5]">保存钥匙</button>
-          <button type="button" className="text-neutral-400" onClick={() => save({ amap: { clearJs: true, clearSecurity: true, clearWeb: true } })}>清除</button>
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+          style={{ background: 'var(--toast-bg)', color: 'var(--toast-ink)' }}
+        >
+          {toast}
         </div>
-      </form>
+      ) : null}
 
-      <InstallPrompt />
-      <button
-        type="button"
-        className="text-sm text-neutral-400"
-        onClick={async () => {
-          await fetch('/api/auth/logout', { method: 'POST' })
-          router.replace('/login')
-          router.refresh()
-        }}
-      >
-        退出登录
-      </button>
-      {message ? <p className="text-sm text-neutral-500">{message}</p> : null}
+      <div className="px-6 pb-12 pt-2">
+        {/* 1. 峰谷电价规则（基于 TeslaMate 原库 geofences 表） */}
+        <section className="py-5 hairline-b">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[14px] font-semibold ink-primary">峰谷电价规则</h2>
+              <p className="mt-0.5 text-[12px] ink-muted">读取自 TeslaMate 地理围栏，零侵入原库</p>
+            </div>
+            {geofences.length > 0 ? (
+              <select
+                aria-label="选择地理围栏"
+                value={selectedGeoId}
+                onChange={(event) => setSelectedGeoId(event.target.value)}
+                className="max-w-[148px] truncate rounded-full px-3 py-1.5 text-[12px] font-medium outline-none ink-primary"
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                {geofences.map((geo) => {
+                  const hasRule = (tariffRules[String(geo.id)]?.length ?? 0) > 0
+                  return (
+                    <option key={geo.id} value={String(geo.id)}>
+                      {geo.name}
+                      {hasRule ? ' ✓' : ''}
+                    </option>
+                  )
+                })}
+              </select>
+            ) : null}
+          </div>
+
+          {geofences.length === 0 ? (
+            <p className="text-[12px] ink-muted">TeslaMate 尚未配置地理围栏</p>
+          ) : (
+            <div className="space-y-2.5 text-[12px] tabular-nums">
+              {currentGeoRules.length === 0 ? (
+                <p className="py-1 text-[12px] ink-muted">该围栏暂未配置分时电价，可点击下方添加时段。</p>
+              ) : (
+                currentGeoRules.map((rule, idx) => (
+                  <div key={rule.id} className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={rule.label}
+                      aria-label="时段名称"
+                      onChange={(event) => {
+                        const copy = [...currentGeoRules]
+                        copy[idx] = { ...copy[idx], label: event.target.value }
+                        updateCurrentGeoRules(copy)
+                      }}
+                      className="w-12 rounded-lg px-1.5 py-1.5 text-center outline-none ink-primary"
+                      style={{ background: 'var(--surface-tint)' }}
+                    />
+                    <input
+                      type="time"
+                      value={rule.start}
+                      aria-label="开始时间"
+                      onChange={(event) => {
+                        const copy = [...currentGeoRules]
+                        copy[idx] = { ...copy[idx], start: event.target.value }
+                        updateCurrentGeoRules(copy)
+                      }}
+                      className="min-w-0 flex-1 rounded-lg px-1.5 py-1.5 outline-none ink-primary"
+                      style={{ background: 'var(--surface-tint)' }}
+                    />
+                    <span className="ink-muted">-</span>
+                    <input
+                      type="time"
+                      value={rule.end}
+                      aria-label="结束时间"
+                      onChange={(event) => {
+                        const copy = [...currentGeoRules]
+                        copy[idx] = { ...copy[idx], end: event.target.value }
+                        updateCurrentGeoRules(copy)
+                      }}
+                      className="min-w-0 flex-1 rounded-lg px-1.5 py-1.5 outline-none ink-primary"
+                      style={{ background: 'var(--surface-tint)' }}
+                    />
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={priceDrafts[`${selectedGeoId}:${rule.id}`] ?? String(rule.price)}
+                      aria-label="电价"
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        if (raw !== '' && !/^\d*\.?\d{0,4}$/.test(raw)) return
+                        const draftKey = `${selectedGeoId}:${rule.id}`
+                        setPriceDrafts((prev) => ({ ...prev, [draftKey]: raw }))
+                        const parsed = Number(raw)
+                        if (raw !== '' && Number.isFinite(parsed)) {
+                          const copy = [...currentGeoRules]
+                          copy[idx] = { ...copy[idx], price: parsed }
+                          updateCurrentGeoRules(copy)
+                        }
+                      }}
+                      className="w-16 rounded-lg px-2 py-1.5 text-right outline-none ink-primary"
+                      style={{ background: 'var(--surface-tint)' }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="删除时段"
+                      onClick={() => {
+                        const copy = currentGeoRules.filter((_, i) => i !== idx)
+                        updateCurrentGeoRules(copy)
+                      }}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md ink-muted active:opacity-60"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))
+              )}
+
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={handleAddSegment}
+                  className="inline-flex min-h-[36px] items-center text-[12px] font-medium active:opacity-60"
+                  style={{ color: 'var(--accent-sky)' }}
+                >
+                  + 添加时段
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSaveTariff}
+                  className="btn-primary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-80"
+                >
+                  保存规则
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 2. 高德地图密钥（已配置自动折叠） */}
+        <section className="py-5 hairline-b">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[14px] font-semibold ink-primary">高德地图密钥</h2>
+              <p
+                className="mt-0.5 text-[12px]"
+                style={{ color: amapConfigured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
+              >
+                {amapConfigured
+                  ? `已配置 · ${amap.jsKeyMask}${amap.webConfigured ? ' · Web 服务已配置' : ''}`
+                  : '未配置 · 请填写以下三组密钥'}
+              </p>
+            </div>
+            {amapConfigured ? (
+              <button
+                type="button"
+                onClick={() => setAmapEditing((open) => !open)}
+                className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                {amapEditing ? '收起' : '修改'}
+              </button>
+            ) : null}
+          </div>
+
+          {showAmapForm ? (
+            <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveAmap}>
+              <div>
+                <label htmlFor="settings-amap-js-key" className="mb-1 block text-[11px] ink-muted">
+                  JS API Key
+                </label>
+                <input
+                  id="settings-amap-js-key"
+                  aria-label="高德 JS API Key"
+                  value={jsKey}
+                  onChange={(event) => setJsKey(event.target.value)}
+                  placeholder={amap.jsKeyMask ? `当前 ${amap.jsKeyMask}，留空不修改` : '输入 JS API Key'}
+                  autoComplete="off"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-amap-security" className="mb-1 block text-[11px] ink-muted">
+                  安全密钥 jscode
+                </label>
+                <input
+                  id="settings-amap-security"
+                  aria-label="高德安全密钥 jscode"
+                  value={security}
+                  onChange={(event) => setSecurity(event.target.value)}
+                  placeholder={amap.securityConfigured ? '已配置，留空不修改' : '输入安全密钥 jscode'}
+                  autoComplete="off"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-amap-web-key" className="mb-1 block text-[11px] ink-muted">
+                  Web 服务 Key
+                </label>
+                <input
+                  id="settings-amap-web-key"
+                  aria-label="高德 Web 服务 Key"
+                  value={webKey}
+                  onChange={(event) => setWebKey(event.target.value)}
+                  placeholder={amap.webConfigured ? '已配置，留空不修改' : '输入 Web 服务 Key'}
+                  autoComplete="off"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
+                >
+                  保存密钥
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleClearAmap}
+                  className="min-h-[36px] rounded-full px-4 py-2 text-[12px] ink-muted active:opacity-60"
+                >
+                  清除
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </section>
+
+        {/* 3. TeslaMate 数据库连接（支持热重载，无需重启容器） */}
+        <section className="py-5 hairline-b">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold ink-primary">TeslaMate 数据库</h2>
+              <p
+                className="mt-0.5 truncate text-[12px] tabular-nums"
+                style={{ color: dbInfo.configured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
+              >
+                {dbInfo.configured
+                  ? `${dbInfo.host}:${dbInfo.port} / ${dbInfo.database}${
+                      dbInfo.source === 'env' ? ' · 环境变量' : ' · 本地配置'
+                    }`
+                  : '未配置连接'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDbEditing((open) => !open)}
+              className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
+              style={{ background: 'var(--surface-tint)' }}
+            >
+              {dbEditing ? '收起' : '修改'}
+            </button>
+          </div>
+
+          {dbEditing ? (
+            <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveDb}>
+              <div>
+                <label htmlFor="settings-db-host" className="mb-1 block text-[11px] ink-muted">
+                  主机地址
+                </label>
+                <input
+                  id="settings-db-host"
+                  aria-label="数据库主机地址"
+                  value={dbHost}
+                  onChange={(event) => setDbHost(event.target.value)}
+                  placeholder="database 或 NAS 局域网 IP"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+                <p className="mt-1.5 text-[11px] leading-relaxed ink-muted">
+                  与 TeslaMate 在同一 Compose 下填 database；单独创建容器请填 NAS 局域网 IP（暴露 5432 端口）或加入同一 Docker 网络。
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="settings-db-port" className="mb-1 block text-[11px] ink-muted">
+                    端口
+                  </label>
+                  <input
+                    id="settings-db-port"
+                    aria-label="数据库端口"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value={dbPort}
+                    onChange={(event) => setDbPort(event.target.value)}
+                    placeholder="5432"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] tabular-nums outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-db-name" className="mb-1 block text-[11px] ink-muted">
+                    数据库名
+                  </label>
+                  <input
+                    id="settings-db-name"
+                    aria-label="数据库名"
+                    value={dbName}
+                    onChange={(event) => setDbName(event.target.value)}
+                    placeholder="teslamate"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="settings-db-user" className="mb-1 block text-[11px] ink-muted">
+                    用户名
+                  </label>
+                  <input
+                    id="settings-db-user"
+                    aria-label="数据库用户名"
+                    value={dbUser}
+                    onChange={(event) => setDbUser(event.target.value)}
+                    placeholder="teslamate"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-db-password" className="mb-1 block text-[11px] ink-muted">
+                    数据库密码
+                  </label>
+                  <input
+                    id="settings-db-password"
+                    aria-label="数据库密码"
+                    type="password"
+                    value={dbPassword}
+                    onChange={(event) => setDbPassword(event.target.value)}
+                    placeholder={dbInfo.hasPassword ? '留空不修改' : '输入数据库密码'}
+                    autoComplete="off"
+                    className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={dbTesting || saving}
+                  onClick={handleTestDb}
+                  className="btn-secondary min-h-[36px] rounded-full px-4 py-2 text-[12px] font-medium active:opacity-70"
+                >
+                  {dbTesting ? '测试中…' : '测试连接'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || dbTesting}
+                  className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
+                >
+                  保存并热重载
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </section>
+
+        {/* 4. 车型底图版本指定（区分老款 / 焕新版 / Model YL） */}
+        {cars.length > 0 ? (
+          <section className="py-4 text-[14px] hairline-b">
+            <button
+              type="button"
+              onClick={() => setModelExpanded((open) => !open)}
+              className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
+            >
+              <span className="font-medium ink-primary">车型底图版本</span>
+              <span className="text-[12px] ink-muted">{modelExpanded ? '收起' : '调整 ›'}</span>
+            </button>
+            {modelExpanded ? (
+              <div className="space-y-3 pt-3 text-[12px]">
+                {cars.map((car) => {
+                  const currentOverride = modelOverrides[String(car.id)] || ''
+                  const inferred = inferCarModel(
+                    car.model,
+                    car.marketing_name,
+                    car.trim_badging,
+                    null,
+                    car.exterior_color
+                  )
+                  return (
+                    <div key={car.id} className="flex items-center justify-between gap-3">
+                      <span className="truncate ink-secondary">{car.name || `车辆 ${car.id}`}</span>
+                      <select
+                        value={currentOverride}
+                        disabled={saving}
+                        aria-label={`${car.name || '车辆'} 车型版本`}
+                        onChange={(event) => handleModelOverrideChange(car.id, event.target.value)}
+                        className="rounded-lg px-2.5 py-1.5 outline-none ink-primary disabled:opacity-50"
+                        style={{ background: 'var(--surface-tint)' }}
+                      >
+                        <option value="">自动识别（{CAR_MODELS.find((m) => m.id === inferred)?.label}）</option>
+                        {CAR_MODELS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {/* 5. 修改登录密码（可折叠） */}
+        <section className="py-4 text-[14px] hairline-b">
+          <button
+            type="button"
+            onClick={() => setPwdExpanded((open) => !open)}
+            className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
+          >
+            <span className="font-medium ink-primary">修改登录密码</span>
+            <span className="text-[12px] ink-muted">{pwdExpanded ? '收起' : '修改 ›'}</span>
+          </button>
+          {pwdExpanded ? (
+            <form className="space-y-3 pt-3 text-[12px]" onSubmit={handleSavePassword}>
+              <div>
+                <label htmlFor="settings-current-pwd" className="mb-1 block text-[11px] ink-muted">
+                  当前密码
+                </label>
+                <input
+                  id="settings-current-pwd"
+                  aria-label="当前登录密码"
+                  type="password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  placeholder="输入当前密码"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+              </div>
+              <div>
+                <label htmlFor="settings-next-pwd" className="mb-1 block text-[11px] ink-muted">
+                  新密码（至少 4 位）
+                </label>
+                <input
+                  id="settings-next-pwd"
+                  aria-label="新登录密码"
+                  type="password"
+                  value={nextPassword}
+                  onChange={(event) => setNextPassword(event.target.value)}
+                  placeholder="输入新密码"
+                  className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="btn-secondary min-h-[36px] w-full rounded-full py-2 text-[12px] font-medium active:opacity-70"
+              >
+                更新密码
+              </button>
+            </form>
+          ) : null}
+        </section>
+
+        {/* 6. PWA 安装引导（仅非 standalone 浏览器模式下显示） */}
+        <InstallPrompt onGuide={showToast} />
+
+        {/* 7. 退出登录 */}
+        <section className="py-4 hairline-b">
+          {!logoutConfirm ? (
+            <button
+              type="button"
+              onClick={() => setLogoutConfirm(true)}
+              className="min-h-[40px] w-full py-2.5 text-center text-[14px] font-medium active:opacity-70"
+              style={{ color: 'var(--accent-red-text)' }}
+            >
+              退出登录
+            </button>
+          ) : (
+            <div className="flex items-center justify-between py-2">
+              <span className="text-[12px] ink-secondary">确认退出当前 14 天会话？</span>
+              <div className="flex gap-2 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setLogoutConfirm(false)}
+                  className="min-h-[36px] rounded-full px-3 py-1 ink-muted"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    clearClientCaches()
+                    try {
+                      window.localStorage.removeItem('selectedCarId')
+                    } catch {
+                      // ignore
+                    }
+                    await fetch('/api/auth/logout', { method: 'POST' })
+                    router.replace('/login')
+                    router.refresh()
+                  }}
+                  className="min-h-[36px] rounded-full px-3.5 py-1 font-medium active:opacity-70"
+                  style={{ background: 'var(--accent-red-soft)', color: 'var(--accent-red-text)' }}
+                >
+                  确认退出
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* 8. 关于（Logo、版本状态与 GitHub 仓库链接） */}
+        <section aria-label="关于 MateDrive" className="pt-6 pb-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Image
+                src="/logo.svg"
+                alt=""
+                width={28}
+                height={28}
+                unoptimized
+                className="h-7 w-7 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-[14px] font-semibold ink-primary">MateDrive</span>
+                  <span className="text-[12px] tabular-nums ink-muted">v{APP_VERSION}</span>
+                </div>
+                <div className="mt-0.5 text-[12px] tabular-nums">
+                  {versionInfo?.hasUpdate && versionInfo.latestVersion ? (
+                    <a
+                      href={versionInfo.releaseUrl || versionInfo.repoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium active:opacity-60"
+                      style={{ color: 'var(--accent-sky)' }}
+                    >
+                      发现新版本 v{versionInfo.latestVersion} · 前往升级 ›
+                    </a>
+                  ) : versionInfo?.status === 'up_to_date' ? (
+                    <span style={{ color: 'var(--accent-green-text)' }}>已是最新版本</span>
+                  ) : (
+                    <span className="ink-muted">轻量级本地化 TeslaMate 面板</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <a
+              href={versionInfo?.repoUrl || getGithubRepoUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium ink-secondary transition-opacity active:opacity-60"
+              style={{ background: 'var(--surface-tint)' }}
+            >
+              <span>GitHub</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

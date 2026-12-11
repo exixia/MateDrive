@@ -1,9 +1,27 @@
+const os = require('os')
 const path = require('path')
 
-const allowedDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || '127.0.0.1')
+function getLocalLanIps() {
+  const ips = []
+  const nets = os.networkInterfaces()
+  for (const entries of Object.values(nets)) {
+    for (const net of entries || []) {
+      if (net.family === 'IPv4' && !net.internal && net.address) {
+        ips.push(net.address)
+      }
+    }
+  }
+  return ips
+}
+
+const envAllowedDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean)
+
+const allowedDevOrigins = Array.from(
+  new Set(['127.0.0.1', 'localhost', ...getLocalLanIps(), ...envAllowedDevOrigins])
+)
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

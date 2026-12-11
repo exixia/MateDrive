@@ -1,5 +1,76 @@
 import { pool } from './database'
 import { TimeRange, appendTimeRange } from './periods'
+import { CACHE_TTL, serverCaches } from './server-cache'
+import {
+  computeBatchTariffCosts,
+  getManualChargeCosts,
+  getTariffRules,
+  resolveChargeCostBreakdown,
+  type ChargeCostBreakdown,
+} from './tariff'
+
+/**
+ * 极轻量数据水位版本号（约 2ms），用于感知车辆是否产生新行程、新充电或充电中电量变化。
+ * 当水位未变时，历史列表/统计/足迹直接命中服务端内存缓存，避免重复扫描大表。
+ */
+export async function getCarDataVersion(
+  carId: number | null,
+  forceRefresh = false
+): Promise<string> {
+  if (process.env.SKIP_DB_CONNECTION === 'true') return 'skip'
+  const key = carId == null ? 'all' : String(carId)
+  const { value } = await serverCaches.version.getOrLoad(
+    key,
+    CACHE_TTL.VERSION_MS,
+    async () => {
+      const basePromise =
+        carId == null
+          ? pool.query(`
+              SELECT
+                (SELECT COALESCE(MAX(id), 0) FROM drives WHERE end_date IS NOT NULL) AS last_drive_id,
+                (SELECT COUNT(*)::int FROM drives WHERE end_date IS NOT NULL) AS drive_count,
+                (SELECT COALESCE(MAX(id), 0) FROM charging_processes) AS last_charge_id,
+                (SELECT COALESCE(EXTRACT(EPOCH FROM MAX(end_date))::bigint, 0) FROM charging_processes) AS last_charge_end,
+                (SELECT COALESCE(SUM(charge_energy_added), 0)::text FROM charging_processes WHERE end_date IS NULL) AS active_charge_kwh
+            `)
+          : pool.query(
+              `
+                SELECT
+                  (SELECT COALESCE(MAX(id), 0) FROM drives WHERE car_id = $1 AND end_date IS NOT NULL) AS last_drive_id,
+                  (SELECT COUNT(*)::int FROM drives WHERE car_id = $1 AND end_date IS NOT NULL) AS drive_count,
+                  (SELECT COALESCE(MAX(id), 0) FROM charging_processes WHERE car_id = $1) AS last_charge_id,
+                  (SELECT COALESCE(EXTRACT(EPOCH FROM MAX(end_date))::bigint, 0) FROM charging_processes WHERE car_id = $1) AS last_charge_end,
+                  (SELECT COALESCE(SUM(charge_energy_added), 0)::text FROM charging_processes WHERE car_id = $1 AND end_date IS NULL) AS active_charge_kwh
+              `,
+              [carId]
+            )
+
+      const scorePromise = (
+        carId == null
+          ? pool.query(`
+              SELECT COUNT(*)::int AS cnt, COALESCE(EXTRACT(EPOCH FROM MAX(updated_at))::bigint, 0) AS max_ts
+              FROM trip_driving_scores
+            `)
+          : pool.query(
+              `
+                SELECT COUNT(*)::int AS cnt, COALESCE(EXTRACT(EPOCH FROM MAX(s.updated_at))::bigint, 0) AS max_ts
+                FROM trip_driving_scores s
+                JOIN drives d ON d.id = s.trip_id
+                WHERE d.car_id = $1
+              `,
+              [carId]
+            )
+      ).catch(() => ({ rows: [{ cnt: 0, max_ts: 0 }] }))
+
+      const [result, scoreRes] = await Promise.all([basePromise, scorePromise])
+      const row = result.rows[0]
+      const sRow = scoreRes.rows[0]
+      return `${row?.last_drive_id ?? 0}:${row?.drive_count ?? 0}:${row?.last_charge_id ?? 0}:${row?.last_charge_end ?? 0}:${row?.active_charge_kwh ?? '0'}:${sRow?.cnt ?? 0}:${sRow?.max_ts ?? 0}`
+    },
+    { forceRefresh }
+  )
+  return value
+}
 
 export interface VehicleStatus {
   date: string | null
@@ -7,10 +78,17 @@ export interface VehicleStatus {
   rangeKm: number | null
   outsideTemp: number | null
   insideTemp: number | null
+  isClimateOn: boolean | null
   state: string | null
   place: string | null
   odometerKm: number | null
   softwareVersion: string | null
+  chargerPowerKw: number | null
+  parkedSince: string | null
+  parkedMinutes: number | null
+  parkedDrainPct: number | null
+  parkedDrainKwh: number | null
+  batteryHealthPct: number | null
   tires: {
     fl: number | null
     fr: number | null
@@ -19,11 +97,22 @@ export interface VehicleStatus {
   }
 }
 
-export interface PeriodStats {
-  distanceKm: number
-  tripCount: number
-  usedKm: number
-  chargeKwh: number
+export interface BatteryHealthPoint {
+  date: string
+  odometerKm: number | null
+  fullRangeKm: number
+  healthPct: number
+  endBattery: number
+}
+
+export interface BatteryHealthSummary {
+  healthPct: number | null
+  currentFullRangeKm: number | null
+  baselineFullRangeKm: number | null
+  degradationPct: number | null
+  currentOdometerKm: number | null
+  points: BatteryHealthPoint[]
+  recentSamples: BatteryHealthPoint[]
 }
 
 export interface ChargeSample {
@@ -42,12 +131,36 @@ export interface ChargeRecord {
   energyKwh: number | null
   energyUsedKwh: number | null
   cost: number | null
+  costSource: 'teslamate' | 'manual' | 'geofence' | null
   powerKw: number | null
+  chargeType: 'AC' | 'DC'
+  geofenceId: number | null
   place: string | null
   address: string | null
   outsideTemp: number | null
   startRangeKm: number | null
   endRangeKm: number | null
+  costBreakdown?: ChargeCostBreakdown
+}
+
+export interface ChargeChartBucket {
+  key: string
+  label: string
+  acKwh: number
+  dcKwh: number
+  totalKwh: number
+  count: number
+}
+
+export interface ChargesResponse {
+  records: ChargeRecord[]
+  totalKwh: number
+  sessionCount: number
+  totalDurationMin: number
+  acKwh: number
+  dcKwh: number
+  chartGranularity: 'day' | 'month'
+  chartBuckets: ChargeChartBucket[]
 }
 
 const STATE_SQL = `
@@ -65,6 +178,7 @@ const POSITION_SQL = `
     rated_battery_range_km,
     outside_temp,
     inside_temp,
+    is_climate_on,
     latitude,
     longitude,
     odometer,
@@ -142,14 +256,14 @@ async function nearestPlace(latitude: number, longitude: number): Promise<string
     `
       SELECT name
       FROM geofences
-      WHERE 6371000 * 2 * asin(sqrt(
+      WHERE 6371000 * 2 * asin(sqrt(LEAST(1.0,
         power(sin(radians(latitude - $1) / 2), 2) +
         cos(radians($1)) * cos(radians(latitude)) * power(sin(radians(longitude - $2) / 2), 2)
-      )) <= radius
-      ORDER BY 6371000 * 2 * asin(sqrt(
+      ))) <= radius
+      ORDER BY 6371000 * 2 * asin(sqrt(LEAST(1.0,
         power(sin(radians(latitude - $1) / 2), 2) +
         cos(radians($1)) * cos(radians(latitude)) * power(sin(radians(longitude - $2) / 2), 2)
-      ))
+      )))
       LIMIT 1
     `,
     [latitude, longitude]
@@ -173,7 +287,138 @@ async function lastDrivePlace(carId: number): Promise<string | null> {
   return result.rows[0]?.place ?? null
 }
 
-export async function getVehicleStatus(carId: number): Promise<VehicleStatus | null> {
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+export async function getBatteryHealthSummary(
+  carId: number,
+  forceRefresh = false
+): Promise<BatteryHealthSummary> {
+  if (process.env.SKIP_DB_CONNECTION === 'true') {
+    return {
+      healthPct: null,
+      currentFullRangeKm: null,
+      baselineFullRangeKm: null,
+      degradationPct: null,
+      currentOdometerKm: null,
+      points: [],
+      recentSamples: [],
+    }
+  }
+
+  const version = await getCarDataVersion(carId, forceRefresh)
+  const cacheKey = `battery-health:${carId}:${version}`
+  const { value } = await serverCaches.query.getOrLoad(
+    cacheKey,
+    CACHE_TTL.QUERY_MS,
+    async () => {
+      const result = await pool.query(
+        `
+          SELECT
+            cp.end_date,
+            cp.end_battery_level,
+            cp.end_rated_range_km,
+            p.odometer
+          FROM charging_processes cp
+          LEFT JOIN positions p ON p.id = cp.position_id
+          WHERE cp.car_id = $1
+            AND cp.end_date IS NOT NULL
+            AND cp.end_battery_level >= 75
+            AND cp.end_rated_range_km IS NOT NULL
+            AND cp.end_rated_range_km > 0
+          ORDER BY cp.end_date ASC
+        `,
+        [carId]
+      )
+
+      const raw = result.rows
+        .map((row) => {
+          const endBattery = numberOrNull(row.end_battery_level)
+          const endRange = numberOrNull(row.end_rated_range_km)
+          const odo = numberOrNull(row.odometer)
+          if (endBattery == null || endBattery < 75 || endRange == null || endRange <= 0) return null
+          const fullRangeKm = endRange / (endBattery / 100)
+          if (!Number.isFinite(fullRangeKm) || fullRangeKm < 150 || fullRangeKm > 1000) return null
+          return {
+            date: new Date(row.end_date).toISOString(),
+            odometerKm: odo != null && odo > 0 ? Math.round(odo) : null,
+            fullRangeKm: Number(fullRangeKm.toFixed(1)),
+            endBattery: Math.round(endBattery),
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+
+      if (raw.length === 0) {
+        return {
+          healthPct: null,
+          currentFullRangeKm: null,
+          baselineFullRangeKm: null,
+          degradationPct: null,
+          currentOdometerKm: null,
+          points: [],
+          recentSamples: [],
+        } satisfies BatteryHealthSummary
+      }
+
+      // 取早期前 10 个高电量样本的 85 分位作为新车满电基准，抗单次极端温差毛刺
+      const earlyWindow = raw.slice(0, Math.min(10, raw.length)).map((item) => item.fullRangeKm).sort((a, b) => a - b)
+      const baselineFullRangeKm = Number(
+        earlyWindow[Math.min(earlyWindow.length - 1, Math.floor(earlyWindow.length * 0.85))].toFixed(1)
+      )
+
+      const recentWindow = raw.slice(-Math.min(5, raw.length)).map((item) => item.fullRangeKm)
+      const currentFullRangeKm = Number(median(recentWindow).toFixed(1))
+      const healthPct = Number(
+        Math.min(100, Math.max(50, (currentFullRangeKm / baselineFullRangeKm) * 100)).toFixed(1)
+      )
+      const degradationPct = Number(Math.max(0, 100 - healthPct).toFixed(1))
+
+      const allPoints: BatteryHealthPoint[] = raw.map((item) => ({
+        ...item,
+        healthPct: Number(
+          Math.min(100, Math.max(50, (item.fullRangeKm / baselineFullRangeKm) * 100)).toFixed(1)
+        ),
+      }))
+
+      // 按时间均匀采样最多 18 个折线节点（保留首尾），让趋势图平滑清晰
+      const maxChartPoints = 18
+      let points: BatteryHealthPoint[] = allPoints
+      if (allPoints.length > maxChartPoints) {
+        const picked: BatteryHealthPoint[] = []
+        const step = (allPoints.length - 1) / (maxChartPoints - 1)
+        for (let i = 0; i < maxChartPoints; i += 1) {
+          picked.push(allPoints[Math.round(i * step)])
+        }
+        points = picked
+      }
+
+      const recentSamples = [...allPoints].reverse().slice(0, 8)
+      const currentOdometerKm =
+        [...allPoints].reverse().find((item) => item.odometerKm != null)?.odometerKm ?? null
+
+      return {
+        healthPct,
+        currentFullRangeKm,
+        baselineFullRangeKm,
+        degradationPct,
+        currentOdometerKm,
+        points,
+        recentSamples,
+      } satisfies BatteryHealthSummary
+    },
+    { forceRefresh }
+  )
+
+  return value as BatteryHealthSummary
+}
+
+export async function getVehicleStatus(
+  carId: number,
+  forceRefresh = false
+): Promise<VehicleStatus | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
   let position
   try {
@@ -185,13 +430,63 @@ export async function getVehicleStatus(carId: number): Promise<VehicleStatus | n
   const row = position.rows[0]
   if (!row) return null
 
-  const [stateResult, versionResult] = await Promise.all([
+  const [
+    stateResult,
+    versionResult,
+    carEffResult,
+    lastDriveResult,
+    lastChargeResult,
+    healthSummary,
+  ] = await Promise.all([
     pool.query(STATE_SQL, [carId]),
     pool.query(
       `SELECT version FROM updates WHERE car_id = $1 ORDER BY start_date DESC LIMIT 1`,
       [carId]
     ).catch(() => ({ rows: [] as { version: string | null }[] })),
+    pool.query(`SELECT efficiency FROM cars WHERE id = $1 LIMIT 1`, [carId]).catch(() => ({ rows: [] as { efficiency: number | null }[] })),
+    pool.query(
+      `
+        SELECT d.end_date, d.end_rated_range_km, p.battery_level AS end_battery_level
+        FROM drives d
+        LEFT JOIN positions p ON p.id = d.end_position_id
+        WHERE d.car_id = $1 AND d.end_date IS NOT NULL
+        ORDER BY d.end_date DESC
+        LIMIT 1
+      `,
+      [carId]
+    ).catch(() => ({ rows: [] as Array<{ end_date: Date; end_rated_range_km: number | null; end_battery_level: number | null }> })),
+    pool.query(
+      `
+        SELECT end_date, end_rated_range_km, end_battery_level
+        FROM charging_processes
+        WHERE car_id = $1 AND end_date IS NOT NULL
+        ORDER BY end_date DESC
+        LIMIT 1
+      `,
+      [carId]
+    ).catch(() => ({ rows: [] as Array<{ end_date: Date; end_rated_range_km: number | null; end_battery_level: number | null }> })),
+    getBatteryHealthSummary(carId, forceRefresh).catch(() => null),
   ])
+
+  const state: string | null = stateResult.rows[0]?.state ?? null
+  let chargerPowerKw: number | null = null
+  if (state === 'charging') {
+    const activePower = await pool
+      .query(
+        `
+          SELECT c.charger_power
+          FROM charging_processes cp
+          JOIN charges c ON c.charging_process_id = cp.id
+          WHERE cp.car_id = $1 AND cp.end_date IS NULL
+          ORDER BY c.date DESC
+          LIMIT 1
+        `,
+        [carId]
+      )
+      .catch(() => ({ rows: [] as { charger_power: number | null }[] }))
+    chargerPowerKw = numberOrNull(activePower.rows[0]?.charger_power)
+  }
+
   const latitude = numberOrNull(row.latitude)
   const longitude = numberOrNull(row.longitude)
   let place: string | null = null
@@ -200,16 +495,60 @@ export async function getVehicleStatus(carId: number): Promise<VehicleStatus | n
   }
   if (!place) place = await lastDrivePlace(carId)
 
+  const batteryLevel = numberOrNull(row.battery_level)
+  const rangeKm = numberOrNull(row.rated_battery_range_km)
+  const efficiency = numberOrNull(carEffResult.rows[0]?.efficiency)
+
+  // 计算当前驻车起点（最近一次 drives.end_date 与 charging_processes.end_date 中较晚者）与掉电感知
+  let parkedSince: string | null = null
+  let parkedMinutes: number | null = null
+  let parkedDrainPct: number | null = null
+  let parkedDrainKwh: number | null = null
+
+  if (state !== 'driving' && state !== 'charging') {
+    const lastDrive = lastDriveResult.rows[0]
+    const lastCharge = lastChargeResult.rows[0]
+    const driveTime = lastDrive?.end_date ? new Date(lastDrive.end_date).getTime() : 0
+    const chargeTime = lastCharge?.end_date ? new Date(lastCharge.end_date).getTime() : 0
+    const anchor = driveTime >= chargeTime ? lastDrive : lastCharge
+    const anchorTime = Math.max(driveTime, chargeTime)
+
+    if (anchor && anchorTime > 0) {
+      parkedSince = new Date(anchorTime).toISOString()
+      const refNow = Math.max(Date.now(), row.date ? new Date(row.date).getTime() : 0)
+      parkedMinutes = Math.max(0, Math.round((refNow - anchorTime) / 60000))
+
+      const startBat = numberOrNull(anchor.end_battery_level)
+      const startRange = numberOrNull(anchor.end_rated_range_km)
+      if (startBat != null && batteryLevel != null) {
+        parkedDrainPct = Math.max(0, Math.round(startBat - batteryLevel))
+      }
+      if (startRange != null && rangeKm != null && efficiency != null && efficiency > 0) {
+        const rawKwh = Math.max(0, (startRange - rangeKm) * efficiency)
+        parkedDrainKwh = rawKwh < 0.05 ? 0 : Number(rawKwh.toFixed(1))
+      } else if (parkedDrainPct === 0) {
+        parkedDrainKwh = 0
+      }
+    }
+  }
+
   return {
     date: row.date ? new Date(row.date).toISOString() : null,
-    batteryLevel: numberOrNull(row.battery_level),
-    rangeKm: numberOrNull(row.rated_battery_range_km),
+    batteryLevel,
+    rangeKm,
     outsideTemp: numberOrNull(row.outside_temp),
     insideTemp: numberOrNull(row.inside_temp),
-    state: stateResult.rows[0]?.state ?? null,
+    isClimateOn: typeof row.is_climate_on === 'boolean' ? row.is_climate_on : null,
+    state,
     place,
     odometerKm: numberOrNull(row.odometer),
     softwareVersion: versionResult.rows[0]?.version ?? null,
+    chargerPowerKw,
+    parkedSince,
+    parkedMinutes,
+    parkedDrainPct,
+    parkedDrainKwh,
+    batteryHealthPct: healthSummary?.healthPct ?? null,
     tires: {
       fl: numberOrNull(row.tpms_pressure_fl),
       fr: numberOrNull(row.tpms_pressure_fr),
@@ -219,48 +558,28 @@ export async function getVehicleStatus(carId: number): Promise<VehicleStatus | n
   }
 }
 
-export async function getPeriodStats(carId: number, range: TimeRange): Promise<PeriodStats> {
-  const driveParams: unknown[] = [carId]
-  let driveSql = `
-    SELECT
-      COALESCE(SUM(distance), 0) AS distance_km,
-      COUNT(*)::int AS trip_count,
-      COALESCE(SUM(
-        CASE
-          WHEN start_rated_range_km IS NOT NULL AND end_rated_range_km IS NOT NULL
-          THEN start_rated_range_km - end_rated_range_km
-          ELSE 0
-        END
-      ), 0) AS used_km
-    FROM drives d
-    WHERE d.car_id = $1 AND d.end_date IS NOT NULL
-  `
-  driveSql = appendTimeRange(driveSql, driveParams, range, 'd.start_date')
-
-  const chargeParams: unknown[] = [carId]
-  let chargeSql = `
-    SELECT COALESCE(SUM(charge_energy_added), 0) AS charge_kwh
-    FROM charging_processes cp
-    WHERE cp.car_id = $1
-  `
-  chargeSql = appendTimeRange(chargeSql, chargeParams, range, 'cp.start_date')
-
-  const [drives, charges] = await Promise.all([
-    pool.query(driveSql, driveParams),
-    pool.query(chargeSql, chargeParams),
-  ])
-
-  return {
-    distanceKm: Number(drives.rows[0]?.distance_km || 0),
-    tripCount: Number(drives.rows[0]?.trip_count || 0),
-    usedKm: Number(drives.rows[0]?.used_km || 0),
-    chargeKwh: Number(charges.rows[0]?.charge_kwh || 0),
+export async function getCharges(carId: number, range: TimeRange): Promise<ChargesResponse> {
+  if (process.env.SKIP_DB_CONNECTION === 'true') {
+    return {
+      records: [],
+      totalKwh: 0,
+      sessionCount: 0,
+      totalDurationMin: 0,
+      acKwh: 0,
+      dcKwh: 0,
+      chartGranularity: 'day',
+      chartBuckets: [],
+    }
   }
-}
 
-export async function getCharges(carId: number, range: TimeRange): Promise<{ records: ChargeRecord[]; totalKwh: number }> {
-  const params: unknown[] = [carId]
-  let sql = `
+  const spanDays =
+    range.start && range.end
+      ? (range.end.getTime() - range.start.getTime()) / (24 * 60 * 60 * 1000)
+      : Infinity
+  const chartGranularity: 'day' | 'month' = spanDays <= 35 ? 'day' : 'month'
+
+  const listParams: unknown[] = [carId]
+  let listSql = `
     SELECT
       cp.id,
       cp.start_date,
@@ -274,6 +593,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<{ rec
       cp.outside_temp_avg,
       cp.start_rated_range_km,
       cp.end_rated_range_km,
+      cp.geofence_id,
       g.name AS geofence_name,
       a.name AS address_name,
       a.display_name,
@@ -285,125 +605,303 @@ export async function getCharges(carId: number, range: TimeRange): Promise<{ rec
         SELECT MAX(c.charger_power)
         FROM charges c
         WHERE c.charging_process_id = cp.id
-      ) AS power_kw
+      ) AS power_kw,
+      EXISTS (
+        SELECT 1
+        FROM charges c
+        WHERE c.charging_process_id = cp.id
+          AND c.fast_charger_present = true
+      ) AS is_dc
     FROM charging_processes cp
     LEFT JOIN geofences g ON cp.geofence_id = g.id
     LEFT JOIN addresses a ON cp.address_id = a.id
     WHERE cp.car_id = $1
   `
-  sql = appendTimeRange(sql, params, range, 'cp.start_date')
-  sql += ' ORDER BY cp.start_date DESC LIMIT 200'
+  listSql = appendTimeRange(listSql, listParams, range, 'cp.start_date')
+  listSql += ' ORDER BY cp.start_date DESC LIMIT 200'
 
-  const result = await pool.query(sql, params)
-  const records: ChargeRecord[] = result.rows.map((row) => ({
-    id: Number(row.id),
-    startDate: new Date(row.start_date).toISOString(),
-    endDate: row.end_date ? new Date(row.end_date).toISOString() : null,
-    durationMin: numberOrNull(row.duration_min),
-    startBattery: numberOrNull(row.start_battery_level),
-    endBattery: numberOrNull(row.end_battery_level),
-    energyKwh: numberOrNull(row.charge_energy_added),
-    energyUsedKwh: numberOrNull(row.charge_energy_used),
-    cost: numberOrNull(row.cost),
-    powerKw: numberOrNull(row.power_kw),
-    ...chargeLocation(row),
-    outsideTemp: numberOrNull(row.outside_temp_avg),
-    startRangeKm: numberOrNull(row.start_rated_range_km),
-    endRangeKm: numberOrNull(row.end_rated_range_km),
-  }))
-  const totalKwh = records.reduce((sum, record) => sum + (record.energyKwh || 0), 0)
-  return { records, totalKwh }
+  const bucketParams: unknown[] = [carId]
+  let bucketFilterSql = ''
+  bucketFilterSql = appendTimeRange(bucketFilterSql, bucketParams, range, 'cp.start_date')
+  const bucketExpr =
+    chartGranularity === 'day'
+      ? `to_char((cp.start_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD')`
+      : `to_char((cp.start_date AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM')`
+  const bucketSql = `
+    WITH base AS (
+      SELECT
+        ${bucketExpr} AS bucket_key,
+        COALESCE(cp.charge_energy_added, 0) AS energy_kwh,
+        COALESCE(cp.duration_min, 0) AS duration_min,
+        EXISTS (
+          SELECT 1
+          FROM charges c
+          WHERE c.charging_process_id = cp.id
+            AND c.fast_charger_present = true
+        ) AS is_dc
+      FROM charging_processes cp
+      WHERE cp.car_id = $1${bucketFilterSql}
+    )
+    SELECT
+      bucket_key,
+      COUNT(*)::int AS session_count,
+      COALESCE(SUM(duration_min), 0)::int AS total_duration_min,
+      COALESCE(SUM(CASE WHEN is_dc THEN energy_kwh ELSE 0 END), 0) AS dc_kwh,
+      COALESCE(SUM(CASE WHEN NOT is_dc THEN energy_kwh ELSE 0 END), 0) AS ac_kwh
+    FROM base
+    GROUP BY bucket_key
+    ORDER BY bucket_key ASC
+  `
+
+  const [listResult, bucketResult, tariffRules, manualCosts] = await Promise.all([
+    pool.query(listSql, listParams),
+    pool.query(bucketSql, bucketParams),
+    getTariffRules(),
+    getManualChargeCosts(),
+  ])
+
+  const needTariffItems = listResult.rows
+    .filter((row) => {
+      const manual = manualCosts[String(row.id)]
+      return manual == null && row.geofence_id != null
+    })
+    .map((row) => {
+      const used = numberOrNull(row.charge_energy_used)
+      const added = numberOrNull(row.charge_energy_added)
+      return {
+        id: Number(row.id),
+        geofenceId: numberOrNull(row.geofence_id),
+        energyKwh: used != null && used > 0 ? used : added,
+        startDate: new Date(row.start_date),
+      }
+    })
+
+  const tariffCosts = await computeBatchTariffCosts(needTariffItems, tariffRules)
+
+  const records: ChargeRecord[] = listResult.rows.map((row) => {
+    const id = Number(row.id)
+    const dbCost = numberOrNull(row.cost)
+    const manualCost = manualCosts[String(id)] ?? null
+    const ruleCost = tariffCosts.get(id) ?? null
+
+    let cost: number | null = null
+    let costSource: ChargeRecord['costSource'] = null
+    if (manualCost != null) {
+      cost = Number(manualCost.toFixed(2))
+      costSource = 'manual'
+    } else if (ruleCost != null) {
+      cost = Number(ruleCost.toFixed(2))
+      costSource = 'geofence'
+    } else if (dbCost != null) {
+      cost = Number(dbCost.toFixed(2))
+      costSource = 'teslamate'
+    }
+
+    return {
+      id,
+      startDate: new Date(row.start_date).toISOString(),
+      endDate: row.end_date ? new Date(row.end_date).toISOString() : null,
+      durationMin: numberOrNull(row.duration_min),
+      startBattery: numberOrNull(row.start_battery_level),
+      endBattery: numberOrNull(row.end_battery_level),
+      energyKwh: numberOrNull(row.charge_energy_added),
+      energyUsedKwh: numberOrNull(row.charge_energy_used),
+      cost,
+      costSource,
+      powerKw: numberOrNull(row.power_kw),
+      chargeType: row.is_dc ? 'DC' : 'AC',
+      geofenceId: numberOrNull(row.geofence_id),
+      ...chargeLocation(row),
+      outsideTemp: numberOrNull(row.outside_temp_avg),
+      startRangeKm: numberOrNull(row.start_rated_range_km),
+      endRangeKm: numberOrNull(row.end_rated_range_km),
+    }
+  })
+
+  let sessionCount = 0
+  let totalDurationMin = 0
+  let sumAcKwh = 0
+  let sumDcKwh = 0
+
+  const rawBuckets: ChargeChartBucket[] = bucketResult.rows.map((row) => {
+    const key = String(row.bucket_key)
+    const rawAc = Number(row.ac_kwh || 0)
+    const rawDc = Number(row.dc_kwh || 0)
+    const count = Number(row.session_count || 0)
+    sessionCount += count
+    totalDurationMin += Number(row.total_duration_min || 0)
+    sumAcKwh += rawAc
+    sumDcKwh += rawDc
+
+    const acKwh = Number(rawAc.toFixed(1))
+    const dcKwh = Number(rawDc.toFixed(1))
+    const label =
+      chartGranularity === 'day'
+        ? key.slice(5).replace('-', '/')
+        : `${key.slice(2, 4)}/${key.slice(5, 7)}`
+    return {
+      key,
+      label,
+      acKwh,
+      dcKwh,
+      totalKwh: Number((rawAc + rawDc).toFixed(1)),
+      count,
+    }
+  })
+
+  // 柱状图最多展示最近 14 个桶，保持移动端单屏清晰可点击
+  const chartBuckets = rawBuckets.slice(-14)
+
+  return {
+    records,
+    totalKwh: Number((sumAcKwh + sumDcKwh).toFixed(1)),
+    sessionCount,
+    totalDurationMin,
+    acKwh: Number(sumAcKwh.toFixed(1)),
+    dcKwh: Number(sumDcKwh.toFixed(1)),
+    chartGranularity,
+    chartBuckets,
+  }
 }
 
 export async function getChargeById(id: number): Promise<ChargeRecord | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
-  const result = await pool.query(
-    `
-      SELECT
-        cp.id,
-        cp.car_id,
-        cp.start_date,
-        cp.end_date,
-        cp.duration_min,
-        cp.start_battery_level,
-        cp.end_battery_level,
-        cp.charge_energy_added,
-        cp.charge_energy_used,
-        cp.cost,
-        cp.outside_temp_avg,
-        cp.start_rated_range_km,
-        cp.end_rated_range_km,
-        g.name AS geofence_name,
-        a.name AS address_name,
-        a.display_name,
-        a.road,
-        a.neighbourhood,
-        a.city,
-        a.state,
-        p.latitude,
-        p.longitude,
-        (
-          SELECT MAX(c.charger_power)
-          FROM charges c
-          WHERE c.charging_process_id = cp.id
-        ) AS power_kw
-      FROM charging_processes cp
-      LEFT JOIN geofences g ON cp.geofence_id = g.id
-      LEFT JOIN addresses a ON cp.address_id = a.id
-      LEFT JOIN positions p ON cp.position_id = p.id
-      WHERE cp.id = $1
-    `,
-    [id]
+  const cacheKey = `charge:${id}`
+  const { value } = await serverCaches.detail.getOrLoad(
+    cacheKey,
+    CACHE_TTL.IMMUTABLE_DETAIL_MS,
+    async () => {
+      const result = await pool.query(
+        `
+          SELECT
+            cp.id,
+            cp.car_id,
+            cp.start_date,
+            cp.end_date,
+            cp.duration_min,
+            cp.start_battery_level,
+            cp.end_battery_level,
+            cp.charge_energy_added,
+            cp.charge_energy_used,
+            cp.cost,
+            cp.outside_temp_avg,
+            cp.start_rated_range_km,
+            cp.end_rated_range_km,
+            cp.geofence_id,
+            g.name AS geofence_name,
+            a.name AS address_name,
+            a.display_name,
+            a.road,
+            a.neighbourhood,
+            a.city,
+            a.state,
+            p.latitude,
+            p.longitude,
+            (
+              SELECT MAX(c.charger_power)
+              FROM charges c
+              WHERE c.charging_process_id = cp.id
+            ) AS power_kw,
+            EXISTS (
+              SELECT 1
+              FROM charges c
+              WHERE c.charging_process_id = cp.id
+                AND c.fast_charger_present = true
+            ) AS is_dc
+          FROM charging_processes cp
+          LEFT JOIN geofences g ON cp.geofence_id = g.id
+          LEFT JOIN addresses a ON cp.address_id = a.id
+          LEFT JOIN positions p ON cp.position_id = p.id
+          WHERE cp.id = $1
+        `,
+        [id]
+      )
+      const row = result.rows[0]
+      if (!row) return null
+      const location = chargeLocation(row)
+      const latitude = numberOrNull(row.latitude)
+      const longitude = numberOrNull(row.longitude)
+      if (latitude != null && longitude != null) {
+        try {
+          const { getFormattedAddress } = await import('./amap')
+          const detailed = await getFormattedAddress(longitude, latitude)
+          if (detailed) location.address = detailed
+        } catch {
+          // 高德不可用时保留 TeslaMate 里的地址
+        }
+      }
+      const dbCost = numberOrNull(row.cost)
+      return {
+        id: Number(row.id),
+        startDate: new Date(row.start_date).toISOString(),
+        endDate: row.end_date ? new Date(row.end_date).toISOString() : null,
+        durationMin: numberOrNull(row.duration_min),
+        startBattery: numberOrNull(row.start_battery_level),
+        endBattery: numberOrNull(row.end_battery_level),
+        energyKwh: numberOrNull(row.charge_energy_added),
+        energyUsedKwh: numberOrNull(row.charge_energy_used),
+        cost: dbCost,
+        costSource: dbCost != null ? 'teslamate' : null,
+        powerKw: numberOrNull(row.power_kw),
+        chargeType: row.is_dc ? 'DC' : 'AC',
+        geofenceId: numberOrNull(row.geofence_id),
+        ...location,
+        outsideTemp: numberOrNull(row.outside_temp_avg),
+        startRangeKm: numberOrNull(row.start_rated_range_km),
+        endRangeKm: numberOrNull(row.end_rated_range_km),
+      } satisfies ChargeRecord
+    },
+    { shouldCache: (record) => Boolean((record as ChargeRecord | null)?.endDate) }
   )
-  const row = result.rows[0]
-  if (!row) return null
-  const location = chargeLocation(row)
-  const latitude = numberOrNull(row.latitude)
-  const longitude = numberOrNull(row.longitude)
-  if (latitude != null && longitude != null) {
-    try {
-      const { getFormattedAddress } = await import('./amap')
-      const detailed = await getFormattedAddress(longitude, latitude)
-      if (detailed) location.address = detailed
-    } catch {
-      // 高德不可用时保留 TeslaMate 里的地址
-    }
-  }
+
+  const base = value as ChargeRecord | null
+  if (!base) return null
+
+  // 费用明细按当前最新峰谷规则与手动补录动态计算（优先按电表消耗 charge_energy_used 计费）
+  const billableKwh =
+    base.energyUsedKwh != null && base.energyUsedKwh > 0 ? base.energyUsedKwh : base.energyKwh
+  const costBreakdown = await resolveChargeCostBreakdown({
+    id: base.id,
+    dbCost: base.costSource === 'teslamate' ? base.cost : null,
+    geofenceId: base.geofenceId,
+    energyKwh: billableKwh,
+    startDate: new Date(base.startDate),
+  })
+
   return {
-    id: Number(row.id),
-    startDate: new Date(row.start_date).toISOString(),
-    endDate: row.end_date ? new Date(row.end_date).toISOString() : null,
-    durationMin: numberOrNull(row.duration_min),
-    startBattery: numberOrNull(row.start_battery_level),
-    endBattery: numberOrNull(row.end_battery_level),
-    energyKwh: numberOrNull(row.charge_energy_added),
-    energyUsedKwh: numberOrNull(row.charge_energy_used),
-    cost: numberOrNull(row.cost),
-    powerKw: numberOrNull(row.power_kw),
-    ...location,
-    outsideTemp: numberOrNull(row.outside_temp_avg),
-    startRangeKm: numberOrNull(row.start_rated_range_km),
-    endRangeKm: numberOrNull(row.end_rated_range_km),
+    ...base,
+    cost: costBreakdown.total,
+    costSource: costBreakdown.source,
+    costBreakdown,
   }
 }
 
-export async function getChargeSamples(id: number): Promise<ChargeSample[]> {
+export async function getChargeSamples(id: number, immutable = false): Promise<ChargeSample[]> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return []
-  const result = await pool.query(
-    `
-      SELECT date, charger_power, battery_level
-      FROM charges
-      WHERE charging_process_id = $1
-      ORDER BY date
-    `,
-    [id]
+  const cacheKey = `charge-samples:${id}`
+  const { value } = await serverCaches.detail.getOrLoad(
+    cacheKey,
+    CACHE_TTL.IMMUTABLE_DETAIL_MS,
+    async () => {
+      const result = await pool.query(
+        `
+          SELECT date, charger_power, battery_level
+          FROM charges
+          WHERE charging_process_id = $1
+          ORDER BY date
+        `,
+        [id]
+      )
+      const samples: ChargeSample[] = result.rows.map((row) => ({
+        time: new Date(row.date).toISOString(),
+        powerKw: numberOrNull(row.charger_power),
+        battery: numberOrNull(row.battery_level),
+      }))
+      return thinSamples(samples, 360)
+    },
+    { shouldCache: (samples) => immutable && Array.isArray(samples) && samples.length > 0 }
   )
-  const samples: ChargeSample[] = result.rows.map((row) => ({
-    time: new Date(row.date).toISOString(),
-    powerKw: numberOrNull(row.charger_power),
-    battery: numberOrNull(row.battery_level),
-  }))
-  return thinSamples(samples, 360)
+  return value as ChargeSample[]
 }
 
 function thinSamples(samples: ChargeSample[], max: number): ChargeSample[] {

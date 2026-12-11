@@ -1,24 +1,29 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import FootprintMapCanvas from '@/components/FootprintMapCanvas'
-import { Position } from '@/lib/database'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import DateFilterSheet from '@/components/DateFilterSheet'
+import FootprintMapCanvas, { type CityPinItem } from '@/components/FootprintMapCanvas'
+import SegmentedControl from '@/components/SegmentedControl'
+import { getClientCache, setClientCache } from '@/lib/client-cache'
+import type { PaginatedTrips, Position, Trip } from '@/lib/database'
+import { formatDuration } from '@/lib/utils'
 
-interface CityFootprint {
-  city: string
-  province: string
-  latitude: number
-  longitude: number
-  visit_count: number
-  first_visit: Date
-  last_visit: Date
-}
+const FOOTPRINT_VIEW_MODES = [
+  { value: 'cities', label: '城市足迹' },
+  { value: 'heat', label: '轨迹热力' },
+] as const
 
-interface FootprintData {
-  cities: CityFootprint[]
+interface FootprintPayload {
+  cities: CityPinItem[]
   positions: Position[]
   totalCount: number
   hasNextPage: boolean
+  summary?: {
+    cityCount: number
+    tripCount: number
+    totalDistanceKm: number
+  }
 }
 
 interface FootprintMapProps {
@@ -28,24 +33,86 @@ interface FootprintMapProps {
   to?: string
 }
 
-const footprintCache = new Map<string, FootprintData>()
+const FOOTPRINT_STALE_MS = 30_000
 
-function emptyFootprint(): FootprintData {
-  return { cities: [], positions: [], totalCount: 0, hasNextPage: false }
+function emptyFootprint(): FootprintPayload {
+  return {
+    cities: [],
+    positions: [],
+    totalCount: 0,
+    hasNextPage: false,
+    summary: { cityCount: 0, tripCount: 0, totalDistanceKm: 0 },
+  }
 }
 
-export default function FootprintMap({ selectedCarId, preset = '7d', from = '', to = '' }: FootprintMapProps) {
-  const cacheKey = `${selectedCarId ?? ''}|${preset}|${from}|${to}`
-  const cached = footprintCache.get(cacheKey)
-  const [state, setState] = useState<{ key: string; data: FootprintData; error: string | null }>(() => ({
-    key: cacheKey,
-    data: cached ?? emptyFootprint(),
+function formatTripTime(dateVal: Date | string): string {
+  const shifted = new Date(new Date(dateVal).getTime() + 8 * 60 * 60 * 1000)
+  const y = shifted.getUTCFullYear()
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const d = String(shifted.getUTCDate()).padStart(2, '0')
+  const hh = String(shifted.getUTCHours()).padStart(2, '0')
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0')
+  return `${y}-${m}-${d} ${hh}:${mm}`
+}
+
+function computeTripWhPerKm(trip: Trip): number | null {
+  const dist = Number(trip.distance || 0)
+  if (dist <= 0.2 || trip.start_rated_range_km == null || trip.end_rated_range_km == null) return null
+  const usedRange = Number(trip.start_rated_range_km) - Number(trip.end_rated_range_km)
+  if (usedRange <= 0) return null
+  const eff = trip.car_efficiency != null ? Number(trip.car_efficiency) : 0.15
+  return Math.round((usedRange * eff * 1000) / dist)
+}
+
+export default function FootprintMap({ selectedCarId, preset = 'month', from = '', to = '' }: FootprintMapProps) {
+  const scopeKey = `${selectedCarId ?? ''}|${preset}|${from}|${to}`
+  const [viewMode, setViewMode] = useState<'cities' | 'heat'>('cities')
+  const [citySelection, setCitySelection] = useState<{ scope: string; city: string | null }>({
+    scope: scopeKey,
+    city: null,
+  })
+  const [sheetExpanded, setSheetExpanded] = useState(false)
+  const [pageState, setPageState] = useState<{ scope: string; city: string | null; page: number }>({
+    scope: scopeKey,
+    city: null,
+    page: 1,
+  })
+  const [loadingMore, setLoadingMore] = useState(false)
+  const dragStartYRef = useRef<number | null>(null)
+  const swipedRef = useRef(false)
+  const cityStripRef = useRef<HTMLDivElement>(null)
+  const cityChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+
+  const selectedCity = citySelection.scope === scopeKey ? citySelection.city : null
+  const page = pageState.scope === scopeKey && pageState.city === selectedCity ? pageState.page : 1
+
+  const fpKey = `footprint-v4:${scopeKey}`
+  const cachedFp = getClientCache<FootprintPayload>(fpKey)?.data
+  const [fpState, setFpState] = useState<{ key: string; data: FootprintPayload; error: string | null }>(() => ({
+    key: fpKey,
+    data: cachedFp ?? emptyFootprint(),
     error: null,
   }))
 
+  const tripsKey = `fp-trips-v2:${scopeKey}|${selectedCity ?? ''}`
+  const cachedTrips = getClientCache<{ trips: Trip[]; hasMore: boolean; total: number }>(tripsKey)?.data
+  const [tripsState, setTripsState] = useState<{
+    key: string
+    trips: Trip[]
+    hasMore: boolean
+    total: number
+  }>(() => ({
+    key: tripsKey,
+    trips: cachedTrips?.trips ?? [],
+    hasMore: cachedTrips?.hasMore ?? false,
+    total: cachedTrips?.total ?? 0,
+  }))
+
+  // 1. 拉取足迹地图数据（城市钉 + 轨迹点）
   useEffect(() => {
     if (selectedCarId == null) return
-    if (footprintCache.has(cacheKey)) return
+    const existing = getClientCache<FootprintPayload>(fpKey)
+    if (existing && existing.ageMs < FOOTPRINT_STALE_MS) return
 
     const controller = new AbortController()
     const url = new URL('/api/footprint', window.location.origin)
@@ -55,99 +122,384 @@ export default function FootprintMap({ selectedCarId, preset = '7d', from = '', 
     url.searchParams.set('preset', preset)
     if (from) url.searchParams.set('from', from)
     if (to) url.searchParams.set('to', to)
-    url.searchParams.set('carId', selectedCarId.toString())
+    url.searchParams.set('carId', String(selectedCarId))
 
     fetch(url.toString(), { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error('获取足迹数据失败')
         return response.json()
       })
-      .then((data: FootprintData) => {
-        const next = {
+      .then((data: FootprintPayload) => {
+        const next: FootprintPayload = {
           cities: data.cities || [],
           positions: data.positions || [],
           totalCount: data.totalCount || 0,
-          hasNextPage: false,
+          hasNextPage: Boolean(data.hasNextPage),
+          summary: data.summary,
         }
-        footprintCache.set(cacheKey, next)
-        setState({ key: cacheKey, data: next, error: null })
+        setClientCache(fpKey, next)
+        setFpState({ key: fpKey, data: next, error: null })
       })
-      .catch((err: any) => {
+      .catch((err: Error) => {
         if (err.name === 'AbortError') return
-        setState({ key: cacheKey, data: emptyFootprint(), error: '获取足迹数据失败，请重试' })
+        if (!existing) {
+          setFpState({ key: fpKey, data: emptyFootprint(), error: '获取足迹数据失败' })
+        }
       })
 
     return () => controller.abort()
-  }, [cacheKey, selectedCarId, preset, from, to])
+  }, [fpKey, selectedCarId, preset, from, to])
 
-  const settled = Boolean(cached) || state.key === cacheKey
-  const loading = selectedCarId != null && !settled
-  const error = cached ? null : state.key === cacheKey ? state.error : null
-  const footprintData = cached ?? (state.key === cacheKey ? state.data : emptyFootprint())
-  const { cities, positions, totalCount } = footprintData
-  const isAllDataLoaded = !loading
+  // 2. 拉取底部抽屉的行程列表（支持按城市过滤与分页加载更多）
+  useEffect(() => {
+    if (selectedCarId == null) return
+    if (page === 1) {
+      const existing = getClientCache<{ trips: Trip[]; hasMore: boolean; total: number }>(tripsKey)
+      if (existing && existing.ageMs < 20_000) return
+    }
 
-  if (error) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center">
-          <p className="text-red-600">{error}</p>
-        </div>
-      </div>
-    )
+    let cancelled = false
+    const controller = new AbortController()
+    const url = new URL('/api/trips', window.location.origin)
+    url.searchParams.set('carId', String(selectedCarId))
+    url.searchParams.set('preset', preset)
+    if (from) url.searchParams.set('from', from)
+    if (to) url.searchParams.set('to', to)
+    if (selectedCity) url.searchParams.set('city', selectedCity)
+    url.searchParams.set('page', String(page))
+    url.searchParams.set('limit', '20')
+
+    fetch(url.toString(), { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: PaginatedTrips | null) => {
+        if (cancelled || !data) return
+        setTripsState((prev) => {
+          const merged =
+            page === 1 || prev.key !== tripsKey ? data.trips : [...prev.trips, ...data.trips]
+          const nextState = {
+            key: tripsKey,
+            trips: merged,
+            hasMore: Boolean(data.hasMore),
+            total: Number(data.total || 0),
+          }
+          if (page === 1) {
+            setClientCache(tripsKey, {
+              trips: merged,
+              hasMore: nextState.hasMore,
+              total: nextState.total,
+            })
+          }
+          return nextState
+        })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setLoadingMore(false)
+      })
+
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [tripsKey, selectedCarId, preset, from, to, selectedCity, page])
+
+  const fpData = cachedFp ?? (fpState.key === fpKey ? fpState.data : emptyFootprint())
+  const fpLoaded = selectedCarId != null && (Boolean(cachedFp) || fpState.key === fpKey)
+  const { positions } = fpData
+
+  // 防御性按城市名去重合并，确保同一城市绝对只渲染一个标签
+  const cities = useMemo(() => {
+    const map = new Map<string, CityPinItem>()
+    for (const raw of fpData.cities || []) {
+      const name = (raw.city || '').trim()
+      if (!name) continue
+      const existing = map.get(name)
+      if (!existing) {
+        map.set(name, { ...raw, city: name })
+      } else {
+        const totalVisits = existing.visit_count + raw.visit_count
+        const w1 = existing.visit_count / Math.max(1, totalVisits)
+        const w2 = raw.visit_count / Math.max(1, totalVisits)
+        map.set(name, {
+          ...existing,
+          visit_count: totalVisits,
+          total_km: Number((existing.total_km + raw.total_km).toFixed(1)),
+          latitude: existing.latitude * w1 + raw.latitude * w2,
+          longitude: existing.longitude * w1 + raw.longitude * w2,
+        })
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.visit_count - a.visit_count)
+  }, [fpData.cities])
+
+  // 桌面端滚轮转横向滚动（非 passive 监听以阻止垂直页面抖动）
+  useEffect(() => {
+    const strip = cityStripRef.current
+    if (!strip) return
+    const handleWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && strip.scrollWidth > strip.clientWidth) {
+        event.preventDefault()
+        strip.scrollLeft += event.deltaY
+      }
+    }
+    strip.addEventListener('wheel', handleWheel, { passive: false })
+    return () => strip.removeEventListener('wheel', handleWheel)
+  }, [cities.length])
+
+  // 选中城市变化时，自动将对应标签滚入可见区域
+  useEffect(() => {
+    if (!selectedCity) return
+    const chip = cityChipRefs.current.get(selectedCity)
+    chip?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+  }, [selectedCity])
+
+  const activeTrips = tripsState.key === tripsKey ? tripsState.trips : cachedTrips?.trips ?? []
+  const activeHasMore = tripsState.key === tripsKey ? tripsState.hasMore : cachedTrips?.hasMore ?? false
+  const activeTotal = tripsState.key === tripsKey ? tripsState.total : cachedTrips?.total ?? 0
+
+  const selectedCityObj = selectedCity ? cities.find((c) => c.city === selectedCity) ?? null : null
+  const cityCount = cities.length
+  const totalTripCount = selectedCityObj ? selectedCityObj.visit_count : fpData.summary?.tripCount ?? activeTotal
+  const totalKm = selectedCityObj
+    ? selectedCityObj.total_km
+    : fpData.summary?.totalDistanceKm ?? cities.reduce((sum, c) => sum + Number(c.total_km || 0), 0)
+
+  function handleSelectCity(cityName: string) {
+    const normalized = cityName.trim()
+    const nextCity = selectedCity === normalized ? null : normalized
+    setCitySelection({ scope: scopeKey, city: nextCity })
+    setPageState({ scope: scopeKey, city: nextCity, page: 1 })
+    setLoadingMore(false)
   }
 
-  // 在数据加载过程中显示loading状态
-  if (loading && cities.length === 0 && positions.length === 0) {
-    return <p className="py-16 text-center text-sm text-neutral-400">正在加载轨迹</p>
+  function handleDateChange() {
+    setCitySelection({ scope: scopeKey, city: null })
+    setPageState({ scope: scopeKey, city: null, page: 1 })
+    setLoadingMore(false)
   }
-
-  if (!loading && cities.length === 0 && positions.length === 0) {
-    return <p className="py-16 text-center text-sm text-neutral-400">这段时间没有轨迹</p>
-  }
-
-  const trips = cities.reduce((sum, city) => sum + Number(city.visit_count || 0), 0)
 
   return (
-    <div>
-      <div className="h-80 overflow-hidden">
-        {positions.length > 0 && isAllDataLoaded ? (
-          <FootprintMapCanvas positions={positions} loaded={true} />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-neutral-400">
-            {loading ? '正在加载轨迹' : '这段时间没有轨迹'}
+    <div className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: 'var(--canvas-bg)' }}>
+      {/* 1. 全屏高德地图铺底 */}
+      <div className="absolute inset-0">
+        <FootprintMapCanvas
+          positions={positions}
+          cities={cities}
+          viewMode={viewMode}
+          selectedCity={selectedCity}
+          onSelectCity={handleSelectCity}
+          loaded={fpLoaded}
+          fitKey={scopeKey}
+        />
+      </div>
+
+      {/* 2. 顶部悬浮控制栏：左侧视图切换（城市足迹 | 轨迹热力）+ 右侧全局日期筛选胶囊 */}
+      <div className="pointer-events-none relative z-10 mx-auto flex max-w-xl flex-col gap-2 px-4 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="pointer-events-auto">
+            <SegmentedControl
+              options={FOOTPRINT_VIEW_MODES}
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel="地图模式切换"
+              glass
+            />
           </div>
-        )}
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-2">
-        <div>
-          <div className="text-lg tabular-nums">{trips}</div>
-          <div className="text-xs text-neutral-400">行程</div>
+
+          <div className="pointer-events-auto">
+            <DateFilterSheet glass onSelect={handleDateChange} />
+          </div>
         </div>
-        <div>
-          <div className="text-lg tabular-nums">{cities.length}</div>
-          <div className="text-xs text-neutral-400">城市</div>
-        </div>
+
+        {/* 选中城市过滤胶囊（只要存在 selectedCity 即可一键清除） */}
+        {selectedCity ? (
+          <div
+            className="pointer-events-auto inline-flex items-center gap-2 self-start rounded-full py-1.5 pl-3 pr-1.5 text-[12px] tabular-nums"
+            style={{
+              background: 'var(--dock-bg)',
+              backdropFilter: 'blur(14px)',
+              WebkitBackdropFilter: 'blur(14px)',
+              border: '1px solid var(--dock-border)',
+            }}
+          >
+            <span className="font-semibold ink-primary">{selectedCity}</span>
+            {selectedCityObj ? (
+              <span className="ink-secondary">
+                {selectedCityObj.visit_count} 次 · {Math.round(selectedCityObj.total_km)} km
+              </span>
+            ) : null}
+            <button
+              type="button"
+              aria-label="清除城市筛选"
+              onClick={() => {
+                setCitySelection({ scope: scopeKey, city: null })
+                setPageState({ scope: scopeKey, city: null, page: 1 })
+                setLoadingMore(false)
+              }}
+              className="-my-1 inline-flex h-8 w-8 items-center justify-center rounded-full ink-muted active:opacity-60"
+            >
+              ✕
+            </button>
+          </div>
+        ) : null}
       </div>
-      {totalCount > positions.length ? (
-        <p className="mt-3 text-xs text-neutral-400">点太多，地图上画了 {positions.length.toLocaleString('zh-CN')} 个。</p>
-      ) : null}
-      <div className="mt-4 divide-y divide-neutral-200">
-        {cities.map((city) => (
-          <div key={`${city.city}-${city.province}`} className="flex items-baseline justify-between gap-4 py-4">
-            <div className="min-w-0 truncate">{city.city || '未知城市'}</div>
-            <div className="shrink-0 text-sm text-neutral-500">
-              {Number(city.visit_count)} 次 · {when(city.last_visit)}
+
+      {/* 3. 底部可上拉行程抽屉（GPU translateY 合成动画，避免 height 重排） */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center">
+        <section
+          aria-label="行程抽屉"
+          className="pointer-events-auto flex w-full max-w-xl flex-col rounded-t-2xl transition-transform duration-300 hairline-t"
+          style={{
+            height: '74dvh',
+            transform: sheetExpanded
+              ? 'translateY(0)'
+              : 'translateY(calc(74dvh - max(36dvh, 260px)))',
+            willChange: 'transform',
+            background: 'var(--sheet-bg)',
+            backdropFilter: 'blur(20px)',
+            WebkitBackdropFilter: 'blur(20px)',
+            transitionTimingFunction: 'var(--ease-out-expo)',
+          }}
+        >
+          {/* 顶部拖拽把手与概览栏 */}
+          <button
+            type="button"
+            onClick={() => {
+              if (swipedRef.current) {
+                swipedRef.current = false
+                return
+              }
+              setSheetExpanded((open) => !open)
+            }}
+            onTouchStart={(event) => {
+              dragStartYRef.current = event.touches[0]?.clientY ?? null
+            }}
+            onTouchEnd={(event) => {
+              const startY = dragStartYRef.current
+              const endY = event.changedTouches[0]?.clientY
+              dragStartYRef.current = null
+              if (startY == null || endY == null) return
+              const delta = endY - startY
+              if (delta < -28) {
+                swipedRef.current = true
+                setSheetExpanded(true)
+              } else if (delta > 28) {
+                swipedRef.current = true
+                setSheetExpanded(false)
+              }
+            }}
+            className="w-full shrink-0 px-6 pb-3 pt-2.5 text-left focus:outline-none"
+          >
+            <div className="mx-auto mb-3 h-1 w-9 rounded-full" style={{ background: 'var(--hairline)' }} />
+            <div className="flex items-center justify-between gap-3">
+              <div className="truncate text-[14px] font-semibold tabular-nums ink-primary">
+                {selectedCity ? `${selectedCity}行程` : `${cityCount} 座城市`} · {totalTripCount} 次行程 ·{' '}
+                {Math.round(totalKm).toLocaleString('zh-CN')} km
+              </div>
+              <span className="shrink-0 text-[12px] ink-muted">{sheetExpanded ? '收起' : '展开'}</span>
             </div>
+          </button>
+
+          {/* 快捷城市标签条（横向流畅滚动、阻止抽屉拖拽冒泡、支持桌面滚轮与选中自动滚入视野） */}
+          {cities.length > 0 ? (
+            <div
+              ref={cityStripRef}
+              onTouchStart={(event) => event.stopPropagation()}
+              onTouchMove={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="no-scrollbar flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto px-6 pb-2.5"
+              style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
+            >
+              {cities.map((city) => {
+                const isSel = selectedCity === city.city
+                return (
+                  <button
+                    key={city.city}
+                    ref={(el) => {
+                      if (el) cityChipRefs.current.set(city.city, el)
+                      else cityChipRefs.current.delete(city.city)
+                    }}
+                    type="button"
+                    onClick={() => handleSelectCity(city.city)}
+                    className="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium tabular-nums transition-opacity active:opacity-70"
+                    style={
+                      isSel
+                        ? { background: 'var(--ink-primary)', color: 'var(--canvas-bg)' }
+                        : { background: 'var(--surface-tint)', color: 'var(--ink-secondary)' }
+                    }
+                  >
+                    {city.city} {city.visit_count}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+
+          {/* 行程列表 */}
+          <div
+            className="no-scrollbar flex-1 divide-y overflow-y-auto overscroll-y-contain px-6 pb-28"
+            style={{ borderColor: 'var(--hairline)' }}
+          >
+            {activeTrips.length === 0 ? (
+              <p className="py-8 text-center text-[12px] ink-muted">
+                {fpLoaded ? '该时间段暂无行程' : '正在加载足迹与行程…'}
+              </p>
+            ) : (
+              <>
+                {activeTrips.map((trip) => {
+                  const wh = computeTripWhPerKm(trip)
+                  const score = trip.overall_score != null ? Math.round(Number(trip.overall_score)) : null
+                  const title =
+                    trip.trip_title || `${trip.start_address || '出发地'} → ${trip.end_address || '目的地'}`
+                  return (
+                    <Link
+                      key={trip.id}
+                      href={`/trip/${trip.id}`}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3.5 transition-colors hover:bg-[var(--surface-tint)]/60 active:opacity-60"
+                      style={{ borderColor: 'var(--hairline)' }}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-[14px] font-medium ink-primary">{title}</div>
+                        <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
+                          {formatTripTime(trip.start_date)} · {formatDuration(trip.duration_min)}
+                          {wh != null ? ` · ${wh} Wh/km` : ''}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right tabular-nums">
+                        <div className="text-[14px] font-medium ink-primary">
+                          {Number(trip.distance || 0).toFixed(1)} km
+                        </div>
+                        {score != null ? (
+                          <div className="mt-0.5 text-[12px] ink-muted">
+                            {score} 分
+                          </div>
+                        ) : null}
+                      </div>
+                    </Link>
+                  )
+                })}
+
+                {activeHasMore ? (
+                  <div className="py-4 text-center">
+                    <button
+                      type="button"
+                      disabled={loadingMore}
+                      onClick={() => {
+                        if (loadingMore) return
+                        setLoadingMore(true)
+                        setPageState({ scope: scopeKey, city: selectedCity, page: page + 1 })
+                      }}
+                      className="btn-secondary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-70"
+                    >
+                      {loadingMore ? '加载中…' : '加载更多行程'}
+                    </button>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
-        ))}
+        </section>
       </div>
     </div>
   )
-}
-
-function when(value: Date | string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric' })
 }

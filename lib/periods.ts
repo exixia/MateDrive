@@ -1,7 +1,7 @@
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
 
 export type HomePreset = 'today' | 'yesterday' | '7d' | 'month' | 'lastMonth' | 'all' | 'custom'
-export type FootprintPreset = 'all' | 'year' | '30d' | '7d' | 'custom'
+export type FootprintPreset = HomePreset | 'year' | '30d'
 
 export interface TimeRange {
   start: Date | null
@@ -24,7 +24,16 @@ function startOfDay(year: number, month: number, day: number) {
 function parseDay(value: string | null | undefined): { year: number; month: number; day: number } | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
   const [year, month, day] = value.split('-').map(Number)
-  if (!year || !month || !day) return null
+  if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null
+  // 校验真实日历日期，防止 2025-02-31 静默溢出
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null
+  }
   return { year, month: month - 1, day }
 }
 
@@ -55,11 +64,9 @@ export function resolveHomeRange(preset: string, from?: string | null, to?: stri
 export function resolveFootprintRange(preset: string, from?: string | null, to?: string | null): TimeRange {
   const now = new Date()
   const { year, month, day } = parts(now)
-  if (preset === 'all') return { start: null, end: null }
   if (preset === 'year') return { start: startOfDay(year, 0, 1), end: now }
   if (preset === '30d') return { start: startOfDay(year, month, day - 29), end: now }
-  if (preset === 'custom') return resolveHomeRange('custom', from, to)
-  return { start: startOfDay(year, month, day - 6), end: now }
+  return resolveHomeRange(preset, from, to)
 }
 
 export function appendTimeRange(query: string, params: unknown[], range: TimeRange, column: string) {

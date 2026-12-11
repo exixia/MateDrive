@@ -1,239 +1,460 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
-import DateFilters from '@/components/DateFilters'
-import TireDiagram from '@/components/TireDiagram'
+import BatteryBar from '@/components/BatteryBar'
+import CarIllustration from '@/components/CarIllustration'
+import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
+import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
-import { carImageSrc, carModelLabel, inferCarModel } from '@/lib/car-models'
-import { colorSwatch, colorTitle, modelTitle, teslaCutoutUrl, trimTitle } from '@/lib/tesla-image'
-import { formatDuration } from '@/lib/utils'
-import type { Trip } from '@/lib/database'
-import type { PeriodStats, VehicleStatus } from '@/lib/vehicle-data'
+import { carModelLabel, inferCarModel } from '@/lib/car-models'
+import { colorTitle, trimTitle } from '@/lib/tesla-image'
+import type { VehicleStatus } from '@/lib/vehicle-data'
+import type { VersionInfo } from '@/lib/version'
 
-const PRESETS = [
-  { id: 'today', label: '今日' },
-  { id: 'yesterday', label: '昨日' },
-  { id: '7d', label: '近7日' },
-  { id: 'month', label: '本月' },
-  { id: 'lastMonth', label: '上月' },
-  { id: 'all', label: '全部' },
-  { id: 'custom', label: '自定义' },
-]
+const LOW_TIRE_THRESHOLD_BAR = 2.4
+const DISMISSED_VERSION_KEY = 'matedrive_dismissed_version'
 
-function stateLabel(state: string | null) {
-  if (state === 'charging') return '充电'
-  if (state === 'driving') return '行驶'
-  if (state === 'asleep') return '休眠'
-  if (state === 'offline') return '离线'
-  if (state === 'updating') return '更新'
-  return '停车'
+function subscribeDismissedVersion(callback: () => void) {
+  window.addEventListener('matedrive-dismiss-version', callback)
+  window.addEventListener('storage', callback)
+  return () => {
+    window.removeEventListener('matedrive-dismiss-version', callback)
+    window.removeEventListener('storage', callback)
+  }
 }
 
-function ageLabel(iso: string | null) {
-  if (!iso) return ''
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes} 分钟前`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} 小时前`
-  return `${Math.round(hours / 24)} 天前`
+function getDismissedVersionSnapshot(): string | null {
+  try {
+    return window.localStorage.getItem(DISMISSED_VERSION_KEY)
+  } catch {
+    return null
+  }
 }
 
-function one(value: number | null | undefined) {
+function getDismissedVersionServerSnapshot(): string | null {
+  return null
+}
+
+function formatTemp(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return '—'
-  return Math.abs(value).toFixed(1).replace(/\.0$/, '')
+  return value.toFixed(1)
+}
+
+function formatUpdatedClock(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleTimeString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function formatParkedDuration(minutes: number | null): string {
+  if (minutes == null || minutes < 1) return '刚刚停放'
+  if (minutes < 60) return `停放 ${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  const mins = minutes % 60
+  if (hours < 48) {
+    return mins > 0 ? `停放 ${hours}h ${mins}m` : `停放 ${hours}h`
+  }
+  const days = Math.floor(hours / 24)
+  const remHours = hours % 24
+  return remHours > 0 ? `停放 ${days}天 ${remHours}h` : `停放 ${days}天`
+}
+
+function formatPrimaryStatus(status: VehicleStatus | null): string {
+  if (!status) return '正在同步车况…'
+  const place = status.place || '未知地点'
+
+  if (status.state === 'charging') {
+    const powerText =
+      status.chargerPowerKw != null && status.chargerPowerKw > 0
+        ? `充电中 ${Math.round(status.chargerPowerKw)} kW`
+        : '充电中'
+    return `${place} · ${powerText}`
+  }
+
+  if (status.state === 'driving') {
+    return `${place} · 行驶中`
+  }
+
+  if (status.state === 'updating') {
+    return `${place} · 软件更新中`
+  }
+
+  const parts = [place]
+  if (status.parkedMinutes != null) {
+    parts.push(formatParkedDuration(status.parkedMinutes))
+  }
+  if (status.parkedDrainPct != null) {
+    if (status.parkedDrainPct === 0 && (!status.parkedDrainKwh || status.parkedDrainKwh === 0)) {
+      parts.push('无掉电')
+    } else if (status.parkedDrainKwh != null && status.parkedDrainKwh > 0) {
+      parts.push(`掉电 ${status.parkedDrainPct}% (-${status.parkedDrainKwh.toFixed(1)} kWh)`)
+    } else {
+      parts.push(`掉电 ${status.parkedDrainPct}%`)
+    }
+  }
+  return parts.join(' · ')
+}
+
+function getLowTireAlert(tires: VehicleStatus['tires'] | undefined) {
+  if (!tires) return null
+  const entries = [
+    { key: 'fl', label: '左前', value: tires.fl },
+    { key: 'fr', label: '右前', value: tires.fr },
+    { key: 'rl', label: '左后', value: tires.rl },
+    { key: 'rr', label: '右后', value: tires.rr },
+  ]
+  const low = entries.filter((item) => item.value != null && item.value < LOW_TIRE_THRESHOLD_BAR)
+  if (low.length === 0) return null
+  low.sort((a, b) => (a.value ?? 99) - (b.value ?? 99))
+  return {
+    primary: low[0],
+    count: low.length,
+    entries,
+  }
 }
 
 export default function HomePage() {
-  const { cars, car, carId } = useSelectedCar()
-  const [preset, setPreset] = useState('today')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [status, setStatus] = useState<VehicleStatus | null>(null)
-  const [stats, setStats] = useState<PeriodStats | null>(null)
-  const [trips, setTrips] = useState<Trip[]>([])
-  const [detailsOpen, setDetailsOpen] = useState(false)
-  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  const { cars, car, carId, selectCar } = useSelectedCar()
+  const { toggleTheme } = useTheme()
+  const [bouncing, setBouncing] = useState(false)
+  const [batteryAnimKey, setBatteryAnimKey] = useState(0)
+  const [tireStripOpenCarId, setTireStripOpenCarId] = useState<number | null>(null)
+  const [toast, setToast] = useState('')
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refreshAbortRef = useRef<AbortController | null>(null)
+
+  const statusKey = carId != null ? `status:${carId}` : null
+  const statusUrl = carId != null ? `/api/status?carId=${carId}` : null
+  const {
+    data: status,
+    error: statusError,
+    retry: retryStatus,
+    setData: setStatusData,
+  } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 10_000)
+
+  const { data: versionInfo } = useCachedFetch<VersionInfo>(
+    'app-version',
+    '/api/version',
+    30 * 60_000
+  )
+  const dismissedVersion = useSyncExternalStore(
+    subscribeDismissedVersion,
+    getDismissedVersionSnapshot,
+    getDismissedVersionServerSnapshot
+  )
+
+  function dismissUpdateVersion(version: string) {
+    try {
+      window.localStorage.setItem(DISMISSED_VERSION_KEY, version)
+    } catch {
+      // 无痕模式忽略存储异常
+    }
+    window.dispatchEvent(new Event('matedrive-dismiss-version'))
+  }
+
+  const showUpdatePill = Boolean(
+    versionInfo?.hasUpdate &&
+      versionInfo.latestVersion &&
+      dismissedVersion !== versionInfo.latestVersion
+  )
+
+  const tireStripOpen = carId != null && tireStripOpenCarId === carId
 
   useEffect(() => {
-    if (carId == null) return
-    const params = new URLSearchParams({ carId: String(carId), preset, from, to })
-    fetch(`/api/status?carId=${carId}`)
-      .then((response) => response.json())
-      .then((data) => setStatus(data && data.batteryLevel != null ? data : data))
-      .catch(() => setStatus(null))
-    fetch(`/api/stats?${params}`)
-      .then((response) => response.json())
-      .then(setStats)
-      .catch(() => setStats(null))
-    fetch(`/api/trips?${params}&limit=20`)
-      .then((response) => response.json())
-      .then((data) => setTrips(data.trips || []))
-      .catch(() => setTrips([]))
-  }, [carId, preset, from, to])
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+      if (bounceTimerRef.current) clearTimeout(bounceTimerRef.current)
+      refreshAbortRef.current?.abort()
+    }
+  }, [])
 
-  const battery = status?.batteryLevel
-  const range = status?.rangeKm
-  const modelId = car ? inferCarModel(car.model, car.marketing_name) : null
-  const remoteCutout = car ? teslaCutoutUrl(car.model, car.exterior_color, car.wheel_type) : ''
-  const useFallbackImage = Boolean(remoteCutout && failedImageUrl === remoteCutout)
-  const cutout = !useFallbackImage && remoteCutout ? remoteCutout : modelId ? carImageSrc(modelId) : ''
-  const studio = !useFallbackImage && cutout.includes('/compositor')
+  function showToast(message: string) {
+    setToast(message)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToast(''), 2200)
+  }
+
+  async function handleRefreshStatus() {
+    if (carId == null) return
+    setBouncing(false)
+    setBatteryAnimKey((k) => k + 1)
+    requestAnimationFrame(() => setBouncing(true))
+    if (bounceTimerRef.current) clearTimeout(bounceTimerRef.current)
+    bounceTimerRef.current = setTimeout(() => setBouncing(false), 360)
+
+    refreshAbortRef.current?.abort()
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+
+    try {
+      const response = await fetch(`/api/status?carId=${carId}&refresh=1`, {
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error('同步失败')
+      const data = (await response.json()) as VehicleStatus
+      if (controller.signal.aborted) return
+      setStatusData(data)
+      showToast('车况已同步 · 刚刚')
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      showToast('车况同步失败，请稍后重试')
+    }
+  }
+
+  const modelId = inferCarModel(
+    car?.model ?? null,
+    car?.marketing_name ?? null,
+    car?.trim_badging ?? null,
+    car?.model_override ?? null,
+    car?.exterior_color ?? null
+  )
+  const subtitleParts = [
+    carModelLabel(modelId),
+    car?.exterior_color ? colorTitle(car.exterior_color) : null,
+    car ? trimTitle(car.marketing_name, car.trim_badging) : null,
+  ].filter((part): part is string => Boolean(part && part !== '—'))
+
+  const isCharging = status?.state === 'charging'
+  const lowTire = getLowTireAlert(status?.tires)
+  const rangeKm = status?.rangeKm != null ? Math.round(status.rangeKm) : null
+  const updatedClock = formatUpdatedClock(status?.date)
+  const tempLine = [
+    `车外 ${formatTemp(status?.outsideTemp)}°`,
+    `车内 ${formatTemp(status?.insideTemp)}°`,
+    status?.isClimateOn ? '空调运行中' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
-    <div className="pt-6">
-      <header className="flex items-center justify-between text-sm text-neutral-500">
-        <div className="flex items-center gap-1.5">
-          {cars.length > 1 ? (
-            <>
-              <VehicleSelector />
-              {modelId ? <span>· {carModelLabel(modelId)}</span> : null}
-            </>
-          ) : (
-            [car?.name || '车辆', modelId ? carModelLabel(modelId) : null].filter(Boolean).join(' · ')
-          )}
+    <div className="page-enter relative flex min-h-[calc(100dvh-7.5rem)] flex-col pt-5">
+      {/* 顶部轻提示 Toast */}
+      {toast ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed left-1/2 top-5 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+          style={{ background: 'var(--toast-bg)', color: 'var(--toast-ink)' }}
+        >
+          {toast}
         </div>
-        <Link href="/settings" className="text-neutral-500">
-          设置
-        </Link>
+      ) : null}
+
+      {/* 顶部栏：左侧车名 + 副标题，右侧 44px 触控热区的主题切换与设置 */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            {cars.length > 1 ? (
+              <VehicleSelector cars={cars} selectedCarId={carId} onSelect={selectCar} />
+            ) : (
+              <h1 className="truncate text-[22px] font-semibold leading-snug tracking-[-0.02em] ink-primary">
+                {car?.name || 'MateDrive'}
+              </h1>
+            )}
+          </div>
+          <p className="mt-0.5 truncate text-[12px] ink-muted">
+            {subtitleParts.length > 0 ? subtitleParts.join(' · ') : '正在加载车辆信息'}
+          </p>
+        </div>
+
+        <div className="-mr-2.5 -mt-1.5 flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="切换明暗主题"
+            className="flex h-11 w-11 items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60"
+          >
+            <svg className="hidden h-[19px] w-[19px] dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </svg>
+            <svg className="block h-[19px] w-[19px] dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+
+          <Link
+            href="/settings"
+            aria-label="打开设置"
+            className="flex h-11 w-11 items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60"
+          >
+            <svg className="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </Link>
+        </div>
       </header>
 
-      <button
-        type="button"
-        className="relative mt-2 block aspect-[2/1] w-full overflow-hidden"
-        aria-expanded={detailsOpen}
-        onClick={() => setDetailsOpen((open) => !open)}
-      >
-        {cutout ? (
-          // eslint-disable-next-line @next/next/no-img-element -- 动态外链车型图需配合 onError 本地回退
-          <img
-            src={cutout}
-            alt={modelTitle(car?.model || null)}
-            className={studio ? 'absolute h-auto max-w-none' : 'h-full w-full rounded-xl object-contain'}
-            style={studio ? { width: '172%', left: '-36%', top: '-45%' } : undefined}
-            onError={() => {
-              if (!useFallbackImage && remoteCutout) setFailedImageUrl(remoteCutout)
-            }}
+      {/* 中部独立主体容器：my-auto pb-4 让其自然落在顶栏与页脚间的视觉黄金中心（略偏上） */}
+      <section className="my-auto flex flex-col pb-4 pt-2">
+        {/* 电量与续航行 */}
+        <div className="mb-5 flex items-start justify-between">
+          <BatteryBar
+            key={batteryAnimKey}
+            level={status?.batteryLevel ?? null}
+            charging={isCharging}
+            animate
           />
-        ) : null}
-      </button>
-
-      {detailsOpen && car ? (
-        <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-4">
-          <Detail label="型号" value={modelTitle(car.model)} />
-          <Detail label="版本" value={trimTitle(car.marketing_name, car.trim_badging)} />
-          <Detail
-            label="外观颜色"
-            value={colorTitle(car.exterior_color)}
-            swatch={colorSwatch(car.exterior_color)}
-          />
-          <Detail label="软件版本" value={status?.softwareVersion || '—'} />
-          <Detail
-            label="总里程"
-            value={status?.odometerKm == null ? '—' : `${Math.round(status.odometerKm).toLocaleString('zh-CN')} km`}
-          />
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-end justify-between gap-4">
-        <div className="text-6xl font-medium leading-none tracking-tight text-[#3b6ff5]">
-          {battery == null ? '—' : Math.round(battery)}
-          <span className="text-3xl">%</span>
-        </div>
-        <div className="min-w-0 flex-1 pb-1">
-          <div className="h-2 overflow-hidden rounded-full bg-neutral-200">
-            <div className="h-full rounded-full bg-[#3b6ff5]" style={{ width: `${Math.max(0, Math.min(100, battery || 0))}%` }} />
-          </div>
-          <div className="mt-2 text-right">
-            <div className="text-2xl tabular-nums">{range == null ? '—' : Math.round(range)} km</div>
-            <div className="text-xs text-neutral-400">续航</div>
-          </div>
-        </div>
-      </div>
-
-      <p className="mt-5 text-center text-neutral-700">
-        车外 {one(status?.outsideTemp)}° <span className="mx-3 text-neutral-300"> </span> 车内 {one(status?.insideTemp)}°
-      </p>
-
-      {status?.tires ? (
-        <div className="mt-6">
-          <TireDiagram fl={status.tires.fl} fr={status.tires.fr} rl={status.tires.rl} rr={status.tires.rr} />
-        </div>
-      ) : null}
-
-      <p className="mt-5 text-center text-sm text-neutral-400">
-        {[status?.place || '未知地点', stateLabel(status?.state ?? null), ageLabel(status?.date ?? null)].filter(Boolean).join(' · ')}
-      </p>
-
-      <div className="mt-8">
-        <DateFilters
-          presets={PRESETS}
-          value={preset}
-          from={from}
-          to={to}
-          onChange={(next, nextFrom, nextTo) => {
-            setPreset(next)
-            setFrom(nextFrom)
-            setTo(nextTo)
-          }}
-        />
-      </div>
-
-      <div className="mt-5 grid grid-cols-4 gap-2">
-        <Stat value={`${one(stats?.distanceKm)} km`} label="里程" />
-        <Stat value={`${stats?.tripCount ?? 0} 次`} label="行程" />
-        <Stat value={`${one(stats?.usedKm)} km`} label="行驶" />
-        <Stat value={`${one(stats?.chargeKwh)} kWh`} label="充电" />
-      </div>
-
-      <div className="mt-6 divide-y divide-neutral-200">
-        {trips.length === 0 ? <p className="py-8 text-sm text-neutral-400">这段时间没有行程</p> : null}
-        {trips.map((trip) => {
-          const distance = Number(trip.distance || 0)
-          const used = trip.start_rated_range_km != null && trip.end_rated_range_km != null
-            ? Number(trip.start_rated_range_km) - Number(trip.end_rated_range_km)
-            : null
-          const saved = used != null && used < 0
-          return (
-            <Link key={trip.id} href={`/trip/${trip.id}`} className="flex items-start justify-between gap-4 py-4">
-              <div className="min-w-0">
-                <div className="truncate">{trip.start_address || '出发'} → {trip.end_address || '到达'}</div>
-                {used != null ? (
-                  <div className={`mt-1 text-sm ${saved ? 'text-green-600' : 'text-red-500'}`}>
-                    {saved ? '省' : '耗'} {one(used)} km
-                  </div>
-                ) : null}
-              </div>
-              <div className="shrink-0 text-right text-sm text-neutral-500">
-                {one(distance)} km · {formatDuration(trip.duration_min)}
-              </div>
+          <div className="text-right">
+            <div className="tabular-nums text-[32px] font-semibold leading-none tracking-[-0.03em] ink-primary">
+              {rangeKm == null ? '—' : rangeKm}
+              <span className="ml-1 text-[12px] font-normal ink-secondary">km</span>
+            </div>
+            <Link
+              href="/charges?tab=health"
+              className="mt-1.5 inline-flex items-center gap-0.5 text-[12px] tabular-nums ink-muted active:opacity-60"
+            >
+              <span>
+                {status?.batteryHealthPct != null
+                  ? `表显续航 · 电池健康 ${status.batteryHealthPct.toFixed(1)}%`
+                  : '表显续航 · 电池健康'}
+              </span>
+              <span aria-hidden="true">›</span>
             </Link>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
+          </div>
+        </div>
 
-function Detail({ label, value, swatch }: { label: string; value: string; swatch?: string }) {
-  return (
-    <div>
-      <div className="text-xs text-neutral-400">{label}</div>
-      <div className="mt-1 flex items-center gap-2 text-lg">
-        {swatch ? <span className="inline-block h-3 w-3 rounded-full border border-black/10" style={{ background: swatch }} /> : null}
-        {value}
-      </div>
-    </div>
-  )
-}
+        {/* 车辆主体（本地去底 + 动态车漆着色；未加载前占位避免白车闪烁） */}
+        {car ? (
+          <CarIllustration
+            modelId={modelId}
+            exteriorColor={car.exterior_color ?? null}
+            bouncing={bouncing}
+            onClick={handleRefreshStatus}
+          />
+        ) : (
+          <div className="mx-auto w-[90%] max-w-[460px] py-2" aria-hidden="true">
+            <div className="aspect-[1000/520] w-full animate-pulse rounded-2xl opacity-40" style={{ background: 'var(--surface-tint)' }} />
+          </div>
+        )}
 
-function Stat({ value, label }: { value: string; label: string }) {
-  return (
-    <div>
-      <div className="text-lg tabular-nums">{value}</div>
-      <div className="text-xs text-neutral-400">{label}</div>
+        {/* 车图下方两行纯文本状态（无卡片、无胶囊底色） */}
+        <div className="mt-6 text-center">
+          {statusError && !status ? (
+            <button
+              type="button"
+              onClick={retryStatus}
+              className="inline-flex min-h-[36px] items-center gap-1 px-2 text-[14px] font-medium ink-secondary active:opacity-60"
+            >
+              <span>加载失败 ·</span>
+              <span style={{ color: 'var(--accent-sky)' }}>点击重试</span>
+            </button>
+          ) : (
+            <p className="text-[14px] font-medium tracking-tight tabular-nums ink-primary">
+              {formatPrimaryStatus(status)}
+            </p>
+          )}
+          <p className="mt-1.5 text-[14px] tabular-nums ink-secondary">{tempLine}</p>
+
+          {/* 胎压方案 B：正常隐藏，仅低于阈值时以矢量图标柔和红字提醒 */}
+          {lowTire ? (
+            <div className="mt-3 flex flex-col items-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setTireStripOpenCarId((prev) => (prev === carId ? null : carId))
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 px-2 text-[12px] font-medium tabular-nums active:opacity-70"
+                style={{ color: 'var(--accent-red-text)' }}
+              >
+                <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+                  <path d="M12 9v4" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <span>
+                  {lowTire.primary.label}胎压偏低 {lowTire.primary.value?.toFixed(1)} bar
+                  {lowTire.count > 1 ? `（共 ${lowTire.count} 轮）` : ''}
+                </span>
+                <span aria-hidden="true">{tireStripOpen ? '▴' : '›'}</span>
+              </button>
+
+              {tireStripOpen ? (
+                <div className="mt-3 grid w-full max-w-[300px] grid-cols-4 pt-3 text-center tabular-nums hairline-t">
+                  {lowTire.entries.map((tire) => {
+                    const isLow = tire.value != null && tire.value < LOW_TIRE_THRESHOLD_BAR
+                    return (
+                      <div key={tire.key}>
+                        <div
+                          className="text-[14px] font-semibold"
+                          style={{ color: isLow ? 'var(--accent-red-text)' : 'var(--ink-secondary)' }}
+                        >
+                          {tire.value == null ? '—' : tire.value.toFixed(1)}
+                        </div>
+                        <div className="mt-0.5 text-[12px] ink-muted">{tire.label} bar</div>
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* 页脚元数据：贴在底部悬浮 Dock 上方 */}
+      <footer className="pt-2">
+        {showUpdatePill && versionInfo?.latestVersion ? (
+          <div className="mb-2.5 flex justify-center">
+            <div
+              className="inline-flex max-w-full items-center gap-1 rounded-full py-1 pl-3.5 pr-1 text-[12px] tabular-nums"
+              style={{ background: 'var(--surface-tint)' }}
+            >
+              <a
+                href={versionInfo.releaseUrl || versionInfo.repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[28px] min-w-0 items-center gap-1.5 font-medium ink-primary transition-opacity active:opacity-60"
+              >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ background: 'var(--accent-sky)' }}
+                />
+                <span className="truncate">
+                  新版本 v{versionInfo.latestVersion} 可用 · 前往 GitHub 升级 ›
+                </span>
+              </a>
+              <button
+                type="button"
+                aria-label={`忽略 v${versionInfo.latestVersion} 更新提示`}
+                onClick={() => dismissUpdateVersion(versionInfo.latestVersion!)}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ink-muted transition-opacity active:opacity-60"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <p className="mb-2.5 text-center text-[11px] tabular-nums ink-muted opacity-75">
+          {updatedClock ? `更新于 ${updatedClock} · 轻点车辆刷新` : '轻点车辆刷新'}
+        </p>
+        <div className="flex items-center justify-between pt-3.5 text-[12px] tabular-nums ink-muted hairline-t">
+          <span>
+            总里程{' '}
+            {status?.odometerKm == null
+              ? '—'
+              : `${Math.round(status.odometerKm).toLocaleString('zh-CN')} km`}
+          </span>
+          <span>软件 {status?.softwareVersion || '—'}</span>
+        </div>
+      </footer>
     </div>
   )
 }

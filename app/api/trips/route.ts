@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server'
 import { getTripsPaginated } from '@/lib/database'
 import { resolveHomeRange } from '@/lib/periods'
+import {
+  CACHE_TTL,
+  parsePositiveInt32,
+  rangeCacheKey,
+  serverCaches,
+  shouldBypassCache,
+} from '@/lib/server-cache'
+import { getCarDataVersion } from '@/lib/vehicle-data'
 import { z } from 'zod'
 
 const querySchema = z.object({
@@ -10,6 +18,8 @@ const querySchema = z.object({
   preset: z.string().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  city: z.string().optional(),
+  refresh: z.string().optional(),
 })
 
 export async function GET(request: Request) {
@@ -20,20 +30,34 @@ export async function GET(request: Request) {
     // 验证查询参数
     const parsed = querySchema.parse(queryParams)
     
-    const page = Math.max(1, parseInt(parsed.page || '1') || 1)
-    const limit = Math.min(50, Math.max(1, parseInt(parsed.limit || '10') || 10))
-    const carId = parsed.carId ? parseInt(parsed.carId) : undefined
-    const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
+    const page = Math.min(500, Math.max(1, parseInt(parsed.page || '1', 10) || 1))
+    const limit = Math.min(50, Math.max(1, parseInt(parsed.limit || '10', 10) || 10))
+    const carId = parsePositiveInt32(parsed.carId) ?? undefined
+    const city = parsed.city?.trim() || undefined
+    const forceRefresh = shouldBypassCache(request)
+    const version = await getCarDataVersion(carId ?? null, forceRefresh)
+    const periodKey = parsed.preset ? rangeCacheKey(parsed.preset, parsed.from, parsed.to) : 'none'
+    const cacheKey = `trips:${carId ?? 'all'}:${periodKey}:c${city ?? ''}:p${page}:l${limit}:${version}`
 
-    const tripsData = await getTripsPaginated(page, limit, carId, range)
+    const { value: tripsData, hit } = await serverCaches.query.getOrLoad(
+      cacheKey,
+      CACHE_TTL.QUERY_MS,
+      () => {
+        const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
+        return getTripsPaginated(page, limit, carId, range, city)
+      },
+      { forceRefresh }
+    )
     
-    return NextResponse.json(tripsData)
+    return NextResponse.json(tripsData, {
+      headers: { 'X-MateDrive-Cache': hit ? 'HIT' : 'MISS' },
+    })
   } catch (error: any) {
     console.error('获取行程列表失败:', error)
     
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: '参数验证失败', details: error },
+        { error: '参数验证失败' },
         { status: 400 }
       )
     }

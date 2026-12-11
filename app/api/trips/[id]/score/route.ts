@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server'
-import { getTripPositions, getCachedTripScore, cacheTripScore, getTripById } from '@/lib/database'
+import {
+  getTripPositions,
+  getCachedTripScore,
+  cacheTripScore,
+  getTripById,
+  ensureMateDriveTables,
+} from '@/lib/database'
 import { calculateDrivingScore } from '@/lib/driving-score'
+import { parsePositiveInt32, serverCaches } from '@/lib/server-cache'
 import { z } from 'zod'
 
 const paramsSchema = z.object({
-  id: z.string()
+  id: z.string(),
 })
 
 export async function GET(
@@ -13,16 +20,18 @@ export async function GET(
 ) {
   try {
     const parsed = paramsSchema.parse(await context.params)
-    const tripId = parseInt(parsed.id)
+    const tripId = parsePositiveInt32(parsed.id)
 
-    if (isNaN(tripId)) {
+    if (tripId == null) {
       return NextResponse.json(
         { error: '无效的行程ID' },
         { status: 400 }
       )
     }
 
-    const cachedScore = await getCachedTripScore(tripId);
+    await ensureMateDriveTables().catch(() => {})
+
+    const cachedScore = await getCachedTripScore(tripId)
     if (cachedScore) {
       return NextResponse.json({
         tripId,
@@ -38,21 +47,26 @@ export async function GET(
             hardBrakings: cachedScore.hard_brakings,
             rapidSpeedChanges: cachedScore.rapid_speed_changes,
             avgSpeedVariation: parseFloat(cachedScore.avg_speed_variation.toString()),
-            powerEfficiency: parseFloat(cachedScore.power_efficiency.toString())
-          }
+            powerEfficiency: parseFloat(cachedScore.power_efficiency.toString()),
+          },
         },
         calculatedAt: cachedScore.updated_at.toISOString(),
-        fromCache: true
+        fromCache: true,
       })
     }
 
     // 2. 缓存未命中，获取行程和位置数据并计算
-    const [trip, positions] = await Promise.all([
-      getTripById(tripId),
-      getTripPositions(tripId)
-    ]);
+    const trip = await getTripById(tripId)
+    if (!trip) {
+      return NextResponse.json(
+        { error: '未找到行程数据' },
+        { status: 404 }
+      )
+    }
 
-    if (!trip || positions.length === 0) {
+    const isCompleted = Boolean(trip.end_date)
+    const positions = await getTripPositions(tripId, isCompleted)
+    if (positions.length === 0) {
       return NextResponse.json(
         { error: '未找到行程数据' },
         { status: 404 }
@@ -61,25 +75,30 @@ export async function GET(
 
     const score = calculateDrivingScore(positions, trip)
 
-    // 4. 异步缓存评分结果（不等待完成）
-    cacheTripScore(tripId, score, positions.length).catch(error => {
-      console.error('缓存评分失败:', error);
-    });
+    // 仅已完成行程持久化评分并刷新查询缓存（避免冻结进行中行程）
+    if (isCompleted) {
+      cacheTripScore(tripId, score, positions.length)
+        .then(() => {
+          serverCaches.query.clear()
+        })
+        .catch((error) => {
+          console.error('缓存评分失败:', error)
+        })
+    }
 
     return NextResponse.json({
       tripId,
       dataPoints: positions.length,
       score,
       calculatedAt: new Date().toISOString(),
-      fromCache: false
+      fromCache: false,
     })
-
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('计算驾驶评分失败:', error)
 
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { error: '参数验证失败', details: error },
+        { error: '参数验证失败' },
         { status: 400 }
       )
     }
