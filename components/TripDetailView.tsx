@@ -172,7 +172,7 @@ export default function TripDetailView({
                   {trip.start_address || t('common.origin')}
                 </span>
               </div>
-              <div className="mt-1 pl-3.5 text-[12px] tabular-nums ink-muted">
+              <div className="mt-1 pl-3.5 text-[13px] tabular-nums ink-muted">
                 {startDay} {startClock}
               </div>
             </div>
@@ -202,7 +202,7 @@ export default function TripDetailView({
                   {trip.end_address || t('common.destination')}
                 </span>
               </div>
-              <div className="mt-1 text-[12px] tabular-nums ink-muted">{endTimeText}</div>
+              <div className="mt-1 text-[13px] tabular-nums ink-muted">{endTimeText}</div>
             </div>
           </div>
 
@@ -226,7 +226,7 @@ export default function TripDetailView({
                   </svg>
                   <span>{Math.round(clampedEndSoc)}%</span>
                 </span>
-                <span className="text-[12px] ink-secondary">
+                <span className="text-[13px] ink-secondary">
                   {isRegenGain
                     ? t('tripDetail.regen', { pct: Math.abs(socDelta ?? 0) })
                     : t('tripDetail.consumed', { pct: Math.max(0, socDelta ?? 0) })}
@@ -284,7 +284,7 @@ export default function TripDetailView({
           <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 tabular-nums">
             {secondaryMetrics.map(([label, value]) => (
               <div key={label}>
-                <div className="text-[12px] ink-muted">{label}</div>
+                <div className="text-[13px] ink-muted">{label}</div>
                 <div className="mt-0.5 text-[14px] font-medium ink-primary">{value}</div>
               </div>
             ))}

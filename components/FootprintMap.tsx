@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import DateFilterSheet from '@/components/DateFilterSheet'
 import FootprintMapCanvas, { type CityPinItem } from '@/components/FootprintMapCanvas'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import { getClientCache, setClientCache } from '@/lib/client-cache'
-import type { PaginatedTrips, Position, Trip } from '@/lib/database'
+import type { PaginatedTrips, Position, Trip, TripSortOrder } from '@/lib/database'
 import { formatDuration } from '@/lib/utils'
 
 interface FootprintPayload {
@@ -62,16 +63,33 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     { value: 'cities' as const, label: t('footprint.modeCities') },
     { value: 'heat' as const, label: t('footprint.modeHeat') },
   ]
+  const sortOptions: ReadonlyArray<{ value: TripSortOrder; label: string }> = [
+    { value: 'newest', label: t('footprint.sortNewest') },
+    { value: 'longest', label: t('footprint.sortLongest') },
+    { value: 'oldest', label: t('footprint.sortOldest') },
+  ]
   const scopeKey = `${selectedCarId ?? ''}|${preset}|${from}|${to}`
   const [viewMode, setViewMode] = useState<'cities' | 'heat'>('cities')
   const [citySelection, setCitySelection] = useState<{ scope: string; city: string | null }>({
     scope: scopeKey,
     city: null,
   })
+  const [sortOrder, setSortOrder] = useState<TripSortOrder>('newest')
+  const [sortMenuOpen, setSortMenuOpen] = useState(false)
+  const [sortMenuPos, setSortMenuPos] = useState<{ top: number; right: number }>({
+    top: 120,
+    right: 24,
+  })
   const [sheetExpanded, setSheetExpanded] = useState(false)
-  const [pageState, setPageState] = useState<{ scope: string; city: string | null; page: number }>({
+  const [pageState, setPageState] = useState<{
+    scope: string
+    city: string | null
+    sort: TripSortOrder
+    page: number
+  }>({
     scope: scopeKey,
     city: null,
+    sort: 'newest',
     page: 1,
   })
   const [loadingMore, setLoadingMore] = useState(false)
@@ -79,9 +97,38 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
   const swipedRef = useRef(false)
   const cityStripRef = useRef<HTMLDivElement>(null)
   const cityChipRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const sortTriggerRef = useRef<HTMLButtonElement>(null)
 
   const selectedCity = citySelection.scope === scopeKey ? citySelection.city : null
-  const page = pageState.scope === scopeKey && pageState.city === selectedCity ? pageState.page : 1
+  const page =
+    pageState.scope === scopeKey && pageState.city === selectedCity && pageState.sort === sortOrder
+      ? pageState.page
+      : 1
+
+  const updateSortMenuPos = useCallback(() => {
+    const el = sortTriggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const right = Math.max(12, Math.round(window.innerWidth - rect.right))
+    const top = Math.round(rect.bottom + 8)
+    setSortMenuPos({ top, right })
+  }, [])
+
+  useEffect(() => {
+    if (!sortMenuOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSortMenuOpen(false)
+    }
+    const onReposition = () => updateSortMenuPos()
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+  }, [sortMenuOpen, updateSortMenuPos])
 
   const fpKey = `footprint-v4:${scopeKey}`
   const cachedFp = getClientCache<FootprintPayload>(fpKey)?.data
@@ -91,7 +138,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     error: null,
   }))
 
-  const tripsKey = `fp-trips-v2:${scopeKey}|${selectedCity ?? ''}`
+  const tripsKey = `fp-trips-v3:${scopeKey}|${selectedCity ?? ''}|${sortOrder}`
   const cachedTrips = getClientCache<{ trips: Trip[]; hasMore: boolean; total: number }>(tripsKey)?.data
   const [tripsState, setTripsState] = useState<{
     key: string
@@ -163,6 +210,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     if (from) url.searchParams.set('from', from)
     if (to) url.searchParams.set('to', to)
     if (selectedCity) url.searchParams.set('city', selectedCity)
+    url.searchParams.set('sort', sortOrder)
     url.searchParams.set('page', String(page))
     url.searchParams.set('limit', '20')
 
@@ -198,7 +246,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       cancelled = true
       controller.abort()
     }
-  }, [tripsKey, selectedCarId, preset, from, to, selectedCity, page])
+  }, [tripsKey, selectedCarId, preset, from, to, selectedCity, sortOrder, page])
 
   const fpData = cachedFp ?? (fpState.key === fpKey ? fpState.data : emptyFootprint())
   const fpLoaded = selectedCarId != null && (Boolean(cachedFp) || fpState.key === fpKey)
@@ -265,15 +313,79 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     const normalized = cityName.trim()
     const nextCity = selectedCity === normalized ? null : normalized
     setCitySelection({ scope: scopeKey, city: nextCity })
-    setPageState({ scope: scopeKey, city: nextCity, page: 1 })
+    setPageState({ scope: scopeKey, city: nextCity, sort: sortOrder, page: 1 })
+    setLoadingMore(false)
+  }
+
+  function handleSelectSort(nextSort: TripSortOrder) {
+    setSortMenuOpen(false)
+    if (nextSort === sortOrder) return
+    setSortOrder(nextSort)
+    setPageState({ scope: scopeKey, city: selectedCity, sort: nextSort, page: 1 })
     setLoadingMore(false)
   }
 
   function handleDateChange() {
     setCitySelection({ scope: scopeKey, city: null })
-    setPageState({ scope: scopeKey, city: null, page: 1 })
+    setPageState({ scope: scopeKey, city: null, sort: sortOrder, page: 1 })
     setLoadingMore(false)
   }
+
+  const activeSortLabel =
+    sortOptions.find((option) => option.value === sortOrder)?.label ?? t('footprint.sortNewest')
+
+  const sortPopover =
+    sheetExpanded && sortMenuOpen && typeof document !== 'undefined'
+      ? createPortal(
+          <div className="fixed inset-0 z-[100]" role="presentation">
+            <div
+              className="fixed inset-0"
+              aria-hidden="true"
+              onClick={() => setSortMenuOpen(false)}
+            />
+            <div
+              role="menu"
+              aria-label={t('footprint.sortAria')}
+              className="fixed w-[156px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+              style={{
+                top: `${sortMenuPos.top}px`,
+                right: `${sortMenuPos.right}px`,
+                background: 'var(--dock-bg)',
+                backdropFilter: 'blur(20px)',
+                WebkitBackdropFilter: 'blur(20px)',
+                border: '1px solid var(--dock-border)',
+                boxShadow: 'var(--dock-shadow)',
+              }}
+            >
+              <div className="flex flex-col gap-1">
+                {sortOptions.map((option) => {
+                  const selected = sortOrder === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      onClick={() => handleSelectSort(option.value)}
+                      className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-opacity active:opacity-70 ${
+                        selected ? 'btn-primary' : 'btn-secondary'
+                      }`}
+                    >
+                      <span>{option.label}</span>
+                      {selected ? (
+                        <span className="text-[12px]" aria-hidden="true">
+                          ✓
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )
+      : null
 
   return (
     <div className="relative h-dvh w-full overflow-hidden" style={{ backgroundColor: 'var(--canvas-bg)' }}>
@@ -311,7 +423,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
         {/* 选中城市过滤胶囊（只要存在 selectedCity 即可一键清除） */}
         {selectedCity ? (
           <div
-            className="pointer-events-auto inline-flex items-center gap-2 self-start rounded-full py-1.5 pl-3 pr-1.5 text-[12px] tabular-nums"
+            className="pointer-events-auto inline-flex items-center gap-2 self-start rounded-full py-1.5 pl-3.5 pr-1.5 text-[13px] tabular-nums"
             style={{
               background: 'var(--dock-bg)',
               backdropFilter: 'blur(14px)',
@@ -332,7 +444,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
               aria-label={t('footprint.clearCityAria')}
               onClick={() => {
                 setCitySelection({ scope: scopeKey, city: null })
-                setPageState({ scope: scopeKey, city: null, page: 1 })
+                setPageState({ scope: scopeKey, city: null, sort: sortOrder, page: 1 })
                 setLoadingMore(false)
               }}
               className="-my-1 inline-flex h-8 w-8 items-center justify-center rounded-full ink-muted active:opacity-60"
@@ -368,7 +480,10 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 swipedRef.current = false
                 return
               }
-              setSheetExpanded((open) => !open)
+              setSheetExpanded((open) => {
+                if (open) setSortMenuOpen(false)
+                return !open
+              })
             }}
             onTouchStart={(event) => {
               dragStartYRef.current = event.touches[0]?.clientY ?? null
@@ -384,13 +499,14 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 setSheetExpanded(true)
               } else if (delta > 28) {
                 swipedRef.current = true
+                setSortMenuOpen(false)
                 setSheetExpanded(false)
               }
             }}
-            className="w-full shrink-0 px-6 pb-3 pt-2.5 text-left focus:outline-none"
+            className="w-full shrink-0 px-6 pb-2.5 pt-2.5 text-left focus:outline-none"
           >
             <div className="mx-auto mb-3 h-1 w-9 rounded-full" style={{ background: 'var(--hairline)' }} />
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
               <div className="truncate text-[14px] font-semibold tabular-nums ink-primary">
                 {selectedCity
                   ? t('footprint.cityTripsHeader', { city: selectedCity })
@@ -398,54 +514,95 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 · {tPlural('footprint.tripsCount', totalTripCount)} ·{' '}
                 {formatDistanceWithUnit(totalKm, 0)}
               </div>
-              <span className="shrink-0 text-[12px] ink-muted">
-                {sheetExpanded ? t('common.collapse') : t('common.expand')}
+              <span className="-my-1 inline-flex shrink-0 items-center gap-1 py-1.5 pl-3 text-sm font-medium ink-secondary">
+                <span>{sheetExpanded ? t('common.collapse') : t('common.expand')}</span>
+                <svg
+                  className="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {sheetExpanded ? <path d="m6 9 6 6 6-6" /> : <path d="m18 15-6-6-6 6" />}
+                </svg>
               </span>
             </div>
           </button>
 
-          {/* 快捷城市标签条（横向流畅滚动、阻止抽屉拖拽冒泡、支持桌面滚轮与选中自动滚入视野） */}
-          {cities.length > 0 ? (
+          {/* 快捷城市标签条 + 抽屉展开态轻量排序切换 */}
+          {cities.length > 0 || sheetExpanded ? (
             <div
-              ref={cityStripRef}
               onTouchStart={(event) => event.stopPropagation()}
               onTouchMove={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
-              className="no-scrollbar flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto px-6 pb-2.5"
-              style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
+              className={`flex shrink-0 items-center gap-2 px-6 ${
+                sheetExpanded ? 'pb-3 hairline-b' : 'pb-2.5'
+              }`}
             >
-              {cities.map((city) => {
-                const isSel = selectedCity === city.city
-                return (
-                  <button
-                    key={city.city}
-                    ref={(el) => {
-                      if (el) cityChipRefs.current.set(city.city, el)
-                      else cityChipRefs.current.delete(city.city)
-                    }}
-                    type="button"
-                    onClick={() => handleSelectCity(city.city)}
-                    className="shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-medium tabular-nums transition-opacity active:opacity-70"
-                    style={
-                      isSel
-                        ? { background: 'var(--ink-primary)', color: 'var(--canvas-bg)' }
-                        : { background: 'var(--surface-tint)', color: 'var(--ink-secondary)' }
-                    }
-                  >
-                    {city.city} {city.visit_count}
-                  </button>
-                )
-              })}
+              {cities.length > 0 ? (
+                <div
+                  ref={cityStripRef}
+                  className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto"
+                  style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
+                >
+                  {cities.map((city) => {
+                    const isSel = selectedCity === city.city
+                    return (
+                      <button
+                        key={city.city}
+                        ref={(el) => {
+                          if (el) cityChipRefs.current.set(city.city, el)
+                          else cityChipRefs.current.delete(city.city)
+                        }}
+                        type="button"
+                        onClick={() => handleSelectCity(city.city)}
+                        className="shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium tabular-nums transition-opacity active:opacity-70"
+                        style={
+                          isSel
+                            ? { background: 'var(--ink-primary)', color: 'var(--canvas-bg)' }
+                            : { background: 'var(--surface-tint)', color: 'var(--ink-secondary)' }
+                        }
+                      >
+                        {city.city} {city.visit_count}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {sheetExpanded ? (
+                <button
+                  ref={sortTriggerRef}
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={sortMenuOpen}
+                  aria-label={t('footprint.sortAria')}
+                  onClick={() => {
+                    if (!sortMenuOpen) updateSortMenuPos()
+                    setSortMenuOpen((open) => !open)
+                  }}
+                  className="ml-auto inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium ink-primary transition-opacity active:opacity-70"
+                  style={{ background: 'var(--surface-tint)' }}
+                >
+                  <span>{activeSortLabel}</span>
+                  <span className="text-[11px] ink-muted" aria-hidden="true">
+                    {sortMenuOpen ? '▴' : '▾'}
+                  </span>
+                </button>
+              ) : null}
             </div>
           ) : null}
 
           {/* 行程列表 */}
           <div
-            className="no-scrollbar flex-1 divide-y overflow-y-auto overscroll-y-contain px-6 pb-28"
+            className="no-scrollbar flex-1 divide-y overflow-y-auto overscroll-y-contain px-6 pt-2 scroll-pt-2 pb-28"
             style={{ borderColor: 'var(--hairline)' }}
           >
             {activeTrips.length === 0 ? (
-              <p className="py-8 text-center text-[12px] ink-muted">
+              <p className="py-8 text-center text-[13px] ink-muted">
                 {fpLoaded ? t('footprint.noTrips') : t('footprint.loading')}
               </p>
             ) : (
@@ -464,19 +621,19 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       style={{ borderColor: 'var(--hairline)' }}
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[14px] font-medium ink-primary">{title}</div>
-                        <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
+                        <div className="truncate text-[15px] font-medium ink-primary">{title}</div>
+                        <div className="mt-1 truncate text-[13px] tabular-nums ink-muted">
                           {formatDateTime(trip.start_date, { includeYear: true })} ·{' '}
                           {formatDuration(trip.duration_min)}
                           {wh != null ? ` · ${formatEfficiencyWithUnit(wh)}` : ''}
                         </div>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
-                        <div className="text-[14px] font-medium ink-primary">
+                        <div className="text-[15px] font-medium ink-primary">
                           {formatDistanceWithUnit(Number(trip.distance || 0), 1)}
                         </div>
                         {score != null ? (
-                          <div className="mt-0.5 text-[12px] ink-muted">
+                          <div className="mt-1 text-[13px] ink-muted">
                             {t('footprint.scoreShort', { score })}
                           </div>
                         ) : null}
@@ -493,9 +650,14 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       onClick={() => {
                         if (loadingMore) return
                         setLoadingMore(true)
-                        setPageState({ scope: scopeKey, city: selectedCity, page: page + 1 })
+                        setPageState({
+                          scope: scopeKey,
+                          city: selectedCity,
+                          sort: sortOrder,
+                          page: page + 1,
+                        })
                       }}
-                      className="btn-secondary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-70"
+                      className="btn-secondary min-h-[38px] rounded-full px-4 py-1.5 text-[13px] font-medium active:opacity-70"
                     >
                       {loadingMore ? t('common.loading') : t('footprint.loadMore')}
                     </button>
@@ -506,6 +668,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
           </div>
         </section>
       </div>
+      {sortPopover}
     </div>
   )
 }

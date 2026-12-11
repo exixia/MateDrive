@@ -67,13 +67,13 @@ export default function InstallPrompt({ onGuide }: InstallPromptProps) {
   return (
     <section className="flex items-center justify-between py-4 hairline-b">
       <div>
-        <div className="text-[14px] font-medium ink-primary">{t('settings.pwaTitle')}</div>
-        <div className="mt-0.5 text-[12px] ink-muted">{t('settings.pwaDesc')}</div>
+        <div className="text-[15px] font-medium ink-primary">{t('settings.pwaTitle')}</div>
+        <div className="mt-0.5 text-[13px] ink-muted">{t('settings.pwaDesc')}</div>
       </div>
       <button
         type="button"
         onClick={handleClick}
-        className="min-h-[36px] rounded-full px-3.5 py-1.5 text-[12px] font-medium ink-primary active:opacity-70"
+        className="min-h-[38px] rounded-full px-3.5 py-1.5 text-[13px] font-medium ink-primary active:opacity-70"
         style={{ background: 'var(--surface-tint)' }}
       >
         {deferredPrompt ? t('settings.pwaInstall') : t('settings.pwaGuide')}

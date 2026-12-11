@@ -485,10 +485,10 @@ function ChargesPageInner() {
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-[14px] font-medium ink-primary">
+                    <span className="truncate text-[15px] font-medium ink-primary">
                       {record.place || t('common.unknownPlace')}
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[12px] tracking-[0.02em] ink-secondary">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] tracking-[0.02em] ink-secondary">
                       <i
                         className="inline-block h-1.5 w-1.5 rounded-full"
                         style={{ background: isAc ? 'var(--accent-green)' : 'var(--accent-amber)' }}
@@ -497,16 +497,16 @@ function ChargesPageInner() {
                       {record.chargeType}
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
+                  <div className="mt-1 truncate text-[13px] tabular-nums ink-muted">
                     {formatDateTime(record.startDate, { includeYear: true })} · {record.startBattery ?? '—'}% → {record.endBattery ?? '—'}% ·{' '}
                     {formatDuration(record.durationMin)}
                   </div>
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
-                  <div className="text-[14px] font-medium ink-primary">
+                  <div className="text-[15px] font-medium ink-primary">
                     +{record.energyKwh != null ? record.energyKwh.toFixed(1) : '—'} kWh
                   </div>
-                  <div className="mt-0.5 text-[12px] ink-muted">
+                  <div className="mt-1 text-[13px] ink-muted">
                     {record.cost != null
                       ? formatCurrency(record.cost)
                       : record.powerKw != null

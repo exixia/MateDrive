@@ -240,7 +240,7 @@ export default function HomePage() {
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed left-1/2 top-5 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+          className="pointer-events-none fixed left-1/2 top-5 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium"
           style={{ background: 'var(--toast-bg)', color: 'var(--toast-ink)' }}
         >
           {toast}

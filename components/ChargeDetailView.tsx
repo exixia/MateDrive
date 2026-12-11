@@ -65,7 +65,7 @@ export default function ChargeDetailView({
           <h2 className="truncate text-[16px] font-semibold ink-primary">
             {charge.place || t('common.unknownPlace')}
           </h2>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[12px] tracking-[0.02em] ink-secondary">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[13px] tracking-[0.02em] ink-secondary">
             <i
               className="inline-block h-1.5 w-1.5 rounded-full"
               style={{ background: isAc ? 'var(--accent-green)' : 'var(--accent-amber)' }}
@@ -76,9 +76,9 @@ export default function ChargeDetailView({
         </div>
 
         {charge.address ? (
-          <p className="mt-1 text-[12px] leading-relaxed ink-muted">{charge.address}</p>
+          <p className="mt-1 text-[13px] leading-relaxed ink-muted">{charge.address}</p>
         ) : null}
-        <p className="mt-0.5 text-[12px] tabular-nums ink-muted">{chargeTimeText}</p>
+        <p className="mt-0.5 text-[13px] tabular-nums ink-muted">{chargeTimeText}</p>
 
         {/* 交互式双轴双曲线 */}
         <ChargeCurve samples={samples} />
@@ -87,7 +87,7 @@ export default function ChargeDetailView({
         <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 pb-5 tabular-nums hairline-b">
           {metrics.map(([label, value]) => (
             <div key={label}>
-              <div className="text-[12px] ink-muted">{label}</div>
+              <div className="text-[13px] ink-muted">{label}</div>
               <div className="mt-0.5 text-[14px] font-medium ink-primary">{value}</div>
             </div>
           ))}

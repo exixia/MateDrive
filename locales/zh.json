@@ -261,6 +261,10 @@
   "footprint.loading": "正在加载足迹与行程…",
   "footprint.loadMore": "加载更多行程",
   "footprint.scoreShort": "{score} 分",
+  "footprint.sortAria": "行程排序方式",
+  "footprint.sortNewest": "最近优先",
+  "footprint.sortLongest": "最长距离",
+  "footprint.sortOldest": "最早优先",
 
   "tripDetail.title": "行程详情",
   "tripDetail.metaTitle": "行程详情 · MateDrive",

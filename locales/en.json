@@ -261,6 +261,10 @@
   "footprint.loading": "Loading footprint and trips…",
   "footprint.loadMore": "Load More Trips",
   "footprint.scoreShort": "{score} pts",
+  "footprint.sortAria": "Sort trips",
+  "footprint.sortNewest": "Newest",
+  "footprint.sortLongest": "Longest",
+  "footprint.sortOldest": "Oldest",
 
   "tripDetail.title": "Trip Details",
   "tripDetail.metaTitle": "Trip Details · MateDrive",

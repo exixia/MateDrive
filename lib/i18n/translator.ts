@@ -1,4 +1,4 @@
-import { getLocaleMeta } from './config'
+import { getLocaleMeta, INTENTIONALLY_EMPTY_LOCALE_KEYS } from './config'
 
 export type MessageDict = Record<string, string>
 export type TranslateVars = Record<string, string | number>
@@ -33,7 +33,10 @@ export function createTranslator(
 
   const lookup = (key: string): string | undefined => {
     if (Object.prototype.hasOwnProperty.call(messages, key)) {
-      return messages[key]
+      const val = messages[key]
+      if (typeof val === 'string' && (val !== '' || INTENTIONALLY_EMPTY_LOCALE_KEYS.has(key))) {
+        return val
+      }
     }
     if (fallbackMessages && Object.prototype.hasOwnProperty.call(fallbackMessages, key)) {
       return fallbackMessages[key]

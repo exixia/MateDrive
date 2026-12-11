@@ -284,7 +284,9 @@ async function updateSettings(body: any, request: Request) {
 
   const prefSnapshot =
     body.preferences && typeof body.preferences === 'object'
-      ? await getServerPreferencesSnapshot()
+      ? await getServerPreferencesSnapshot({
+          ignoreCookieLocale: nextLocaleCookie === 'auto',
+        })
       : undefined
 
   const response = NextResponse.json(

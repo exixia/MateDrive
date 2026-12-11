@@ -6,6 +6,7 @@ import {
   getLocaleMeta,
   LOCALE_COOKIE_NAME,
   normalizeLocaleCode,
+  resolveBrowserLocale,
   type SupportedLocale,
 } from '@/lib/i18n/config'
 import { getFallbackMessages, loadLocaleMessages } from '@/lib/i18n/messages'
@@ -98,6 +99,12 @@ function writeLocaleCookie(locale: string): void {
   document.cookie = `${LOCALE_COOKIE_NAME}=${encodeURIComponent(locale)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`
 }
 
+function clearLocaleCookie(): void {
+  if (typeof document === 'undefined') return
+  const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+  document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secure}`
+}
+
 export function PreferencesProvider({
   initial,
   children,
@@ -139,7 +146,19 @@ export function PreferencesProvider({
   )
 
   const applyPreferencesSnapshot = useCallback(async (snapshot: PreferencesSnapshot) => {
-    const nextLocale = normalizeLocaleCode(snapshot.locale) ?? 'en'
+    const isAuto = snapshot.preferences.locale === 'auto'
+    const nextLocale: SupportedLocale = isAuto
+      ? typeof navigator !== 'undefined'
+        ? resolveBrowserLocale()
+        : (normalizeLocaleCode(snapshot.locale) ?? 'en')
+      : (normalizeLocaleCode(snapshot.locale) ?? 'en')
+
+    if (isAuto) {
+      clearLocaleCookie()
+    } else {
+      writeLocaleCookie(nextLocale)
+    }
+
     const nextMessages = await loadLocaleMessages(nextLocale)
     setMessages(nextMessages)
     setLocale(nextLocale)

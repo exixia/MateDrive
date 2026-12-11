@@ -87,7 +87,9 @@ export async function PUT(request: Request) {
 
   try {
     saveLocalPreferencesConfig(patch)
-    const snapshot = await getServerPreferencesSnapshot()
+    const snapshot = await getServerPreferencesSnapshot({
+      ignoreCookieLocale: patch.locale === 'auto',
+    })
     const response = NextResponse.json(snapshot)
     if (patch.locale !== undefined) {
       attachLocaleCookie(response, request, patch.locale)

@@ -35,10 +35,10 @@ export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: Seco
           type="button"
           onClick={handleBack}
           aria-label={t('common.back')}
-          className="-ml-2 -my-1 inline-flex min-h-[40px] items-center gap-0.5 pl-1 pr-3 text-[12px] font-normal ink-secondary active:opacity-60"
+          className="-ml-1 -my-1 inline-flex min-h-[44px] items-center gap-1 pr-4 text-[16px] font-normal ink-secondary active:opacity-60"
         >
           <svg
-            className="h-4 w-4 shrink-0"
+            className="h-5 w-5 shrink-0"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

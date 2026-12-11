@@ -84,9 +84,9 @@ export default function DrivingScoreCard({ tripId }: { tripId: number }) {
   const scoreData = state?.tripId === tripId ? state.data : null
   const error = state?.tripId === tripId ? state.error : null
 
-  if (loading) return <p className="mt-6 text-[12px] ink-muted">{t('driving.calculating')}</p>
+  if (loading) return <p className="mt-6 text-[13px] ink-muted">{t('driving.calculating')}</p>
   if (error || !scoreData) {
-    return <p className="mt-6 text-[12px] ink-muted">{t('driving.noScore')}</p>
+    return <p className="mt-6 text-[13px] ink-muted">{t('driving.noScore')}</p>
   }
 
   const { score } = scoreData
@@ -102,7 +102,7 @@ export default function DrivingScoreCard({ tripId }: { tripId: number }) {
       <div className="mb-3.5 flex items-baseline justify-between">
         <div>
           <h2 className="text-[16px] font-semibold ink-primary">{t('driving.title')}</h2>
-          <p className="mt-0.5 text-[12px] tabular-nums ink-muted">
+          <p className="mt-0.5 text-[13px] tabular-nums ink-muted">
             {t('driving.summary', {
               level: t(scoreLevelKey(score.overall)),
               accel: score.details.hardAccelerations,
@@ -117,14 +117,14 @@ export default function DrivingScoreCard({ tripId }: { tripId: number }) {
           >
             {score.overall.toFixed(1).replace(/\.0$/, '')}
           </span>
-          <span className="ml-1 text-[12px] ink-muted">{t('driving.scoreUnit')}</span>
+          <span className="ml-1 text-[13px] ink-muted">{t('driving.scoreUnit')}</span>
         </div>
       </div>
 
       <div className="space-y-2.5 text-[14px] tabular-nums">
         {dims.map((dim) => (
           <div key={dim.name} className="flex items-center gap-3">
-            <span className="w-16 shrink-0 text-[12px] ink-secondary">{dim.name}</span>
+            <span className="w-20 shrink-0 text-[14px] ink-secondary">{dim.name}</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--surface-tint)' }}>
               <div
                 className="h-full rounded-full transition-[width] duration-300"

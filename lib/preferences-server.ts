@@ -38,10 +38,13 @@ export async function resolveEffectiveMapProvider(
 
 export async function getServerPreferencesSnapshot(options?: {
   forceRefreshUnits?: boolean
+  ignoreCookieLocale?: boolean
 }): Promise<PreferencesSnapshot> {
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()])
   const stored = getLocalPreferencesConfig()
-  const cookieLocale = cookieStore.get(LOCALE_COOKIE_NAME)?.value ?? null
+  const cookieLocale = options?.ignoreCookieLocale
+    ? null
+    : (cookieStore.get(LOCALE_COOKIE_NAME)?.value ?? null)
   const acceptLanguage = headerStore.get('accept-language')
 
   const locale = resolveLocale({

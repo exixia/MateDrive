@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getTripsPaginated } from '@/lib/database'
+import { getTripsPaginated, type TripSortOrder } from '@/lib/database'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -19,6 +19,7 @@ const querySchema = z.object({
   from: z.string().optional(),
   to: z.string().optional(),
   city: z.string().optional(),
+  sort: z.string().optional(),
   refresh: z.string().optional(),
 })
 
@@ -34,17 +35,19 @@ export async function GET(request: Request) {
     const limit = Math.min(50, Math.max(1, parseInt(parsed.limit || '10', 10) || 10))
     const carId = parsePositiveInt32(parsed.carId) ?? undefined
     const city = parsed.city?.trim() || undefined
+    const sort: TripSortOrder =
+      parsed.sort === 'longest' || parsed.sort === 'oldest' ? parsed.sort : 'newest'
     const forceRefresh = shouldBypassCache(request)
     const version = await getCarDataVersion(carId ?? null, forceRefresh)
     const periodKey = parsed.preset ? rangeCacheKey(parsed.preset, parsed.from, parsed.to) : 'none'
-    const cacheKey = `trips:${carId ?? 'all'}:${periodKey}:c${city ?? ''}:p${page}:l${limit}:${version}`
+    const cacheKey = `trips:${carId ?? 'all'}:${periodKey}:c${city ?? ''}:s${sort}:p${page}:l${limit}:${version}`
 
     const { value: tripsData, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
       CACHE_TTL.QUERY_MS,
       () => {
         const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
-        return getTripsPaginated(page, limit, carId, range, city)
+        return getTripsPaginated(page, limit, carId, range, city, sort)
       },
       { forceRefresh }
     )

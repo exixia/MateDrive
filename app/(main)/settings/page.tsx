@@ -192,9 +192,9 @@ export default function SettingsPage() {
         applyLoadedSettings(data, Array.isArray(geoList) ? geoList : null)
       }
     } catch {
-      showToast(t('settings.loadFailed'))
+      showToastKey('settings.loadFailed')
     }
-  }, [applyLoadedSettings, showToast, t])
+  }, [applyLoadedSettings, showToastKey])
 
   useEffect(() => {
     let cancelled = false
@@ -209,7 +209,7 @@ export default function SettingsPage() {
       .catch(() => {
         if (!cancelled) {
           setAmapLoaded(true)
-          showToast(t('settings.loadFailed'))
+          showToastKey('settings.loadFailed')
         }
       })
       .finally(() => {
@@ -220,7 +220,7 @@ export default function SettingsPage() {
       cancelled = true
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
     }
-  }, [applyLoadedSettings, showToast, t])
+  }, [applyLoadedSettings, showToastKey])
 
   async function savePayload(
     body: Record<string, unknown>,
@@ -240,6 +240,7 @@ export default function SettingsPage() {
       }
       if (data.resolvedPreferences) {
         await applyPreferencesSnapshot(data.resolvedPreferences as PreferencesSnapshot)
+        router.refresh()
       }
       if (typeof success === 'string') {
         showToast(success)
@@ -708,7 +709,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => setAmapEditing((open) => !open)}
-                  className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
+                  className="min-h-[38px] shrink-0 rounded-full px-3.5 py-1 text-[13px] font-medium ink-primary active:opacity-70"
                   style={{ background: 'var(--surface-tint)' }}
                 >
                   {amapEditing ? t('common.collapse') : t('common.edit')}
@@ -717,9 +718,9 @@ export default function SettingsPage() {
             </div>
 
             {showAmapForm ? (
-              <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveAmap}>
+              <form className="mt-3.5 space-y-3 text-[13px]" onSubmit={handleSaveAmap}>
                 <div>
-                  <label htmlFor="settings-amap-js-key" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-amap-js-key" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.amapJsKey')}
                   </label>
                   <input
@@ -738,7 +739,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="settings-amap-security" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-amap-security" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.amapSecurity')}
                   </label>
                   <input
@@ -757,7 +758,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="settings-amap-web-key" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-amap-web-key" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.amapWebKey')}
                   </label>
                   <input
@@ -779,7 +780,7 @@ export default function SettingsPage() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
+                    className="btn-primary min-h-[38px] flex-1 rounded-full py-2 text-[13px] font-medium active:opacity-80"
                   >
                     {t('settings.amapSaveBtn')}
                   </button>
@@ -787,7 +788,7 @@ export default function SettingsPage() {
                     type="button"
                     disabled={saving}
                     onClick={handleClearAmap}
-                    className="min-h-[36px] rounded-full px-4 py-2 text-[12px] ink-muted active:opacity-60"
+                    className="min-h-[38px] rounded-full px-4 py-2 text-[13px] ink-muted active:opacity-60"
                   >
                     {t('common.clear')}
                   </button>
@@ -910,18 +911,18 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={handleAddSegment}
-                  className="inline-flex min-h-[36px] items-center text-[12px] font-medium active:opacity-60"
+                  className="inline-flex min-h-[38px] items-center text-[13px] font-medium active:opacity-60"
                   style={{ color: 'var(--accent-sky)' }}
                 >
                   {t('settings.tariffAdd')}
                 </button>
                 <div className="flex items-center gap-2.5">
-                  <span className="text-[11px] ink-muted">{currency}/kWh</span>
+                  <span className="text-[13px] ink-muted">{currency}/kWh</span>
                   <button
                     type="button"
                     disabled={saving}
                     onClick={handleSaveTariff}
-                    className="btn-primary min-h-[36px] rounded-full px-4 py-1.5 text-[12px] font-medium active:opacity-80"
+                    className="btn-primary min-h-[38px] rounded-full px-4 py-1.5 text-[13px] font-medium active:opacity-80"
                   >
                     {t('settings.tariffSave')}
                   </button>
@@ -952,7 +953,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setDbEditing((open) => !open)}
-              className="min-h-[36px] shrink-0 rounded-full px-3.5 py-1 text-[12px] font-medium ink-primary active:opacity-70"
+              className="min-h-[38px] shrink-0 rounded-full px-3.5 py-1 text-[13px] font-medium ink-primary active:opacity-70"
               style={{ background: 'var(--surface-tint)' }}
             >
               {dbEditing ? t('common.collapse') : t('common.edit')}
@@ -960,9 +961,9 @@ export default function SettingsPage() {
           </div>
 
           {dbEditing ? (
-            <form className="mt-3.5 space-y-3 text-[12px]" onSubmit={handleSaveDb}>
+            <form className="mt-3.5 space-y-3 text-[13px]" onSubmit={handleSaveDb}>
               <div>
-                <label htmlFor="settings-db-host" className="mb-1 block text-[11px] ink-muted">
+                <label htmlFor="settings-db-host" className="mb-1 block text-[13px] ink-muted">
                   {t('setup.dbHost')}
                 </label>
                 <input
@@ -974,13 +975,13 @@ export default function SettingsPage() {
                   className="w-full rounded-lg px-3 py-2 text-[14px] outline-none ink-primary"
                   style={{ background: 'var(--surface-tint)' }}
                 />
-                <p className="mt-1.5 text-[11px] leading-relaxed ink-muted">
+                <p className="mt-1.5 text-[13px] leading-relaxed ink-muted">
                   {t('setup.dbHostHint')}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label htmlFor="settings-db-port" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-db-port" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.dbPort')}
                   </label>
                   <input
@@ -997,7 +998,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="settings-db-name" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-db-name" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.dbName')}
                   </label>
                   <input
@@ -1013,7 +1014,7 @@ export default function SettingsPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label htmlFor="settings-db-user" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-db-user" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.dbUser')}
                   </label>
                   <input
@@ -1027,7 +1028,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="settings-db-password" className="mb-1 block text-[11px] ink-muted">
+                  <label htmlFor="settings-db-password" className="mb-1 block text-[13px] ink-muted">
                     {t('setup.dbPassword')}
                   </label>
                   <input
@@ -1052,14 +1053,14 @@ export default function SettingsPage() {
                   type="button"
                   disabled={dbTesting || saving}
                   onClick={handleTestDb}
-                  className="btn-secondary min-h-[36px] rounded-full px-4 py-2 text-[12px] font-medium active:opacity-70"
+                  className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium active:opacity-70"
                 >
                   {dbTesting ? t('setup.testing') : t('setup.testBtn')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving || dbTesting}
-                  className="btn-primary min-h-[36px] flex-1 rounded-full py-2 text-[12px] font-medium active:opacity-80"
+                  className="btn-primary min-h-[38px] flex-1 rounded-full py-2 text-[13px] font-medium active:opacity-80"
                 >
                   {t('settings.dbSaveReload')}
                 </button>
@@ -1134,9 +1135,9 @@ export default function SettingsPage() {
             </span>
           </button>
           {pwdExpanded ? (
-            <form className="space-y-3 pt-3 text-[12px]" onSubmit={handleSavePassword}>
+            <form className="space-y-3 pt-3 text-[13px]" onSubmit={handleSavePassword}>
               <div>
-                <label htmlFor="settings-current-pwd" className="mb-1 block text-[11px] ink-muted">
+                <label htmlFor="settings-current-pwd" className="mb-1 block text-[13px] ink-muted">
                   {t('settings.pwdCurrentLabel')}
                 </label>
                 <input
@@ -1151,7 +1152,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="settings-next-pwd" className="mb-1 block text-[11px] ink-muted">
+                <label htmlFor="settings-next-pwd" className="mb-1 block text-[13px] ink-muted">
                   {t('settings.pwdNextLabel')}
                 </label>
                 <input
@@ -1168,7 +1169,7 @@ export default function SettingsPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="btn-secondary min-h-[36px] w-full rounded-full py-2 text-[12px] font-medium active:opacity-70"
+                className="btn-secondary min-h-[38px] w-full rounded-full py-2 text-[13px] font-medium active:opacity-70"
               >
                 {t('settings.pwdUpdateBtn')}
               </button>
@@ -1192,8 +1193,8 @@ export default function SettingsPage() {
             </button>
           ) : (
             <div className="flex items-center justify-between py-2">
-              <span className="text-[12px] ink-secondary">{t('settings.logoutConfirm')}</span>
-              <div className="flex gap-2 text-[12px]">
+              <span className="text-[13px] ink-secondary">{t('settings.logoutConfirm')}</span>
+              <div className="flex gap-2 text-[13px]">
                 <button
                   type="button"
                   onClick={() => setLogoutConfirm(false)}
@@ -1238,10 +1239,10 @@ export default function SettingsPage() {
               />
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
-                  <span className="text-[14px] font-semibold ink-primary">MateDrive</span>
-                  <span className="text-[12px] tabular-nums ink-muted">v{APP_VERSION}</span>
+                  <span className="text-[15px] font-semibold ink-primary">MateDrive</span>
+                  <span className="text-[13px] tabular-nums ink-muted">v{APP_VERSION}</span>
                 </div>
-                <div className="mt-0.5 text-[12px] tabular-nums">
+                <div className="mt-0.5 text-[13px] tabular-nums">
                   {versionInfo?.hasUpdate && versionInfo.latestVersion ? (
                     <a
                       href={versionInfo.releaseUrl || versionInfo.repoUrl}
@@ -1267,7 +1268,7 @@ export default function SettingsPage() {
               href={versionInfo?.repoUrl || getGithubRepoUrl()}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-medium ink-secondary transition-opacity active:opacity-60"
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-medium ink-secondary transition-opacity active:opacity-60"
               style={{ background: 'var(--surface-tint)' }}
             >
               <span>GitHub</span>

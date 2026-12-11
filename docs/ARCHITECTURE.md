@@ -84,7 +84,12 @@ flowchart TD
   - `.secret`：未提供 `MATEDRIVE_SECRET` 时自动生成 32 字节随机十六进制主密钥。
   - `config.json`：保存登录密码 scrypt 哈希、`mustChangePassword` 标志、`sessionVersion`、使用 AES-256-GCM 加密的数据库连接配置与高德密钥，以及 `preferences`（界面语言、里程/温度/货币/时间制、地图引擎）。
 - **轻量级国际化与单位体系（`lib/i18n/`、`lib/units.ts`、`lib/teslamate-settings.ts`）**：
-  - 无 URL 路由前缀，采用 `locales/zh.json`、`locales/en.json` + 中央语言注册表 `SUPPORTED_LOCALES` + React Context（`PreferencesProvider`），在 `app/layout.tsx` 服务端结合 `config.json`、`md_locale` Cookie 与 `Accept-Language` 完成首屏 SSR 解析，避免闪烁；后期新增语种仅需新增 `locales/<lang>.json` 并在注册表追加一行。
+  - 无 URL 路由前缀，采用 `locales/zh.json`、`locales/en.json` + 中央语言注册表 `SUPPORTED_LOCALES` + React Context（`PreferencesProvider`），在 `app/layout.tsx` 服务端结合 `config.json`、`md_locale` Cookie 与 `Accept-Language` 完成首屏 SSR 解析，避免闪烁；缺失或意外留空的词典键自动回退至 `locales/en.json`。
+  - **新增语言包扩展清单（仅需 3 步）**：
+    1. 在 `locales/` 新增 `<code >.json`（以 `locales/en.json` 为模板，保持同结构扁平 key 与 `{var}` 占位符一致，如 `ja.json`、`zh-TW.json`）。
+    2. 在 `lib/i18n/config.ts` 的 `SUPPORTED_LOCALES` 追加元数据（`code`、`bcp47`、`nativeLabel`、`shortLabel`、`defaultCurrency`、`matchPrefixes`；按前缀长度降序匹配，区域变体如 `zh-tw` / `zh-hant` 自动优先于 `zh`）。
+    3. 在 `lib/i18n/messages.ts` 的 `LOADERS` 注册对应的动态 `import()`（`Record<SupportedLocale, ...>` 提供编译期漏配检查）。
+    - 完成以上 3 步后，设置页「界面语言」选项、登录/引导页 `LanguageSwitch`（≥3 语种自动切换为下拉菜单）、SSR `Accept-Language` 解析、客户端 `navigator.languages` 匹配及 API 校验均自动生效，无需改动业务页面。
   - 默认只读继承 TeslaMate `settings` 表的 `unit_of_length`、`unit_of_temperature`、`unit_of_pressure`（缺失时按 `mi→psi`/`km→bar` 兜底），支持在设置页覆写并即时生效；时间与数字统一使用原生 `Intl.DateTimeFormat` / `Intl.NumberFormat`。
 - **双引擎多地图源切换（`components/maps/`）**：
   - 所有后端 API 与数据库查询严格保持原始 WGS-84 坐标；仅在 `AmapCanvas.tsx` / `AmapTripMap.tsx` 内部执行 `WGS-84 → GCJ-02` 偏移转换。

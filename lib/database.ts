@@ -654,13 +654,16 @@ export async function getTrips(carId?: number): Promise<Trip[]> {
   return result.rows
 }
 
+export type TripSortOrder = 'newest' | 'longest' | 'oldest'
+
 // 分页获取行程列表
 export async function getTripsPaginated(
   page: number = 1,
   limit: number = 10,
   carId?: number,
   range?: { start: Date | null; end: Date | null },
-  city?: string
+  city?: string,
+  sort: TripSortOrder = 'newest'
 ): Promise<PaginatedTrips> {
   // 构建时返回空数据
   if (process.env.SKIP_DB_CONNECTION === 'true') {
@@ -675,6 +678,12 @@ export async function getTripsPaginated(
 
   const offset = (page - 1) * limit
   const normalizedCity = city?.trim() || ''
+  const orderBySql =
+    sort === 'longest'
+      ? 'd.distance DESC NULLS LAST, d.start_date DESC, d.id DESC'
+      : sort === 'oldest'
+        ? 'd.start_date ASC, d.id ASC'
+        : 'd.start_date DESC, d.id DESC'
 
   // 组装公共筛选条件，先分页 drives 再按主键关联 addresses/geofences/positions
   let filterSql = ''
@@ -718,7 +727,7 @@ export async function getTripsPaginated(
       SELECT d.*
       FROM drives d${cityJoinSql}
       WHERE d.end_date IS NOT NULL${filterSql}
-      ORDER BY d.start_date DESC
+      ORDER BY ${orderBySql}
       LIMIT $${limitIndex} OFFSET $${offsetIndex}
     )
     SELECT 
@@ -764,7 +773,7 @@ export async function getTripsPaginated(
     LEFT JOIN geofences end_geofence ON d.end_geofence_id = end_geofence.id
     LEFT JOIN positions start_pos ON start_pos.id = d.start_position_id
     LEFT JOIN positions end_pos ON end_pos.id = d.end_position_id
-    ORDER BY d.start_date DESC
+    ORDER BY ${orderBySql}
   `
 
   const [countResult, result] = await Promise.all([
