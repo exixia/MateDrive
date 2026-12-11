@@ -115,13 +115,19 @@ export default function SettingsPage() {
 
   const [logoutConfirm, setLogoutConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<{ key?: string; raw?: string } | null>(null)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg)
+    setToast({ raw: msg })
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => setToast(''), 2600)
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600)
+  }, [])
+
+  const showToastKey = useCallback((key: string) => {
+    setToast({ key })
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToast(null), 2600)
   }, [])
 
   const applyLoadedSettings = useCallback(
@@ -218,7 +224,7 @@ export default function SettingsPage() {
 
   async function savePayload(
     body: Record<string, unknown>,
-    successText: string
+    success: string | { key: string }
   ): Promise<{ ok: boolean; data?: any }> {
     setSaving(true)
     try {
@@ -235,10 +241,14 @@ export default function SettingsPage() {
       if (data.resolvedPreferences) {
         await applyPreferencesSnapshot(data.resolvedPreferences as PreferencesSnapshot)
       }
-      showToast(successText)
+      if (typeof success === 'string') {
+        showToast(success)
+      } else {
+        showToastKey(success.key)
+      }
       return { ok: true, data }
     } catch {
-      showToast(t('common.saveFailedNetwork'))
+      showToastKey('common.saveFailedNetwork')
       return { ok: false }
     } finally {
       setSaving(false)
@@ -249,7 +259,7 @@ export default function SettingsPage() {
     patch: Partial<StoredPreferencesConfig>,
     toastKey = 'settings.prefsSaved'
   ) {
-    await savePayload({ preferences: patch }, t(toastKey))
+    await savePayload({ preferences: patch }, { key: toastKey })
   }
 
   const currentGeoRules: TariffSegment[] = selectedGeoId ? tariffRules[selectedGeoId] || [] : []
@@ -454,34 +464,35 @@ export default function SettingsPage() {
   const showAmapForm = !amapLoaded ? false : !amapConfigured || amapEditing
   const localeDefaultCurrency = getLocaleMeta(locale).defaultCurrency
   const selectClass =
-    'max-w-[58%] truncate rounded-lg px-2.5 py-1.5 text-[12px] outline-none ink-primary disabled:opacity-50'
+    'min-h-[42px] max-w-[60%] truncate rounded-lg px-3 py-2 text-[15px] outline-none ink-primary disabled:opacity-50'
+  const toastMessage = toast ? (toast.key ? t(toast.key) : toast.raw || '') : ''
 
   return (
     <div className="page-enter">
       <SecondaryTopBar title={t('settings.title')} fallbackHref="/" />
 
-      {toast ? (
+      {toastMessage ? (
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12px] font-medium"
+          className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-1.5 text-[13px] font-medium"
           style={{ background: 'var(--toast-bg)', color: 'var(--toast-ink)' }}
         >
-          {toast}
+          {toastMessage}
         </div>
       ) : null}
 
       <div className="px-6 pb-12 pt-2">
         {/* 1. 语言与单位（持久化于 /app/data/config.json，保存后即时生效） */}
         <section className="py-5 hairline-b">
-          <div className="mb-3.5">
-            <h2 className="text-[14px] font-semibold ink-primary">{t('settings.prefsTitle')}</h2>
-            <p className="mt-0.5 text-[12px] ink-muted">{t('settings.prefsDesc')}</p>
+          <div className="mb-4">
+            <h2 className="text-[16px] font-semibold ink-primary">{t('settings.prefsTitle')}</h2>
+            <p className="mt-1 text-[13px] ink-muted">{t('settings.prefsDesc')}</p>
           </div>
 
-          <div className="space-y-3 text-[12px]">
+          <div className="space-y-4 text-[15px]">
             {/* 界面语言 */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex min-h-[44px] items-center justify-between gap-3">
               <label htmlFor="pref-locale" className="ink-secondary">
                 {t('settings.language')}
               </label>
@@ -503,7 +514,7 @@ export default function SettingsPage() {
             </div>
 
             {/* 里程与能耗 */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex min-h-[44px] items-center justify-between gap-3">
               <label htmlFor="pref-distance" className="ink-secondary">
                 {t('settings.distanceUnit')}
               </label>
@@ -526,7 +537,7 @@ export default function SettingsPage() {
             </div>
 
             {/* 温度 */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex min-h-[44px] items-center justify-between gap-3">
               <label htmlFor="pref-temp" className="ink-secondary">
                 {t('settings.tempUnit')}
               </label>
@@ -549,8 +560,8 @@ export default function SettingsPage() {
             </div>
 
             {/* 货币符号 */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
+            <div className="space-y-2.5">
+              <div className="flex min-h-[44px] items-center justify-between gap-3">
                 <label htmlFor="pref-currency" className="ink-secondary">
                   {t('settings.currency')}
                 </label>
@@ -592,7 +603,7 @@ export default function SettingsPage() {
                     value={customCurrencyDraft}
                     onChange={(event) => setCustomCurrencyDraft(event.target.value)}
                     placeholder={t('settings.currencyCustomPlaceholder')}
-                    className="w-28 rounded-lg px-2.5 py-1.5 text-[12px] outline-none ink-primary"
+                    className="min-h-[40px] w-32 rounded-lg px-3 py-1.5 text-[15px] outline-none ink-primary"
                     style={{ background: 'var(--surface-tint)' }}
                   />
                   <button
@@ -601,7 +612,7 @@ export default function SettingsPage() {
                     onClick={() =>
                       handleUpdatePreference({ currency: customCurrencyDraft.trim() })
                     }
-                    className="btn-primary min-h-[32px] rounded-full px-3.5 py-1 text-[12px] font-medium active:opacity-80 disabled:opacity-50"
+                    className="btn-primary min-h-[40px] rounded-full px-4 py-1.5 text-[14px] font-medium active:opacity-80 disabled:opacity-50"
                   >
                     {t('common.save')}
                   </button>
@@ -610,7 +621,7 @@ export default function SettingsPage() {
             </div>
 
             {/* 日期与时间 */}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex min-h-[44px] items-center justify-between gap-3">
               <label htmlFor="pref-time" className="ink-secondary">
                 {t('settings.timeFormat')}
               </label>
@@ -632,15 +643,15 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* 2. 地图源切换（全球免费 CARTO / 高德地图） */}
+        {/* 2. 地图源切换（全球免费 OpenStreetMap / 高德地图） */}
         <section className="py-5 hairline-b">
-          <div className="mb-3">
-            <h2 className="text-[14px] font-semibold ink-primary">
+          <div className="mb-3.5">
+            <h2 className="text-[16px] font-semibold ink-primary">
               {t('settings.mapSourceTitle')}
             </h2>
-            <p className="mt-0.5 text-[12px] ink-muted">{t('settings.mapSourceDesc')}</p>
+            <p className="mt-1 text-[13px] ink-muted">{t('settings.mapSourceDesc')}</p>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {(
               [
                 { value: 'osm' as MapProvider, label: t('settings.mapOsm') },
@@ -661,7 +672,7 @@ export default function SettingsPage() {
                       'settings.mapSourceSaved'
                     )
                   }}
-                  className={`min-h-[40px] rounded-lg border px-3 py-2 text-left text-[12px] font-medium transition-colors active:opacity-70 ${
+                  className={`min-h-[46px] rounded-lg border px-3.5 py-2.5 text-left text-[15px] font-medium transition-colors active:opacity-70 ${
                     active ? 'ink-primary' : 'ink-secondary'
                   }`}
                   style={{
@@ -681,9 +692,9 @@ export default function SettingsPage() {
           <section className="py-5 hairline-b">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-[14px] font-semibold ink-primary">{t('settings.amapTitle')}</h2>
+                <h2 className="text-[16px] font-semibold ink-primary">{t('settings.amapTitle')}</h2>
                 <p
-                  className="mt-0.5 text-[12px]"
+                  className="mt-1 text-[13px]"
                   style={{ color: amapConfigured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
                 >
                   {amapConfigured
@@ -790,15 +801,15 @@ export default function SettingsPage() {
         <section className="py-5 hairline-b">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-[14px] font-semibold ink-primary">{t('settings.tariffTitle')}</h2>
-              <p className="mt-0.5 text-[12px] ink-muted">{t('settings.tariffDesc')}</p>
+              <h2 className="text-[16px] font-semibold ink-primary">{t('settings.tariffTitle')}</h2>
+              <p className="mt-1 text-[13px] ink-muted">{t('settings.tariffDesc')}</p>
             </div>
             {geofences.length > 0 ? (
               <select
                 aria-label={t('settings.tariffSelectGeoAria')}
                 value={selectedGeoId}
                 onChange={(event) => setSelectedGeoId(event.target.value)}
-                className="max-w-[148px] truncate rounded-full px-3 py-1.5 text-[12px] font-medium outline-none ink-primary"
+                className="min-h-[40px] max-w-[164px] truncate rounded-full px-3.5 py-1.5 text-[14px] font-medium outline-none ink-primary"
                 style={{ background: 'var(--surface-tint)' }}
               >
                 {geofences.map((geo) => {
@@ -815,11 +826,11 @@ export default function SettingsPage() {
           </div>
 
           {geofences.length === 0 ? (
-            <p className="text-[12px] ink-muted">{t('settings.tariffNoGeo')}</p>
+            <p className="text-[13px] ink-muted">{t('settings.tariffNoGeo')}</p>
           ) : (
-            <div className="space-y-2.5 text-[12px] tabular-nums">
+            <div className="space-y-2.5 text-[13px] tabular-nums">
               {currentGeoRules.length === 0 ? (
-                <p className="py-1 text-[12px] ink-muted">{t('settings.tariffEmpty')}</p>
+                <p className="py-1 text-[13px] ink-muted">{t('settings.tariffEmpty')}</p>
               ) : (
                 currentGeoRules.map((rule, idx) => (
                   <div key={rule.id} className="flex items-center gap-1.5">
@@ -924,9 +935,9 @@ export default function SettingsPage() {
         <section className="py-5 hairline-b">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold ink-primary">{t('settings.dbTitle')}</h2>
+              <h2 className="text-[16px] font-semibold ink-primary">{t('settings.dbTitle')}</h2>
               <p
-                className="mt-0.5 truncate text-[12px] tabular-nums"
+                className="mt-1 truncate text-[13px] tabular-nums"
                 style={{ color: dbInfo.configured ? 'var(--accent-green-text)' : 'var(--ink-muted)' }}
               >
                 {dbInfo.configured
@@ -1059,19 +1070,19 @@ export default function SettingsPage() {
 
         {/* 6. 车型底图版本指定 */}
         {cars.length > 0 ? (
-          <section className="py-4 text-[14px] hairline-b">
+          <section className="py-4 text-[15px] hairline-b">
             <button
               type="button"
               onClick={() => setModelExpanded((open) => !open)}
-              className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
+              className="flex min-h-[44px] w-full items-center justify-between py-1.5 text-left"
             >
               <span className="font-medium ink-primary">{t('settings.carModelTitle')}</span>
-              <span className="text-[12px] ink-muted">
+              <span className="text-[13px] ink-muted">
                 {modelExpanded ? t('common.collapse') : t('settings.carModelAdjust')}
               </span>
             </button>
             {modelExpanded ? (
-              <div className="space-y-3 pt-3 text-[12px]">
+              <div className="space-y-3.5 pt-3 text-[15px]">
                 {cars.map((car) => {
                   const currentOverride = modelOverrides[String(car.id)] || ''
                   const inferred = inferCarModel(
@@ -1083,14 +1094,14 @@ export default function SettingsPage() {
                   )
                   const carName = car.name || t('common.vehicleFallback', { id: car.id })
                   return (
-                    <div key={car.id} className="flex items-center justify-between gap-3">
+                    <div key={car.id} className="flex min-h-[42px] items-center justify-between gap-3">
                       <span className="truncate ink-secondary">{carName}</span>
                       <select
                         value={currentOverride}
                         disabled={saving}
                         aria-label={t('settings.carModelAria', { car: carName })}
                         onChange={(event) => handleModelOverrideChange(car.id, event.target.value)}
-                        className="rounded-lg px-2.5 py-1.5 outline-none ink-primary disabled:opacity-50"
+                        className="min-h-[40px] rounded-lg px-3 py-1.5 text-[15px] outline-none ink-primary disabled:opacity-50"
                         style={{ background: 'var(--surface-tint)' }}
                       >
                         <option value="">
@@ -1111,14 +1122,14 @@ export default function SettingsPage() {
         ) : null}
 
         {/* 7. 修改登录密码（可折叠） */}
-        <section className="py-4 text-[14px] hairline-b">
+        <section className="py-4 text-[15px] hairline-b">
           <button
             type="button"
             onClick={() => setPwdExpanded((open) => !open)}
-            className="flex min-h-[36px] w-full items-center justify-between py-1.5 text-left"
+            className="flex min-h-[44px] w-full items-center justify-between py-1.5 text-left"
           >
             <span className="font-medium ink-primary">{t('settings.pwdTitle')}</span>
-            <span className="text-[12px] ink-muted">
+            <span className="text-[13px] ink-muted">
               {pwdExpanded ? t('common.collapse') : t('settings.pwdAction')}
             </span>
           </button>

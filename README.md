@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/screenshots/hero-banner.jpg" alt="MateDrive Hero Banner" width="100%" />
+  <img src="docs/screenshots/hero-banner-en.png" alt="MateDrive Hero Banner" width="100%" />
   <h1>MateDrive</h1>
   <p><strong>A minimalist, mobile-first companion dashboard for self-hosted <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a>.</strong></p>
   <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a></p>
@@ -20,7 +20,7 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/showcase-light.jpg" alt="MateDrive Mobile UI Showcase" width="100%" />
+  <img src="docs/screenshots/showcase-light-en.png" alt="MateDrive Mobile UI Showcase" width="100%" />
 </p>
 
 <details>
@@ -29,22 +29,22 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 <table>
   <tr>
     <td align="center" width="25%">
-      <img src="docs/screenshots/01-home-light.png" alt="Home (Light)" width="210" />
+      <img src="docs/screenshots/en/01-home-light.png" alt="Home (Light)" width="210" />
       <br />
       <sub><b>Home (Light)</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/07-home-dark.png" alt="Home (Dark)" width="210" />
+      <img src="docs/screenshots/en/07-home-dark.png" alt="Home (Dark)" width="210" />
       <br />
       <sub><b>Home (Dark)</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/02-charges-light.png" alt="Charging Summary" width="210" />
+      <img src="docs/screenshots/en/02-charges-light.png" alt="Charging Summary" width="210" />
       <br />
       <sub><b>Charging Summary</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/03-charge-detail-light.png" alt="Charge Detail & TOU Cost" width="210" />
+      <img src="docs/screenshots/en/03-charge-detail-light.png" alt="Charge Detail & TOU Cost" width="210" />
       <br />
       <sub><b>Charge Detail &amp; TOU Cost</b></sub>
     </td>
@@ -53,17 +53,17 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/04-analytics-light.png" alt="Efficiency & Driving Analytics" width="210" />
+      <img src="docs/screenshots/en/04-analytics-light.png" alt="Efficiency & Driving Analytics" width="210" />
       <br />
       <sub><b>Efficiency &amp; Analytics</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/05-footprint-light.png" alt="Full-Screen Footprint Map" width="210" />
+      <img src="docs/screenshots/en/05-footprint-light.png" alt="Full-Screen Footprint Map" width="210" />
       <br />
       <sub><b>Full-Screen Footprint</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/06-trip-detail-light.png" alt="Trip Detail & Route" width="210" />
+      <img src="docs/screenshots/en/06-trip-detail-light.png" alt="Trip Detail & Route" width="210" />
       <br />
       <sub><b>Trip Detail &amp; Route</b></sub>
     </td>

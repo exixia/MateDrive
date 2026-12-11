@@ -259,7 +259,7 @@ export default function HomePage() {
               </h1>
             )}
           </div>
-          <p className="mt-0.5 truncate text-[12px] ink-muted">
+          <p className="mt-0.5 truncate text-[13px] ink-muted">
             {subtitleParts.length > 0 ? subtitleParts.join(' · ') : t('home.loadingCar')}
           </p>
         </div>
@@ -313,11 +313,11 @@ export default function HomePage() {
           <div className="text-right">
             <div className="tabular-nums text-[32px] font-semibold leading-none tracking-[-0.03em] ink-primary">
               {rangeDisplay == null ? '—' : rangeDisplay}
-              <span className="ml-1 text-[12px] font-normal ink-secondary">{distanceUnit}</span>
+              <span className="ml-1 text-[13px] font-normal ink-secondary">{distanceUnit}</span>
             </div>
             <Link
               href="/charges?tab=health"
-              className="mt-1.5 inline-flex items-center gap-0.5 text-[12px] tabular-nums ink-muted active:opacity-60"
+              className="mt-1.5 inline-flex items-center gap-0.5 text-[13px] tabular-nums ink-muted active:opacity-60"
             >
               <span>
                 {status?.batteryHealthPct != null
@@ -369,7 +369,7 @@ export default function HomePage() {
                 onClick={() =>
                   setTireStripOpenCarId((prev) => (prev === carId ? null : carId))
                 }
-                className="inline-flex min-h-[36px] items-center gap-1.5 px-2 text-[12px] font-medium tabular-nums active:opacity-70"
+                className="inline-flex min-h-[36px] items-center gap-1.5 px-2 text-[13px] font-medium tabular-nums active:opacity-70"
                 style={{ color: 'var(--accent-red-text)' }}
               >
                 <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -400,7 +400,7 @@ export default function HomePage() {
                         >
                           {formatPressure(tire.value)}
                         </div>
-                        <div className="mt-0.5 text-[12px] ink-muted">
+                        <div className="mt-0.5 text-[13px] ink-muted">
                           {tire.label} {pressureUnit}
                         </div>
                       </div>
@@ -418,7 +418,7 @@ export default function HomePage() {
         {showUpdatePill && versionInfo?.latestVersion ? (
           <div className="mb-2.5 flex justify-center">
             <div
-              className="inline-flex max-w-full items-center gap-1 rounded-full py-1 pl-3.5 pr-1 text-[12px] tabular-nums"
+              className="inline-flex max-w-full items-center gap-1 rounded-full py-1 pl-3.5 pr-1 text-[13px] tabular-nums"
               style={{ background: 'var(--surface-tint)' }}
             >
               <a
@@ -446,12 +446,12 @@ export default function HomePage() {
             </div>
           </div>
         ) : null}
-        <p className="mb-2.5 text-center text-[11px] tabular-nums ink-muted opacity-75">
+        <p className="mb-2.5 text-center text-[13px] tabular-nums ink-muted opacity-80">
           {updatedClock && updatedClock !== '—'
             ? t('home.updatedAt', { time: updatedClock })
             : t('home.tapToRefresh')}
         </p>
-        <div className="flex items-center justify-between pt-3.5 text-[12px] tabular-nums ink-muted hairline-t">
+        <div className="flex items-center justify-between pt-3.5 text-[13px] tabular-nums ink-muted hairline-t">
           <span>
             {t('home.odometer', {
               value:

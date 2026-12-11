@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/screenshots/hero-banner.jpg" alt="MateDrive Hero Banner" width="100%" />
+  <img src="docs/screenshots/hero-banner-cn.png" alt="MateDrive Hero Banner" width="100%" />
   <h1>MateDrive</h1>
   <p><strong>面向自托管 <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a> 的极简移动端辅助看板。</strong></p>
   <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a></p>
@@ -20,7 +20,7 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
 ## 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/showcase-light.jpg" alt="MateDrive 移动端界面总览" width="100%" />
+  <img src="docs/screenshots/showcase-light-cn.png" alt="MateDrive 移动端界面总览" width="100%" />
 </p>
 
 <details>

@@ -71,7 +71,7 @@ export default function Stat({
 
   return (
     <div className={`${alignClass} ${className}`}>
-      <div className="text-[12px] ink-muted">{label}</div>
+      <div className="text-[13px] ink-muted">{label}</div>
       <div
         className="mt-1 text-[22px] font-semibold leading-tight tracking-[-0.02em] ink-primary"
         style={accentColor ? { color: accentColor } : undefined}
@@ -79,7 +79,7 @@ export default function Stat({
         {value}
         {unit ? (
           <span
-            className={`ml-0.5 text-[12px] font-normal ${inheritUnitColor ? '' : 'ink-muted'}`}
+            className={`ml-0.5 text-[13px] font-normal ${inheritUnitColor ? '' : 'ink-muted'}`}
           >
             {unit}
           </span>

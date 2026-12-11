@@ -201,7 +201,7 @@ export default function AnalyticsPage() {
       <section className="mt-5 pb-5 hairline-b">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-[16px] font-semibold ink-primary">{t('analytics.tempAndEff')}</h2>
-          <div className="flex items-center gap-3 text-[12px] ink-muted">
+          <div className="flex items-center gap-3 text-[13px] ink-muted">
             <span className="inline-flex items-center gap-1">
               <i className="inline-block h-2 w-2 rounded-full" style={{ background: 'var(--accent-sky)' }} />
               {t('analytics.legendEff')}
@@ -213,7 +213,7 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        <p className="mb-3 text-[12px] tabular-nums ink-secondary">
+        <p className="mb-3 text-[13px] tabular-nums ink-secondary">
           {selBucket.trips > 0 ? (
             <>
               {tPlural('analytics.bucketSummary', selBucket.trips, { label: selBucket.displayLabel })}
@@ -233,26 +233,26 @@ export default function AnalyticsPage() {
           )}
         </p>
 
-        <svg viewBox="0 0 320 120" className="w-full" fill="none" role="img" aria-label={t('analytics.chartAria')}>
+        <svg viewBox="0 0 320 124" className="w-full" fill="none" role="img" aria-label={t('analytics.chartAria')}>
           {/* 左 Y 轴 */}
-          <text x="27" y={plotTop + 4} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
+          <text x="27" y={plotTop + 4} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
             {maxWh}
           </text>
-          <text x="27" y={(plotTop + plotBottom) / 2 + 3} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
+          <text x="27" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
             {Math.round(maxWh / 2)}
           </text>
-          <text x="27" y={plotBottom + 2} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
+          <text x="27" y={plotBottom + 2.5} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
             0
           </text>
 
           {/* 右 Y 轴（续航达成率 %） */}
-          <text x="291" y={plotTop + 4} textAnchor="start" fill="var(--accent-green-text)" fontSize="10">
+          <text x="291" y={plotTop + 4} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
             {maxRate}%
           </text>
-          <text x="291" y={(plotTop + plotBottom) / 2 + 3} textAnchor="start" fill="var(--accent-green-text)" fontSize="10">
+          <text x="291" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
             {Math.round((minRate + maxRate) / 2)}%
           </text>
-          <text x="291" y={plotBottom + 2} textAnchor="start" fill="var(--accent-green-text)" fontSize="10">
+          <text x="291" y={plotBottom + 2.5} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
             {minRate}%
           </text>
 
@@ -294,10 +294,10 @@ export default function AnalyticsPage() {
                 />
                 <text
                   x={centerX}
-                  y="113"
+                  y="115"
                   textAnchor="middle"
                   fill={isSel ? 'var(--ink-primary)' : 'var(--ink-muted)'}
-                  fontSize="9.5"
+                  fontSize="10.5"
                   fontWeight={isSel ? '600' : '400'}
                 >
                   {bucket.displayLabel}
@@ -338,7 +338,7 @@ export default function AnalyticsPage() {
           <div>
             <h2 className="text-[16px] font-semibold ink-primary">{t('analytics.drivingTitle')}</h2>
             {driving && driving.scoredTrips > 0 ? (
-              <p className="mt-0.5 text-[12px] tabular-nums ink-muted">
+              <p className="mt-0.5 text-[13px] tabular-nums ink-muted">
                 {tPlural('analytics.scoredTrips', driving.scoredTrips)}
               </p>
             ) : null}
@@ -350,7 +350,7 @@ export default function AnalyticsPage() {
             >
               {driving?.overall != null ? driving.overall : '—'}
             </span>
-            <span className="ml-1 text-[12px] ink-muted">
+            <span className="ml-1 text-[13px] ink-muted">
               {driving?.overall != null
                 ? t('analytics.scoreSuffix', { tag: t(scoreTagKey(driving.overall)) })
                 : t('analytics.noScoreSamples')}
@@ -358,10 +358,10 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        <div className="mb-2 space-y-3 pb-2">
+        <div className="mb-2 space-y-3.5 pb-2">
           {scoreDims.map((dim) => (
-            <div key={dim.name} className="flex items-center gap-3 text-[14px] tabular-nums">
-              <span className="w-16 shrink-0 text-[12px] ink-secondary">{dim.name}</span>
+            <div key={dim.name} className="flex items-center gap-3 text-[15px] tabular-nums">
+              <span className="w-20 shrink-0 text-[14px] ink-secondary">{dim.name}</span>
               <div
                 className="h-1.5 flex-1 overflow-hidden rounded-full"
                 style={{ background: 'var(--surface-tint)' }}
@@ -375,11 +375,11 @@ export default function AnalyticsPage() {
                   }}
                 />
               </div>
-              <span className="w-7 text-right text-[14px] font-medium ink-primary">{dim.val ?? '—'}</span>
+              <span className="w-8 text-right text-[15px] font-medium ink-primary">{dim.val ?? '—'}</span>
             </div>
           ))}
           {driving && driving.scoredTrips === 0 ? (
-            <p className="pt-1 text-[12px] ink-muted">{t('analytics.scoreHint')}</p>
+            <p className="pt-1 text-[13px] ink-muted">{t('analytics.scoreHint')}</p>
           ) : null}
         </div>
 
@@ -392,15 +392,15 @@ export default function AnalyticsPage() {
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">
-                <div className="text-[14px] font-medium ink-primary">
+                <div className="text-[15px] font-medium ink-primary">
                   {t('analytics.mostEfficient')}
                 </div>
-                <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
+                <div className="mt-0.5 truncate text-[13px] tabular-nums ink-muted">
                   {mostEfficient.startAddress} → {mostEfficient.endAddress} ·{' '}
                   {formatDistanceWithUnit(mostEfficient.distanceKm, 1)}
                 </div>
               </div>
-              <div className="shrink-0 text-[12px] font-medium tabular-nums ink-primary">
+              <div className="shrink-0 text-[13px] font-medium tabular-nums ink-primary">
                 {mostEfficient.whPerKm != null
                   ? `${formatEfficiencyWithUnit(mostEfficient.whPerKm)} ›`
                   : `${t('common.view')} ›`}
@@ -415,13 +415,13 @@ export default function AnalyticsPage() {
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">
-                <div className="text-[14px] font-medium ink-primary">{t('analytics.longest')}</div>
-                <div className="mt-0.5 truncate text-[12px] tabular-nums ink-muted">
+                <div className="text-[15px] font-medium ink-primary">{t('analytics.longest')}</div>
+                <div className="mt-0.5 truncate text-[13px] tabular-nums ink-muted">
                   {longest.startAddress} → {longest.endAddress}
                   {longest.whPerKm != null ? ` · ${formatEfficiencyWithUnit(longest.whPerKm)}` : ''}
                 </div>
               </div>
-              <div className="shrink-0 text-[12px] font-medium tabular-nums ink-primary">
+              <div className="shrink-0 text-[13px] font-medium tabular-nums ink-primary">
                 {formatDistanceWithUnit(longest.distanceKm, 1)} ›
               </div>
             </Link>
