@@ -1,75 +1,97 @@
-# MateDrive
+<div align="center">
+  <img src="docs/screenshots/hero-banner.jpg" alt="MateDrive Hero Banner" width="100%" />
+  <h1>MateDrive</h1>
+  <p><strong>A minimalist, mobile-first companion dashboard for self-hosted <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a>.</strong></p>
+  <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a></p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+    <a href="https://github.com/exixia/matedrive/pkgs/container/matedrive"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="Docker" /></a>
+    <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" alt="Next.js 16" /></a>
+    <img src="https://img.shields.io/badge/TeslaMate%20DB-100%25%20Read--Only-10B981" alt="Read-Only DB" />
+  </p>
+</div>
 
-MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端面板，直连现有 TeslaMate PostgreSQL 数据库（**对 TeslaMate 原表 100% 只读零侵入**），采用极简无框画廊风格与明暗双主题设计，支持**零 `.env` 一键部署 + 网页两步初始化引导**以及 PWA 主屏幕安装。
+---
 
-> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，升级至 Next.js 16 + React 19，重绘全部移动端页面与交互，并新增零 `.env` 本地持久化配置、两步引导初始化、动态车漆着色、充电 AC/DC 汇总与峰谷电价、温度-能耗分析、足迹飞线/热力双模式、轻量级 GitHub 版本检测与完整 PWA 体验。
+MateDrive connects directly to your existing TeslaMate PostgreSQL database (**100% read-only and non-intrusive to TeslaMate tables**). Built with a clean, frameless gallery aesthetic, light/dark themes, and full PWA support, it offers **zero-`.env` deployment** with a 2-step web setup wizard and **API-key-free global maps** out of the box.
 
-## 界面预览
+> **Open-Source Attribution**: Deeply refactored and expanded from [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT License). Upgraded to Next.js 16 + React 19 with completely redesigned mobile UI/UX, zero-`.env` local encrypted configuration, 2-step onboarding, dynamic vehicle paint rendering, AC/DC charging breakdown & time-of-use (TOU) electricity pricing, temperature-efficiency analytics, animated footprint arcs & heatmaps, bilingual i18n, automatic unit localization, dual map engines, lightweight update notifications, and full PWA experience.
 
-> 截图均为 iPhone 14 Pro（`393×852`）移动端实机视口效果，地图与地点已做示例脱敏处理。
+## Screenshots
 
+<p align="center">
+  <img src="docs/screenshots/showcase-light.jpg" alt="MateDrive Mobile UI Showcase" width="100%" />
+</p>
+
+<details>
+<summary><b>View individual full-resolution screenshots (iPhone 14 Pro viewport, anonymized)</b></summary>
+<br />
 <table>
   <tr>
     <td align="center" width="25%">
-      <img src="docs/screenshots/01-home-light.png" alt="车况主页（浅色）" width="210" />
+      <img src="docs/screenshots/01-home-light.png" alt="Home (Light)" width="210" />
       <br />
-      <sub><b>车况主页（浅色）</b></sub>
+      <sub><b>Home (Light)</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/07-home-dark.png" alt="车况主页（深色）" width="210" />
+      <img src="docs/screenshots/07-home-dark.png" alt="Home (Dark)" width="210" />
       <br />
-      <sub><b>车况主页（深色）</b></sub>
+      <sub><b>Home (Dark)</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/02-charges-light.png" alt="充电汇总与记录" width="210" />
+      <img src="docs/screenshots/02-charges-light.png" alt="Charging Summary" width="210" />
       <br />
-      <sub><b>充电汇总与记录</b></sub>
+      <sub><b>Charging Summary</b></sub>
     </td>
     <td align="center" width="25%">
-      <img src="docs/screenshots/03-charge-detail-light.png" alt="充电详情与峰谷电费" width="210" />
+      <img src="docs/screenshots/03-charge-detail-light.png" alt="Charge Detail & TOU Cost" width="210" />
       <br />
-      <sub><b>充电详情与峰谷电费</b></sub>
+      <sub><b>Charge Detail &amp; TOU Cost</b></sub>
     </td>
   </tr>
 </table>
-
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/04-analytics-light.png" alt="温度与能耗分析" width="210" />
+      <img src="docs/screenshots/04-analytics-light.png" alt="Efficiency & Driving Analytics" width="210" />
       <br />
-      <sub><b>温度与能耗分析</b></sub>
+      <sub><b>Efficiency &amp; Analytics</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/05-footprint-light.png" alt="全屏行车足迹" width="210" />
+      <img src="docs/screenshots/05-footprint-light.png" alt="Full-Screen Footprint Map" width="210" />
       <br />
-      <sub><b>全屏行车足迹</b></sub>
+      <sub><b>Full-Screen Footprint</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/06-trip-detail-light.png" alt="行程详情与轨迹" width="210" />
+      <img src="docs/screenshots/06-trip-detail-light.png" alt="Trip Detail & Route" width="210" />
       <br />
-      <sub><b>行程详情与轨迹</b></sub>
+      <sub><b>Trip Detail &amp; Route</b></sub>
     </td>
   </tr>
 </table>
+</details>
 
-## 核心特性
+## Key Features
 
-- **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
-- **车况主页与动态车漆**：根据 TeslaMate `exterior_color` 与车型字段匹配本地去底 2D 车型图并叠加三段金属漆质感；支持五格分段电池条、驻车掉电感知、胎压异常静默提醒（正常时隐藏，偏低时醒目展开四轮数据）与多车切换。
-- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；详情页提供可拖动双轴功率/电量曲线与时间刻度；支持基于 TeslaMate 地理围栏配置峰谷分时电价、手动补录费用，以及高电量样本反推电池健康衰减趋势。
-- **温度与能耗分析**：过滤短途噪点统计 6 个温区（`<-10°` 至 `>30°`）的平均能耗（Wh/km）与续航达成率（%），汇总四维驾驶评分及周期亮点行程。
-- **全屏行车足迹**：结合高德地图提供「城市足迹（流动跨城飞线 + 中心枢纽光环）」与「轨迹热力（城市对数热力光晕 + 发光橙色走廊）」双模式，底部可上拉行程抽屉支持城市快捷筛选与分页加载。
-- **零 `.env` 启动与安全隔离**：
-  - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
-  - 高德 JS API Key、安全密钥与 Web 服务 Key 使用 AES-256-GCM 加密存储，安全密钥由服务端 `/_AMapService/*` 代理注入，绝不暴露给浏览器；
-  - 首页在有新 Release 时自动给出可忽略的轻量更新胶囊（服务端缓存 6 小时，3 秒超时静默降级）。
+- **Minimalist Gallery UI & Dual-Theme PWA**: Frameless layout separated by hairline dividers with WCAG AA calibrated light and dark themes. Supports iOS/Android home screen installation with synchronized status bar colors and an offline fallback page (sensitive APIs and auth routes are never cached).
+- **Live Vehicle Overview & Dynamic Paint**: Matches local 2D vehicle artwork to TeslaMate's `exterior_color` and model data with layered metallic paint shading. Includes a 5-segment color-coded battery bar, current parking drain indicator, silent low-TPMS alert (hidden when normal, expands all 4 tires when low), and multi-vehicle switching.
+- **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive dual-axis power/SoC curves, geofence-based time-of-use (TOU) electricity pricing, manual cost entry, and battery degradation trend estimation from high-SoC samples.
+- **Temperature & Efficiency Analytics**: Filters short-trip noise to analyze average consumption and rated range efficiency across 6 temperature bands (`<-10°C` to `>30°C`, automatically converted for `°F`), paired with 4-axis driving scores and period highlights.
+- **Dual Map Engines (Global Keyless + AMap)**:
+  - **Global Free Map (Default)**: Powered by Leaflet + CARTO/OpenStreetMap (`Dark Matter` / `Positron` auto-synced with theme) — **zero API key required**;
+  - **AMap / Gaode (Optional for Mainland China)**: Built-in `WGS-84 → GCJ-02` isolation and server-side security key proxy (`/_AMapService/*`);
+  - Supports both **City Footprints** (animated flight arcs + hub pulse) and **Trajectory Heatmap** (logarithmic city glow + amber corridor lines), plus an expandable trip drawer.
+- **Bilingual i18n & Smart Unit Localization**: Seamless `English / 简体中文` switching without URL prefixes. Automatically inherits distance (`km` / `mi`), temperature (`°C` / `°F`), and tire pressure (`bar` / `psi`) units from TeslaMate's `settings` table, with manual overrides in Settings alongside currency symbols (`$` / `€` / `£` / `¥` / custom) and 12h/24h time formats.
+- **Zero-`.env` Deployment & Security**:
+  - Mount `/app/data` and start immediately—no `.env` file needed. Generates a local `.secret` key on first boot, enforces password change from the initial `matedrive` password, and guides you through PostgreSQL setup with built-in connection testing and hot-reload (no container restart needed);
+  - All sensitive credentials are encrypted at rest with **AES-256-GCM**;
+  - Subtle, dismissible update pill on the home screen when a newer GitHub release is available (6-hour server cache, 3-second timeout with silent fallback).
 
-## 快速开始
+## Quick Start
 
-### 1. Docker Compose 零 `.env` 部署（推荐）
+### 1. Docker Compose — Zero `.env` (Recommended)
 
-只需将下面的 `matedrive` 服务加入你现有的 TeslaMate `docker-compose.yml`（或使用本仓库的 [docker-compose.yml](docker-compose.yml)），直接拉取多架构预构建镜像（支持 `amd64` / `arm64`）并挂载 `/app/data` 即可启动：
+Add the `matedrive` service to your existing TeslaMate `docker-compose.yml` (or use the included [docker-compose.yml](docker-compose.yml)). Multi-arch images (`amd64` / `arm64`) are published to GHCR:
 
 ```yaml
 services:
@@ -80,30 +102,30 @@ services:
     ports:
       - "3333:3333"
     volumes:
-      # 支持 Docker 命名卷，或直接映射 NAS 本地目录（如 ./matedrive-data:/app/data）
+      # Named volume or bind mount (e.g. ./matedrive-data:/app/data)
       - matedrive-data:/app/data
     environment:
-      - TZ=Asia/Shanghai
+      - TZ=UTC # Change to your local timezone, e.g. America/Los_Angeles
 
 volumes:
   matedrive-data:
 ```
 
-启动服务：
+Start the container:
 
 ```bash
 docker compose up -d
 docker compose logs -f matedrive
 ```
 
-首次启动后会进入**两步引导初始化**：
-1. 打开 `http://<你的IP>:3333`，使用默认初始密码 `matedrive` 登录（终端日志也会打印提示）；
-2. 强制设置你的个人登录密码并自动退出，使用新密码重新登录；
-3. 填写 TeslaMate PostgreSQL 连接信息（与 TeslaMate 同 Compose 直接填 `database`；若独立部署请填 NAS 局域网 IP 并开放 `5432` 端口），点击「测试连接」通过后点击「保存并进入」即可立即生效。
+**First-Time 2-Step Web Setup:**
+1. Open `http://<your-host>:3333` and sign in with the default initial password `matedrive`.
+2. Set your personal password (forces re-login for security).
+3. Enter your TeslaMate PostgreSQL credentials (use `database` as host if sharing TeslaMate's Compose network; otherwise use your NAS/server IP with port `5432` exposed). Click **Test Connection**, then **Save & Launch** — takes effect immediately.
 
-> **持久化提示**：请务必保留 `/app/data` 挂载目录或卷（其中包含自动生成的 `.secret` 主密钥与加密后的 `config.json`）。容器升级或重建时只要 `/app/data` 数据不变，所有密码、数据库连接与高德密钥都会自动保留；镜像启动时会自动修正 `/app/data` 权限并降权运行，兼容飞牛 / 群晖等 NAS 的本地目录挂载。
+> **Persistence Note**: Always preserve the `/app/data` volume/directory (stores the auto-generated `.secret` master key and encrypted `config.json`). Container upgrades preserve all settings automatically, and the entrypoint handles directory permissions automatically for NAS bind mounts.
 
-### 2. 独立 Docker 运行 / 本地源码构建
+### 2. Standalone Docker / Build from Source
 
 ```bash
 docker run -d \
@@ -111,27 +133,24 @@ docker run -d \
   --restart always \
   -p 3333:3333 \
   -v matedrive-data:/app/data \
-  -e TZ=Asia/Shanghai \
+  -e TZ=UTC \
   ghcr.io/exixia/matedrive:latest
 ```
 
-如需从源码自行构建镜像：
+Build locally:
 
 ```bash
 docker build -t matedrive:local .
 ```
 
-### 3. 高德地图密钥配置（可选）
+### 3. Map Provider Configuration
 
-不填高德密钥也可正常查看首页车况、充电曲线与分析页；如需查看足迹地图、行程轨迹与中文地址解析，可在初始化引导页或「设置 → 高德地图密钥」中填写：
+- **Global Users (Default)**: Works immediately with **OpenStreetMap / CARTO**—no API keys or accounts required.
+- **Mainland China Users (Optional)**: Switch to **AMap (Gaode)** during setup or in **Settings → Map Provider** and provide your Web JS API Key, Security Key (`jscode`, proxied server-side via `/_AMapService/*`), and Web Service Key (for Chinese reverse geocoding).
 
-- **JS API Key**（高德开放平台 Web 端 JS API 密钥）
-- **安全密钥 jscode**（由服务端 `/_AMapService/*` 代理转发，不暴露给前端）
-- **Web 服务 Key**（用于服务端逆地理编码与中文地名缓存）
+### 4. Reverse Proxy (HTTPS)
 
-### 4. 反向代理配置建议
-
-若通过 Nginx / Caddy / Cloudflare 等反向代理暴露到公网（HTTPS），请透传真实客户端 IP 与协议头，确保登录限流与 `Secure` Cookie 正常工作：
+If exposing MateDrive behind Nginx, Caddy, or Cloudflare, forward client IP and protocol headers so login rate-limiting and `Secure` cookies work properly:
 
 ```nginx
 proxy_set_header Host $host;
@@ -140,34 +159,34 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-## 环境变量说明（全部可选）
+## Environment Variables (All Optional)
 
-默认通过 `/app/data` 与网页端配置，无需配置环境变量；如需自动化部署或跳过引导，可按需传入：
+Everything can be configured via the web UI and persisted in `/app/data`. Environment variables are only needed for automated deployments or bypassing the setup wizard:
 
-| 变量名 | 默认值 | 说明 |
+| Variable | Default | Description |
 | --- | --- | --- |
-| `MATEDRIVE_DATA_DIR` | 容器 `/app/data`，本地 `./data` | 本地持久化配置目录（存放 `.secret` 与 `config.json`） |
-| `DB_HOST` | — | TeslaMate PostgreSQL 主机地址（传入后优先于本地配置并跳过数据库向导） |
-| `DB_PORT` | `5432` | PostgreSQL 端口 |
-| `DB_NAME` | `teslamate` | 数据库名 |
-| `DB_USER` | `teslamate` | 数据库用户名 |
-| `DB_PASSWORD` | — | 数据库密码 |
-| `MATEDRIVE_PASSWORD` | 首次默认 `matedrive` | 环境变量指定的初始登录密码（传入后跳过首次强制改密） |
-| `MATEDRIVE_SECRET` | 自动生成并持久化 | AES-256-GCM 主密钥与会话签名密钥 |
-| `MATEDRIVE_GITHUB_REPO` | `lib/version.ts` 常量 | 版本更新检测使用的 GitHub 仓库（`<owner>/<repo>`） |
-| `ALLOWED_DEV_ORIGINS` | 自动放行局域网 IPv4 | 开发模式额外允许访问的来源（逗号分隔） |
-| `TZ` | `Asia/Shanghai` | 时区 |
+| `MATEDRIVE_DATA_DIR` | `/app/data` (container), `./data` (local) | Persistent config directory (`.secret` & `config.json`) |
+| `DB_HOST` | — | TeslaMate PostgreSQL host (overrides local config & skips DB wizard) |
+| `DB_PORT` | `5432` | PostgreSQL port |
+| `DB_NAME` | `teslamate` | Database name |
+| `DB_USER` | `teslamate` | Database user |
+| `DB_PASSWORD` | — | Database password |
+| `MATEDRIVE_PASSWORD` | `matedrive` (first boot) | Preset login password (skips forced initial password change) |
+| `MATEDRIVE_SECRET` | Auto-generated & persisted | AES-256-GCM encryption & session signing key |
+| `MATEDRIVE_GITHUB_REPO` | Constant in `lib/version.ts` | GitHub repository (`<owner>/<repo>`) for update checks |
+| `ALLOWED_DEV_ORIGINS` | Auto-allows LAN IPv4 | Extra allowed origins in dev mode (comma-separated) |
+| `TZ` | `UTC` | Container timezone |
 
-## 本地开发
+## Local Development
 
 ```bash
 npm install
 npm run dev
 ```
 
-访问 `http://localhost:3000`。若本地已创建 `.env`（可参考 [.env.example](.env.example)），应用会自动直连对应数据库并跳过初始化向导。
+Visit `http://localhost:3000`. If a local `.env` exists (see [.env.example](.env.example)), MateDrive connects directly and skips the onboarding wizard.
 
-校验命令：
+Verification commands:
 
 ```bash
 npx tsc --noEmit
@@ -175,28 +194,29 @@ npm run lint
 npm run build
 ```
 
-## 目录结构
+## Project Structure
 
 ```text
 .
 ├── app/
-│   ├── (main)/                 # 一级 Tab 页面（车况 / 充电 / 分析 / 足迹）与设置、充电详情
-│   ├── (trip)/trip/[id]/       # 行程详情页
-│   ├── login/                  # 单密码登录页
-│   ├── setup/                  # 两步强制初始化引导页（改密 + 连库）
-│   ├── amap-service/[...path]/ # 高德安全密钥服务端代理
-│   └── api/                    # 业务、认证、初始化与版本检测 API
-├── components/                 # 导航框架、车图着色、图表、地图、日期浮层与复用基础组件
-├── hooks/                      # 客户端 SWR 请求、车辆选择、全局日期范围 Hook
-├── lib/                        # 本地配置、动态连接池、缓存、峰谷计费、评分与版本工具
-├── public/                     # 品牌 Logo、PWA 图标、去底车型图与 Service Worker
-├── docs/ARCHITECTURE.md        # 详细架构与缓存/安全边界说明
+│   ├── (main)/                 # Primary tabs (Home / Charges / Analytics / Footprint), Settings & Charge Detail
+│   ├── (trip)/trip/[id]/       # Trip detail & dual-engine route map
+│   ├── login/                  # Single-password login page
+│   ├── setup/                  # 2-step onboarding wizard (Password + DB & Map)
+│   ├── amap-service/[...path]/ # Server-side AMap security key proxy
+│   └── api/                    # Telemetry, auth, setup & version check APIs
+├── components/                 # Navigation, vehicle paint renderer, charts, dual-engine maps, locale/unit context & UI primitives
+├── hooks/                      # SWR data hooks, vehicle switcher & global date range
+├── lib/                        # Encrypted config, dynamic PG pool, cache, TOU pricing, scoring, i18n & units
+├── locales/                    # Lightweight JSON dictionaries (en.json / zh.json)
+├── public/                     # Brand SVG logo, PWA icons, 2D vehicle artwork & Service Worker
+├── docs/ARCHITECTURE.md        # Detailed architecture, caching & security boundaries
 ├── Dockerfile
 └── docker-compose.yml
 ```
 
-更多模块与缓存/安全边界说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture and security boundaries.
 
-## 开源协议
+## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+Released under the [MIT License](LICENSE).
