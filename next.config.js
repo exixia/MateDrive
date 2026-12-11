@@ -25,6 +25,7 @@ const allowedDevOrigins = Array.from(
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  devIndicators: false,
   allowedDevOrigins,
   turbopack: {
     root: path.resolve(__dirname),

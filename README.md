@@ -4,6 +4,55 @@ MateDrive 是一个面向国内使用场景的轻量级 **TeslaMate** 移动端�
 
 > **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，升级至 Next.js 16 + React 19，重绘全部移动端页面与交互，并新增零 `.env` 本地持久化配置、两步引导初始化、动态车漆着色、充电 AC/DC 汇总与峰谷电价、温度-能耗分析、足迹飞线/热力双模式、轻量级 GitHub 版本检测与完整 PWA 体验。
 
+## 界面预览
+
+> 截图均为 iPhone 14 Pro（`393×852`）移动端实机视口效果，地图与地点已做示例脱敏处理。
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/01-home-light.png" alt="车况主页（浅色）" width="210" />
+      <br />
+      <sub><b>车况主页（浅色）</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/07-home-dark.png" alt="车况主页（深色）" width="210" />
+      <br />
+      <sub><b>车况主页（深色）</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/02-charges-light.png" alt="充电汇总与记录" width="210" />
+      <br />
+      <sub><b>充电汇总与记录</b></sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/03-charge-detail-light.png" alt="充电详情与峰谷电费" width="210" />
+      <br />
+      <sub><b>充电详情与峰谷电费</b></sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/04-analytics-light.png" alt="温度与能耗分析" width="210" />
+      <br />
+      <sub><b>温度与能耗分析</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/05-footprint-light.png" alt="全屏行车足迹" width="210" />
+      <br />
+      <sub><b>全屏行车足迹</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/06-trip-detail-light.png" alt="行程详情与轨迹" width="210" />
+      <br />
+      <sub><b>行程详情与轨迹</b></sub>
+    </td>
+  </tr>
+</table>
+
 ## 核心特性
 
 - **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
