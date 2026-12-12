@@ -4,11 +4,13 @@
   <p><strong>專為自架 <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a> 打造的極簡行動端輔助儀表板。</strong></p>
   <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="README_TW.md">繁體中文</a> · <a href="README_DE.md">Deutsch</a></p>
   <p>
+    <a href="https://matedrive.vercel.app"><img src="https://img.shields.io/badge/%E7%B7%9A%E4%B8%8A%E6%BC%94%E7%A4%BA-Live%20Demo-10B981?logo=vercel&logoColor=white" alt="線上演示" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="https://github.com/exixia/matedrive/pkgs/container/matedrive"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="Docker" /></a>
     <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" alt="Next.js 16" /></a>
     <img src="https://img.shields.io/badge/TeslaMate%20DB-100%25%20唯讀零侵入-10B981" alt="Read-Only DB" />
   </p>
+  <p>🚀 <strong>零資料庫線上互動演示（免登入即點即用）：</strong><a href="https://matedrive.vercel.app">https://matedrive.vercel.app</a></p>
 </div>
 
 ---
