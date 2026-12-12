@@ -290,41 +290,35 @@ export default function LeafletCanvas({
               const [cx, cy] = computeScreenArcControlPoint(hubPt.x, hubPt.y, endPt.x, endPt.y)
               const isHighlighted = selectedCity === target.city
               let strokeColor: string
-              let haloColor: string
               let lineWidth = isDark ? 1.85 : 2.0
-              let haloWidth = lineWidth + 2.4
+              let useSolidHighlight = false
 
               if (hasSelection) {
                 if (isHighlighted) {
                   strokeColor = isDark ? 'rgba(56, 189, 248, 0.96)' : 'rgba(3, 105, 161, 0.96)'
-                  haloColor = isDark ? 'rgba(56, 189, 248, 0.34)' : 'rgba(255, 255, 255, 0.88)'
-                  lineWidth = 2.6
-                  haloWidth = 5.6
+                  lineWidth = 2.5
+                  useSolidHighlight = true
                 } else if (hubSelected) {
                   strokeColor = isDark ? 'rgba(56, 189, 248, 0.78)' : 'rgba(2, 132, 199, 0.82)'
-                  haloColor = isDark ? 'rgba(56, 189, 248, 0.24)' : 'rgba(255, 255, 255, 0.78)'
-                  lineWidth = 2.1
-                  haloWidth = 4.6
+                  lineWidth = 2.0
                 } else {
                   strokeColor = isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.24)'
-                  haloColor = isDark ? 'rgba(15, 23, 42, 0.2)' : 'rgba(255, 255, 255, 0.36)'
                   lineWidth = 1.2
-                  haloWidth = 2.8
                 }
               } else {
                 strokeColor = isDark ? 'rgba(56, 189, 248, 0.72)' : 'rgba(2, 132, 199, 0.78)'
-                haloColor = isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(255, 255, 255, 0.74)'
               }
 
-              // 底层柔光/白衬托举线，避免在 OpenStreetMap 密集彩色路网上被底图吞没
               ctx.lineCap = 'round'
-              ctx.beginPath()
-              ctx.setLineDash([])
-              ctx.moveTo(hubPt.x, hubPt.y)
-              ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-              ctx.strokeStyle = haloColor
-              ctx.lineWidth = haloWidth
-              ctx.stroke()
+              if (useSolidHighlight) {
+                ctx.beginPath()
+                ctx.setLineDash([])
+                ctx.moveTo(hubPt.x, hubPt.y)
+                ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
+                ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.2)'
+                ctx.lineWidth = 4.5
+                ctx.stroke()
+              }
 
               ctx.beginPath()
               ctx.setLineDash([7, 5])
