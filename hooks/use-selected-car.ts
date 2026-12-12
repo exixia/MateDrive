@@ -1,22 +1,18 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import {
+  useSelectedCarContext,
+  type SelectedCar,
+} from '@/components/SelectedCarProvider'
 import { fetchSharedVehicles } from '@/lib/client-cache'
 
-export interface SelectedCar {
-  id: number
-  name: string | null
-  model: string | null
-  marketing_name: string | null
-  exterior_color: string | null
-  trim_badging: string | null
-  wheel_type: string | null
-  model_override?: string | null
-}
+export type { SelectedCar }
 
 function safeReadSelectedCarId(): number {
   try {
-    return Number(window.localStorage.getItem('selectedCarId'))
+    const parsed = Number(window.localStorage.getItem('selectedCarId'))
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : NaN
   } catch {
     return NaN
   }
@@ -31,43 +27,60 @@ function safeWriteSelectedCarId(id: number): void {
 }
 
 export function useSelectedCar() {
-  const [cars, setCars] = useState<SelectedCar[]>([])
-  const [carId, setCarId] = useState<number | null>(null)
+  const ctx = useSelectedCarContext()
+  const [fallbackCars, setFallbackCars] = useState<SelectedCar[]>([])
+  const [fallbackCarId, setFallbackCarId] = useState<number | null>(null)
+  const [fallbackLoading, setFallbackLoading] = useState(!ctx)
 
   useEffect(() => {
+    if (ctx) return
     let cancelled = false
     const apply = (id: number) => {
-      setCarId(id)
+      setFallbackCarId(id)
       safeWriteSelectedCarId(id)
     }
 
     fetchSharedVehicles<SelectedCar>()
       .then((data) => {
         if (cancelled || !Array.isArray(data)) return
-        setCars(data)
+        setFallbackCars(data)
         const saved = safeReadSelectedCarId()
         const match = data.find((car) => car.id === saved)
         const next = match?.id ?? data[0]?.id
         if (next != null) apply(next)
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setFallbackLoading(false)
+      })
 
     const onChange = (event: Event) => {
       const id = (event as CustomEvent<number>).detail
-      if (typeof id === 'number') setCarId(id)
+      if (typeof id === 'number') setFallbackCarId(id)
     }
     window.addEventListener('vehicleChanged', onChange)
     return () => {
       cancelled = true
       window.removeEventListener('vehicleChanged', onChange)
     }
-  }, [])
+  }, [ctx])
+
+  if (ctx) {
+    return ctx
+  }
 
   const selectCar = (id: number) => {
-    setCarId(id)
+    setFallbackCarId(id)
     safeWriteSelectedCarId(id)
     window.dispatchEvent(new CustomEvent('vehicleChanged', { detail: id }))
   }
 
-  return { cars, carId, car: cars.find((item) => item.id === carId) || null, selectCar }
+  return {
+    cars: fallbackCars,
+    carId: fallbackCarId,
+    car: fallbackCars.find((item) => item.id === fallbackCarId) || null,
+    loading: fallbackLoading,
+    selectCar,
+    refreshCars: async () => {},
+  }
 }

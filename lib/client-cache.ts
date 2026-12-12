@@ -79,4 +79,7 @@ export function clearClientCaches(): void {
   vehiclesState.data = null
   vehiclesState.expiresAt = 0
   vehiclesState.inflight = null
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('matedrive-cache-cleared'))
+  }
 }

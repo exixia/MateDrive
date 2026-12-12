@@ -21,6 +21,7 @@
   "common.notConfigured": "Not configured",
   "common.vehicleFallback": "Vehicle {id}",
   "common.selectVehicle": "Select vehicle",
+  "common.vinLast4": "VIN …{vin}",
   "common.saveFailed": "Save failed",
   "common.saveFailedNetwork": "Save failed, please check your network",
 
@@ -129,6 +130,7 @@
   "home.climateOn": "Climate On",
   "home.syncedJustNow": "Status synced · Just now",
   "home.syncFailed": "Sync failed, please try again",
+  "home.switchedVehicle": "Switched to {name}",
   "home.tireFl": "FL",
   "home.tireFr": "FR",
   "home.tireRl": "RL",

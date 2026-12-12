@@ -21,6 +21,7 @@
   "common.notConfigured": "未配置",
   "common.vehicleFallback": "车辆 {id}",
   "common.selectVehicle": "选择车辆",
+  "common.vinLast4": "VIN 尾号 {vin}",
   "common.saveFailed": "保存失败",
   "common.saveFailedNetwork": "保存失败，请检查网络",
 
@@ -129,6 +130,7 @@
   "home.climateOn": "空调运行中",
   "home.syncedJustNow": "车况已同步 · 刚刚",
   "home.syncFailed": "车况同步失败，请稍后重试",
+  "home.switchedVehicle": "已切换至 {name}",
   "home.tireFl": "左前",
   "home.tireFr": "右前",
   "home.tireRl": "左后",

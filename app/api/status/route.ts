@@ -1,14 +1,17 @@
 import { NextResponse } from 'next/server'
-import { CACHE_TTL, parsePositiveInt32, serverCaches, shouldBypassCache } from '@/lib/server-cache'
+import { resolveCarId } from '@/lib/car-info'
+import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getVehicleStatus } from '@/lib/vehicle-data'
 
 export async function GET(request: Request) {
-  const carId = parsePositiveInt32(new URL(request.url).searchParams.get('carId'))
-  if (carId == null) {
-    return NextResponse.json({ error: '缺少车辆' }, { status: 400 })
-  }
   try {
     const forceRefresh = shouldBypassCache(request)
+    const carId = await resolveCarId(new URL(request.url).searchParams.get('carId'), {
+      forceRefresh,
+    })
+    if (carId == null) {
+      return NextResponse.json({ error: '暂无可用车辆' }, { status: 404 })
+    }
     const { value: status, hit } = await serverCaches.status.getOrLoad(
       `status:${carId}`,
       CACHE_TTL.STATUS_MS,

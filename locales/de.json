@@ -21,6 +21,7 @@
   "common.notConfigured": "Nicht eingerichtet",
   "common.vehicleFallback": "Fahrzeug {id}",
   "common.selectVehicle": "Fahrzeug wählen",
+  "common.vinLast4": "FIN …{vin}",
   "common.saveFailed": "Speichern fehlgeschlagen",
   "common.saveFailedNetwork": "Speichern fehlgeschlagen, Netzwerk prüfen",
 
@@ -129,6 +130,7 @@
   "home.climateOn": "Klima an",
   "home.syncedJustNow": "Status aktualisiert · Gerade eben",
   "home.syncFailed": "Sync fehlgeschlagen, erneut versuchen",
+  "home.switchedVehicle": "Gewechselt zu {name}",
   "home.tireFl": "VL",
   "home.tireFr": "VR",
   "home.tireRl": "HL",

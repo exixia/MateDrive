@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
+import { resolveCarId } from '@/lib/car-info'
 import { normalizedCitySql, pool, type Position } from '@/lib/database'
 import { colOrNull, getTableColumns } from '@/lib/db-schema'
 import { resolveFootprintRange, appendTimeRange, type TimeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
-  parsePositiveInt32,
   rangeCacheKey,
   serverCaches,
   shouldBypassCache,
@@ -92,7 +92,6 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const rawCarId = searchParams.get('carId')
-    const carId = parsePositiveInt32(rawCarId)
     const preset = searchParams.get('preset') || '7d'
     const from = searchParams.get('from')
     const to = searchParams.get('to')
@@ -110,8 +109,14 @@ export async function GET(request: Request) {
     }
 
     const forceRefresh = shouldBypassCache(request)
+    const carId = await resolveCarId(rawCarId, { forceRefresh })
+    if (carId == null) {
+      return NextResponse.json(
+        type === 'cities' ? [] : { cities: [], positions: [], totalCount: 0, hasNextPage: false }
+      )
+    }
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `footprint-v4:${type}:${carId ?? 'all'}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
+    const cacheKey = `footprint-v4:${type}:${carId}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
 
     const { value: payload, hit } = await serverCaches.query.getOrLoad(
       cacheKey,

@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
+import { resolveCarId } from '@/lib/car-info'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
-  parsePositiveInt32,
   rangeCacheKey,
   serverCaches,
   shouldBypassCache,
@@ -11,15 +11,15 @@ import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
-  const carId = parsePositiveInt32(params.get('carId'))
-  if (carId == null) {
-    return NextResponse.json({ error: '缺少车辆' }, { status: 400 })
-  }
   try {
+    const forceRefresh = shouldBypassCache(request)
+    const carId = await resolveCarId(params.get('carId'), { forceRefresh })
+    if (carId == null) {
+      return NextResponse.json({ error: '暂无可用车辆' }, { status: 404 })
+    }
     const preset = params.get('preset') || 'all'
     const from = params.get('from')
     const to = params.get('to')
-    const forceRefresh = shouldBypassCache(request)
     const version = await getCarDataVersion(carId, forceRefresh)
     const cacheKey = `charges:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
     const { value: charges, hit } = await serverCaches.query.getOrLoad(

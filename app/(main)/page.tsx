@@ -133,6 +133,16 @@ export default function HomePage() {
     toastTimerRef.current = setTimeout(() => setToast(''), 2200)
   }
 
+  function handleSelectCar(nextId: number) {
+    if (nextId === carId) return
+    refreshAbortRef.current?.abort()
+    selectCar(nextId)
+    const target = cars.find((item) => item.id === nextId)
+    const displayName =
+      target?.name?.trim() || t('common.vehicleFallback', { id: nextId })
+    showToast(t('home.switchedVehicle', { name: displayName }))
+  }
+
   async function handleRefreshStatus() {
     if (carId == null) return
     setBouncing(false)
@@ -254,7 +264,7 @@ export default function HomePage() {
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             {cars.length > 1 ? (
-              <VehicleSelector cars={cars} selectedCarId={carId} onSelect={selectCar} />
+              <VehicleSelector cars={cars} selectedCarId={carId} onSelect={handleSelectCar} />
             ) : (
               <h1 className="truncate text-[22px] font-semibold leading-snug tracking-[-0.02em] ink-primary">
                 {car?.name || 'MateDrive'}

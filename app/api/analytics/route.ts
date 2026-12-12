@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
+import { resolveCarId } from '@/lib/car-info'
 import { ensureMateDriveTables, pool } from '@/lib/database'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { appendTimeRange, resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
-  parsePositiveInt32,
   rangeCacheKey,
   serverCaches,
   shouldBypassCache,
@@ -66,41 +66,45 @@ function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+function emptyAnalyticsResponse(): AnalyticsResponse {
+  return {
+    summary: { totalDistanceKm: 0, tripCount: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
+    tempBuckets: TEMP_BUCKET_DEFS.map((b) => ({
+      id: b.id,
+      label: b.label,
+      trips: 0,
+      avgWhPerKm: null,
+      rangeEfficiencyPct: null,
+    })),
+    driving: {
+      scoredTrips: 0,
+      overall: null,
+      acceleration: null,
+      braking: null,
+      smoothness: null,
+      efficiency: null,
+    },
+    highlights: { mostEfficient: null, longest: null },
+  }
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
-  const carId = parsePositiveInt32(params.get('carId'))
-  if (carId == null) {
-    return NextResponse.json({ error: '缺少车辆' }, { status: 400 })
-  }
 
   if (process.env.SKIP_DB_CONNECTION === 'true') {
-    return NextResponse.json({
-      summary: { totalDistanceKm: 0, tripCount: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
-      tempBuckets: TEMP_BUCKET_DEFS.map((b) => ({
-        id: b.id,
-        label: b.label,
-        trips: 0,
-        avgWhPerKm: null,
-        rangeEfficiencyPct: null,
-      })),
-      driving: {
-        scoredTrips: 0,
-        overall: null,
-        acceleration: null,
-        braking: null,
-        smoothness: null,
-        efficiency: null,
-      },
-      highlights: { mostEfficient: null, longest: null },
-    } satisfies AnalyticsResponse)
+    return NextResponse.json(emptyAnalyticsResponse())
   }
 
   try {
+    const forceRefresh = shouldBypassCache(request)
+    const carId = await resolveCarId(params.get('carId'), { forceRefresh })
+    if (carId == null) {
+      return NextResponse.json(emptyAnalyticsResponse())
+    }
     await ensureMateDriveTables().catch(() => {})
     const preset = params.get('preset') || 'month'
     const from = params.get('from')
     const to = params.get('to')
-    const forceRefresh = shouldBypassCache(request)
     const version = await getCarDataVersion(carId, forceRefresh)
     const cacheKey = `analytics-v2:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
 

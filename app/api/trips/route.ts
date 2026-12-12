@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
+import { resolveCarId } from '@/lib/car-info'
 import { getTripsPaginated, type TripSortOrder } from '@/lib/database'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
-  parsePositiveInt32,
   rangeCacheKey,
   serverCaches,
   shouldBypassCache,
@@ -33,14 +33,17 @@ export async function GET(request: Request) {
     
     const page = Math.min(500, Math.max(1, parseInt(parsed.page || '1', 10) || 1))
     const limit = Math.min(50, Math.max(1, parseInt(parsed.limit || '10', 10) || 10))
-    const carId = parsePositiveInt32(parsed.carId) ?? undefined
     const city = parsed.city?.trim() || undefined
     const sort: TripSortOrder =
       parsed.sort === 'longest' || parsed.sort === 'oldest' ? parsed.sort : 'newest'
     const forceRefresh = shouldBypassCache(request)
-    const version = await getCarDataVersion(carId ?? null, forceRefresh)
+    const carId = await resolveCarId(parsed.carId, { forceRefresh })
+    if (carId == null) {
+      return NextResponse.json({ trips: [], total: 0, page, limit, hasMore: false })
+    }
+    const version = await getCarDataVersion(carId, forceRefresh)
     const periodKey = parsed.preset ? rangeCacheKey(parsed.preset, parsed.from, parsed.to) : 'none'
-    const cacheKey = `trips:${carId ?? 'all'}:${periodKey}:c${city ?? ''}:s${sort}:p${page}:l${limit}:${version}`
+    const cacheKey = `trips:${carId}:${periodKey}:c${city ?? ''}:s${sort}:p${page}:l${limit}:${version}`
 
     const { value: tripsData, hit } = await serverCaches.query.getOrLoad(
       cacheKey,

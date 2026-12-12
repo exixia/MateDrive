@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getAllCars } from '@/lib/car-info'
+import { extractVinLast4, getAllCars } from '@/lib/car-info'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getJsonSetting } from '@/lib/settings'
@@ -15,8 +15,9 @@ export async function GET(request: Request) {
           getAllCars(),
           getJsonSetting<Record<string, string>>('car_model_overrides', {}),
         ])
-        return cars.map(({ vin: _vin, eid: _eid, vid: _vid, ...car }) => ({
+        return cars.map(({ vin, eid: _eid, vid: _vid, ...car }) => ({
           ...car,
+          vin_last4: extractVinLast4(vin),
           model_override: normalizeCarModelId(overrides[String(car.id)]) ?? null,
         }))
       },
