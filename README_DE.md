@@ -174,6 +174,8 @@ Alle Einstellungen lassen sich über die Web-Oberfläche verwalten und in `/app/
 | `MATEDRIVE_PASSWORD` | `matedrive` (Erststart) | Voreingestelltes Login-Passwort (überspringt erzwungenen Passwortwechsel) |
 | `MATEDRIVE_SECRET` | Automatisch generiert & gespeichert | AES-256-GCM-Verschlüsselungs- & Session-Signaturschlüssel |
 | `MATEDRIVE_GITHUB_REPO` | Konstante in `lib/version.ts` | GitHub-Repository (`<owner>/<repo>`) für Update-Prüfungen |
+| `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""` (Stammpfad `/`) | Optionaler Subpfad-Präfix für Reverse-Proxies (z. B. `/matedrive`), muss zur Build- und Laufzeit übereinstimmen |
+| `DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE` | `false` | Auf `true` setzen für den datenbankfreien interaktiven Demo-Modus (ideal für öffentliche Vorschauen auf Vercel) |
 | `ALLOWED_DEV_ORIGINS` | Erlaubt LAN-IPv4 automatisch | Zusätzliche erlaubte Origins im Dev-Modus (kommagetrennt) |
 | `TZ` | `Europe/Berlin` | Container-Zeitzone |
 

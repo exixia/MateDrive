@@ -177,6 +177,8 @@ proxy_set_header X-Forwarded-Proto $scheme;
 | `MATEDRIVE_PASSWORD` | 首次預設 `matedrive` | 環境變數指定的初始登入密碼（傳入後跳過首次強制改密） |
 | `MATEDRIVE_SECRET` | 自動產生並持久化 | AES-256-GCM 主金鑰與工作階段簽章金鑰 |
 | `MATEDRIVE_GITHUB_REPO` | `lib/version.ts` 常數 | 版本更新偵測使用的 GitHub 倉庫（`<owner>/<repo>`） |
+| `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""`（根路徑 `/`） | 選填，子路徑反向代理前綴（如 `/matedrive`），建置與執行期需保持一致 |
+| `DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE` | `false` | 設為 `true` 時啟用零資料庫互動演示模式（內建高保真模擬資料，適合部署至 Vercel 等公開預覽） |
 | `ALLOWED_DEV_ORIGINS` | 自動放行區網 IPv4 | 開發模式額外允許存取的來源（逗號分隔） |
 | `TZ` | `Asia/Taipei` | 時區 |
 

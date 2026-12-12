@@ -52,7 +52,7 @@ const nextConfig = {
     ],
   },
   serverExternalPackages: ['pg'],
-  output: 'standalone',
+  ...(process.env.VERCEL ? {} : { output: 'standalone' }),
   async rewrites() {
     return [
       { source: '/_AMapService/:path*', destination: '/amap-service/:path*' },

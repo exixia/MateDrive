@@ -11,7 +11,7 @@ import {
 } from '@/lib/app-config'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
-import { isDemoRequest, isEnvDemoMode } from '@/lib/demo-mode'
+import { DEMO_PREFS_COOKIE_NAME, isDemoRequest, isEnvDemoMode } from '@/lib/demo-mode'
 import { isSupportedLocale, LOCALE_COOKIE_NAME, normalizeLocaleCode } from '@/lib/i18n/config'
 import { MAX_PASSWORD_LENGTH, verifyPasswordAsync } from '@/lib/passwords'
 import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
@@ -125,8 +125,105 @@ export async function PUT(request: Request) {
 }
 
 async function updateSettings(body: any, request: Request) {
+  const demo = isDemoRequest(request)
   let rotatedVersion: string | null = null
   let nextLocaleCookie: string | undefined
+  let demoPrefsPatch: Parameters<typeof saveLocalPreferencesConfig>[0] | null = null
+
+  if (demo) {
+    if (body.preferences && typeof body.preferences === 'object') {
+      const raw = body.preferences as Record<string, unknown>
+      const patch: Parameters<typeof saveLocalPreferencesConfig>[0] = {}
+      if (typeof raw.locale === 'string') {
+        const val = raw.locale.trim()
+        if (val === 'auto') {
+          patch.locale = 'auto'
+          nextLocaleCookie = 'auto'
+        } else if (isSupportedLocale(val)) {
+          const canonical = normalizeLocaleCode(val) ?? val
+          patch.locale = canonical
+          nextLocaleCookie = canonical
+        }
+      }
+      if (raw.distanceUnit === 'auto' || raw.distanceUnit === 'km' || raw.distanceUnit === 'mi') {
+        patch.distanceUnit = raw.distanceUnit
+      }
+      if (raw.temperatureUnit === 'auto' || raw.temperatureUnit === 'C' || raw.temperatureUnit === 'F') {
+        patch.temperatureUnit = raw.temperatureUnit
+      }
+      if (typeof raw.currency === 'string') {
+        patch.currency = raw.currency.trim() ? raw.currency.trim().slice(0, 8) : 'auto'
+      }
+      if (raw.timeFormat === 'auto' || raw.timeFormat === '24h' || raw.timeFormat === '12h') {
+        patch.timeFormat = raw.timeFormat
+      }
+      if (raw.mapProvider === 'osm' || raw.mapProvider === 'amap') {
+        patch.mapProvider = raw.mapProvider
+      }
+      demoPrefsPatch = patch
+    }
+
+    const currentSnapshot = await getServerPreferencesSnapshot({
+      ignoreCookieLocale: nextLocaleCookie === 'auto',
+    })
+    const mergedPrefs = {
+      ...currentSnapshot.preferences,
+      ...(demoPrefsPatch ?? {}),
+    }
+    const nextLocale =
+      nextLocaleCookie === 'auto'
+        ? currentSnapshot.locale
+        : nextLocaleCookie && isSupportedLocale(nextLocaleCookie)
+          ? (normalizeLocaleCode(nextLocaleCookie) ?? currentSnapshot.locale)
+          : currentSnapshot.locale
+
+    const { resolveUnits } = await import('@/lib/units')
+    const resolvedSnapshot = {
+      ...currentSnapshot,
+      locale: nextLocale,
+      preferences: mergedPrefs,
+      units: resolveUnits({
+        locale: nextLocale,
+        distanceUnitPref: mergedPrefs.distanceUnit,
+        temperatureUnitPref: mergedPrefs.temperatureUnit,
+        currencyPref: mergedPrefs.currency,
+        timeFormatPref: mergedPrefs.timeFormat,
+        mapProvider: mergedPrefs.mapProvider,
+        teslamateDefaults: currentSnapshot.teslamateDefaults,
+      }),
+    }
+
+    const response = NextResponse.json({
+      ok: true,
+      resolvedPreferences: resolvedSnapshot,
+    })
+    const forwarded = request.headers.get('x-forwarded-proto')
+    const secure = forwarded
+      ? forwarded.split(',')[0].trim() === 'https'
+      : new URL(request.url).protocol === 'https:'
+
+    if (demoPrefsPatch) {
+      response.cookies.set({
+        name: DEMO_PREFS_COOKIE_NAME,
+        value: JSON.stringify(mergedPrefs),
+        path: '/',
+        maxAge: 365 * 24 * 60 * 60,
+        sameSite: 'lax',
+        secure,
+      })
+    }
+    if (nextLocaleCookie !== undefined) {
+      response.cookies.set({
+        name: LOCALE_COOKIE_NAME,
+        value: nextLocaleCookie === 'auto' ? '' : nextLocaleCookie,
+        path: '/',
+        maxAge: nextLocaleCookie === 'auto' ? 0 : 365 * 24 * 60 * 60,
+        sameSite: 'lax',
+        secure,
+      })
+    }
+    return response
+  }
 
   if (body.password) {
     const key = pwClientKey(request)

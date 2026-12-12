@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 
 export const DEMO_COOKIE_NAME = 'md_demo'
+export const DEMO_PREFS_COOKIE_NAME = 'md_demo_prefs'
 
 export function isEnvDemoMode(): boolean {
   return (

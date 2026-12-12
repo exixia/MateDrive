@@ -5,7 +5,7 @@ import {
   type MapProvider,
   type StoredPreferencesConfig,
 } from './app-config'
-import { isDemoModeServer } from './demo-mode'
+import { DEMO_PREFS_COOKIE_NAME, isDemoModeServer } from './demo-mode'
 import { LOCALE_COOKIE_NAME, resolveLocale, type SupportedLocale } from './i18n/config'
 import { loadLocaleMessages } from './i18n/messages'
 import type { MessageDict } from './i18n/translator'
@@ -61,10 +61,24 @@ export async function getServerPreferencesSnapshot(options?: {
     isDemoModeServer(),
   ])
   let stored: StoredPreferencesConfig = {}
-  try {
-    stored = getLocalPreferencesConfig()
-  } catch {
-    stored = {}
+  if (demo) {
+    const rawDemoPrefs = cookieStore.get(DEMO_PREFS_COOKIE_NAME)?.value
+    if (rawDemoPrefs) {
+      try {
+        const parsed = JSON.parse(rawDemoPrefs)
+        if (parsed && typeof parsed === 'object') {
+          stored = parsed as StoredPreferencesConfig
+        }
+      } catch {
+        stored = {}
+      }
+    }
+  } else {
+    try {
+      stored = getLocalPreferencesConfig()
+    } catch {
+      stored = {}
+    }
   }
   const cookieLocale = options?.ignoreCookieLocale
     ? null
@@ -72,7 +86,7 @@ export async function getServerPreferencesSnapshot(options?: {
   const acceptLanguage = headerStore.get('accept-language')
 
   const locale = resolveLocale({
-    storedPref: demo ? undefined : stored.locale,
+    storedPref: stored.locale,
     cookieLocale,
     acceptLanguage,
   })
