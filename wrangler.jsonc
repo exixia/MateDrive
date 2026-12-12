@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "matedrive",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "matedrive"
+    }
+  ],
+  "vars": {
+    "DEMO_MODE": "true",
+    "NEXT_PUBLIC_DEMO_MODE": "true",
+    "SKIP_DB_CONNECTION": "true"
+  }
+}

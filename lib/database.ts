@@ -4,6 +4,7 @@ import { getAddressesWithCache } from './address-cache'
 import { clearAmapMemoryCaches } from './amap'
 import { getResolvedDbConfig } from './app-config'
 import { clearDbSchemaCache, colOrNull, getTableColumns } from './db-schema'
+import { isEnvDemoMode } from './demo-mode'
 import { CACHE_TTL, serverCaches } from './server-cache'
 import { simplifyAddress } from './utils'
 
@@ -32,6 +33,14 @@ function configSignature(cfg: {
 }
 
 export function getPool(): Pool {
+  if (isEnvDemoMode()) {
+    const err = new Error('当前处于公开演示模式（DEMO_MODE=true），已物理禁用外部数据库连接') as Error & {
+      code?: string
+    }
+    err.code = 'DEMO_MODE_DB_DISABLED'
+    throw err
+  }
+
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return {} as Pool
   }
@@ -145,6 +154,12 @@ export async function testDbConnection(input: {
   user: string
   password: string
 }): Promise<{ ok: true; carCount: number } | { ok: false; error: string }> {
+  if (isEnvDemoMode()) {
+    return {
+      ok: false,
+      error: '当前处于公开演示模式（DEMO_MODE=true），已禁止连接外部数据库',
+    }
+  }
   const testPool = new Pool({
     host: input.host.trim(),
     port: Number(input.port) || 5432,

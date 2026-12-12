@@ -164,6 +164,22 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
+### 5. 部署在线互动演示（Cloudflare Workers / Pages + 自定义域名）
+
+仓库已内置 `@opennextjs/cloudflare` 适配器配置（`open-next.config.ts` 与 `wrangler.jsonc`），与 Docker 自托管构建完全隔离互不干扰，推荐用于搭建中国大陆也可稳定直连的公开互动演示站：
+
+1. 进入 **Cloudflare Dashboard → Workers & Pages → 创建 → Workers → 连接到 Git**，选择你的 `MateDrive` 仓库。
+2. 填写构建与部署配置：
+   - **构建命令（Build command）**：`npm run cf:build`
+   - **部署命令（Deploy command）**：`npx wrangler deploy`（自动读取 `wrangler.jsonc`，入口为 `.open-next/worker.js`，静态资源目录为 `.open-next/assets`）
+3. 配置必填环境变量：
+   - `DEMO_MODE=true`
+   - `NEXT_PUBLIC_DEMO_MODE=true`
+   - `SKIP_DB_CONNECTION=true`
+   - `NODE_VERSION=20`
+4. **绑定自定义域名（强烈推荐）**：部署完成后，在 **设置 → 域和路由（Custom Domains）** 中绑定你自己的域名（如 `demo.yourdomain.com`）替代默认的 `*.workers.dev` / `*.pages.dev`，可大幅提升中国大陆地区直连访问稳定性。
+5. 域名生效后，将本 README 顶部的演示链接替换为你的自定义域名即可（示例：`https://demo.yourdomain.com`）。
+
 ## 环境变量说明（全部可选）
 
 默认通过 `/app/data` 与网页端配置，无需配置环境变量；如需自动化部署或跳过引导，可按需传入：

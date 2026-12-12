@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "start:3333": "next start -p 3333",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "cf:build": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build",
+    "cf:preview": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf:deploy": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@radix-ui/react-select": "^2.0.0",
@@ -31,8 +34,10 @@
     "zod": "^4.0.10"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.0",
     "@types/leaflet": "^1.9.23",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.5.1"
+    "eslint-config-next": "^16.5.1",
+    "wrangler": "^4.173.1"
   }
 }
