@@ -650,6 +650,24 @@ function SetupWizardInner() {
                   {saving ? t('common.saving') : t('setup.saveEnter')}
                 </button>
               </div>
+
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(withBasePath('/api/demo'), {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ enabled: true }),
+                    }).catch(() => undefined)
+                    window.location.href = withBasePath('/')
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1 px-3 text-[13px] font-medium ink-secondary transition-opacity hover:ink-primary active:opacity-60"
+                >
+                  <span>{t('demo.enterFromSetup')}</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              </div>
             </form>
           </div>
         )}

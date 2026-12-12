@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { getDemoBatteryHealth, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { shouldBypassCache } from '@/lib/server-cache'
 import { getBatteryHealthSummary } from '@/lib/vehicle-data'
 
 export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    const carId = resolveDemoCarId(new URL(request.url).searchParams.get('carId'))
+    return NextResponse.json(getDemoBatteryHealth(carId), {
+      headers: { 'X-MateDrive-Demo': '1' },
+    })
+  }
   try {
     const forceRefresh = shouldBypassCache(request)
     const carId = await resolveCarId(new URL(request.url).searchParams.get('carId'), {

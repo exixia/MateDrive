@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import DemoBanner from '@/components/DemoBanner'
 import { usePreferences } from '@/components/PreferencesProvider'
 
 const PRIMARY_TABS = [
@@ -69,6 +70,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh" style={{ backgroundColor: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}>
+      <DemoBanner />
       {isFullscreenMap ? (
         <div className="relative min-h-dvh w-full">{children}</div>
       ) : (

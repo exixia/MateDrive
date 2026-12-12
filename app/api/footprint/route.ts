@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { normalizedCitySql, pool, type Position } from '@/lib/database'
 import { colOrNull, getTableColumns } from '@/lib/db-schema'
+import { getDemoFootprint, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { resolveFootprintRange, appendTimeRange, type TimeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -97,6 +99,12 @@ export async function GET(request: Request) {
     const to = searchParams.get('to')
     const range = resolveFootprintRange(preset, from, to)
     const type = searchParams.get('type') || 'cities'
+    if (isDemoRequest(request)) {
+      const demoCarId = resolveDemoCarId(rawCarId)
+      return NextResponse.json(getDemoFootprint(demoCarId, range, type), {
+        headers: { 'X-MateDrive-Demo': '1' },
+      })
+    }
     const page = Math.min(50, Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1))
     const requestedLimit = parseInt(searchParams.get('limit') || '1500', 10)
     const limit = Math.min(3000, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 1500))

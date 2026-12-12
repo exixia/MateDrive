@@ -6,6 +6,7 @@ import {
   type TempUnitPref,
   type TimeFormatPref,
 } from '@/lib/app-config'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { isSupportedLocale, LOCALE_COOKIE_NAME, normalizeLocaleCode } from '@/lib/i18n/config'
 import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
 
@@ -88,7 +89,11 @@ export async function PUT(request: Request) {
   }
 
   try {
-    saveLocalPreferencesConfig(patch)
+    try {
+      saveLocalPreferencesConfig(patch)
+    } catch (fsErr) {
+      if (!isDemoRequest(request)) throw fsErr
+    }
     const snapshot = await getServerPreferencesSnapshot({
       ignoreCookieLocale: patch.locale === 'auto',
     })

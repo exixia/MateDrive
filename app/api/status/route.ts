@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { getDemoVehicleStatus, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getVehicleStatus } from '@/lib/vehicle-data'
 
@@ -7,6 +9,15 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    const carId = resolveDemoCarId(new URL(request.url).searchParams.get('carId'))
+    return NextResponse.json(getDemoVehicleStatus(carId), {
+      headers: {
+        'X-MateDrive-Demo': '1',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+    })
+  }
   try {
     const forceRefresh = shouldBypassCache(request)
     const carId = await resolveCarId(new URL(request.url).searchParams.get('carId'), {

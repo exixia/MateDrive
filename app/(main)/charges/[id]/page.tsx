@@ -1,5 +1,7 @@
 import { notFound } from 'next/navigation'
 import ChargeDetailView from '@/components/ChargeDetailView'
+import { getDemoChargeById, getDemoChargeSamples } from '@/lib/demo-data'
+import { isDemoModeServer } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
 import { getChargeById, getChargeSamples } from '@/lib/vehicle-data'
 
@@ -10,9 +12,12 @@ export default async function ChargeDetailPage({ params }: { params: Promise<{ i
   const chargeId = parsePositiveInt32(id)
   if (chargeId == null) notFound()
 
-  const charge = await getChargeById(chargeId)
+  const demo = await isDemoModeServer()
+  const charge = demo ? getDemoChargeById(chargeId) : await getChargeById(chargeId)
   if (!charge) notFound()
-  const samples = await getChargeSamples(chargeId, Boolean(charge.endDate))
+  const samples = demo
+    ? getDemoChargeSamples(chargeId)
+    : await getChargeSamples(chargeId, Boolean(charge.endDate))
 
   return <ChargeDetailView charge={charge} samples={samples} />
 }

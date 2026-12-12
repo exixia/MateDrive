@@ -393,6 +393,11 @@
   "recap.maskPlacesDesc": "Nur Stadtnamen anzeigen oder Orte komplett ausblenden",
   "recap.watermarkTag": "Jahresrückblick",
 
+  "demo.banner": "Demo-Modus · Simulierte Fahrzeugdaten",
+  "demo.exit": "Beenden",
+  "demo.enterBtn": "Interaktiven Demo-Modus starten",
+  "demo.enterFromSetup": "Noch keine Datenbank? Demo-Modus starten",
+
   "settings.title": "Einstellungen",
   "settings.loadFailed": "Einstellungen konnten nicht geladen werden",
   "settings.prefsTitle": "Sprache & Einheiten",

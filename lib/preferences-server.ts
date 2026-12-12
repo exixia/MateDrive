@@ -5,6 +5,7 @@ import {
   type MapProvider,
   type StoredPreferencesConfig,
 } from './app-config'
+import { isDemoModeServer } from './demo-mode'
 import { LOCALE_COOKIE_NAME, resolveLocale, type SupportedLocale } from './i18n/config'
 import { loadLocaleMessages } from './i18n/messages'
 import type { MessageDict } from './i18n/translator'
@@ -54,24 +55,43 @@ export async function getServerPreferencesSnapshot(options?: {
   forceRefreshUnits?: boolean
   ignoreCookieLocale?: boolean
 }): Promise<PreferencesSnapshot> {
-  const [cookieStore, headerStore] = await Promise.all([cookies(), headers()])
-  const stored = getLocalPreferencesConfig()
+  const [cookieStore, headerStore, demo] = await Promise.all([
+    cookies(),
+    headers(),
+    isDemoModeServer(),
+  ])
+  let stored: StoredPreferencesConfig = {}
+  try {
+    stored = getLocalPreferencesConfig()
+  } catch {
+    stored = {}
+  }
   const cookieLocale = options?.ignoreCookieLocale
     ? null
     : (cookieStore.get(LOCALE_COOKIE_NAME)?.value ?? null)
   const acceptLanguage = headerStore.get('accept-language')
 
   const locale = resolveLocale({
-    storedPref: stored.locale,
+    storedPref: demo ? undefined : stored.locale,
     cookieLocale,
     acceptLanguage,
   })
 
-  const [teslamateDefaults, mapProvider, teslamateHKRegion] = await Promise.all([
-    getTeslaMateNativeUnits(Boolean(options?.forceRefreshUnits)),
-    resolveEffectiveMapProvider(stored),
-    detectTeslaMateHKRegion(Boolean(options?.forceRefreshUnits)),
-  ])
+  const [teslamateDefaults, mapProvider, teslamateHKRegion] = demo
+    ? [
+        {
+          unitOfLength: 'km' as const,
+          unitOfTemperature: 'C' as const,
+          unitOfPressure: 'bar' as const,
+        },
+        (stored.mapProvider === 'amap' ? 'amap' : 'osm') as MapProvider,
+        false,
+      ]
+    : await Promise.all([
+        getTeslaMateNativeUnits(Boolean(options?.forceRefreshUnits)),
+        resolveEffectiveMapProvider(stored),
+        detectTeslaMateHKRegion(Boolean(options?.forceRefreshUnits)),
+      ])
   const isHKRegion = acceptLanguageHasHKMO(acceptLanguage) || teslamateHKRegion
 
   const preferences: Required<StoredPreferencesConfig> = {

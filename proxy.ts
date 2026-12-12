@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { getSetupState } from '@/lib/app-config'
 import { BASE_PATH } from '@/lib/base-path'
+import { DEMO_COOKIE_NAME, isEnvDemoMode } from '@/lib/demo-mode'
 import { COOKIE_NAME, getSessionSecret, readSession } from '@/lib/session'
 import { getSessionVersion } from '@/lib/settings'
 
@@ -112,6 +113,45 @@ function buildBootstrapErrorResponse(pathname: string, error: unknown): NextResp
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
   if (isStatic(pathname)) return NextResponse.next()
+
+  // 环境变量强制演示模式（DEMO_MODE=true）：零数据库零配置直接开放全站互动演示（兼容只读 Serverless 环境）
+  if (isEnvDemoMode()) {
+    if (pathname === '/login' || pathname === '/setup') {
+      const homeUrl = request.nextUrl.clone()
+      homeUrl.pathname = '/'
+      homeUrl.search = ''
+      return NextResponse.redirect(homeUrl)
+    }
+    const response = NextResponse.next()
+    if (isApiLike(pathname)) {
+      response.headers.set('Cache-Control', 'no-store')
+    }
+    return response
+  }
+
+  const demoCookieActive = request.cookies.get(DEMO_COOKIE_NAME)?.value === '1'
+
+  // 允许在未登录/未配置数据库时通过 /api/demo 开关或查询演示模式
+  if (pathname === '/api/demo') {
+    const response = NextResponse.next()
+    response.headers.set('Cache-Control', 'no-store')
+    return response
+  }
+
+  // Cookie 激活的互动演示模式：放行所有主站页面与只读接口
+  if (demoCookieActive) {
+    if (pathname === '/login' || pathname === '/setup') {
+      const homeUrl = request.nextUrl.clone()
+      homeUrl.pathname = '/'
+      homeUrl.search = ''
+      return NextResponse.redirect(homeUrl)
+    }
+    const response = NextResponse.next()
+    if (isApiLike(pathname)) {
+      response.headers.set('Cache-Control', 'no-store')
+    }
+    return response
+  }
 
   let setup: ReturnType<typeof getSetupState>
   let sessionSecret: string

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { pool } from '@/lib/database'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 
 export interface GeofenceItem {
@@ -8,6 +9,12 @@ export interface GeofenceItem {
 }
 
 export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json([
+      { id: 1, name: '星河湾地库' },
+      { id: 2, name: '滨海创意园' },
+    ] satisfies GeofenceItem[])
+  }
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return NextResponse.json([])
   }

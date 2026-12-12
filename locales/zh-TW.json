@@ -393,6 +393,11 @@
   "recap.maskPlacesDesc": "僅保留城市級名稱，或完全隱藏高頻地點",
   "recap.watermarkTag": "用車回顧",
 
+  "demo.banner": "演示模式 · 模擬車輛資料",
+  "demo.exit": "退出",
+  "demo.enterBtn": "進入線上互動演示（Demo Mode）",
+  "demo.enterFromSetup": "暫不連接資料庫？進入線上互動演示",
+
   "settings.title": "設定",
   "settings.loadFailed": "設定讀取失敗",
   "settings.prefsTitle": "語言與單位",

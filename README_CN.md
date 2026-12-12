@@ -178,6 +178,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 | `MATEDRIVE_SECRET` | 自动生成并持久化 | AES-256-GCM 主密钥与会话签名密钥 |
 | `MATEDRIVE_GITHUB_REPO` | `lib/version.ts` 常量 | 版本更新检测使用的 GitHub 仓库（`<owner>/<repo>`） |
 | `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""`（根路径 `/`） | 可选的子路径反向代理前缀（如 `/matedrive`，默认根路径部署无需配置） |
+| `DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE` | `false` | 设为 `true` 可开启零数据库公开互动演示模式（内置双车模拟数据，适合直接部署至 Vercel / Cloudflare Pages 作为在线预览） |
 | `ALLOWED_DEV_ORIGINS` | 自动放行局域网 IPv4 | 开发模式额外允许访问的来源（逗号分隔） |
 | `TZ` | `Asia/Shanghai` | 时区 |
 

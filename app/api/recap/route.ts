@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { addressDisplaySql, normalizedCitySql, pool } from '@/lib/database'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
+import { getDemoRecap, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { appendTimeRange, type TimeRange } from '@/lib/periods'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
@@ -135,6 +137,13 @@ function emptyRecap(period: string): RecapResponse {
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
   const { period, range } = resolveRecapRange(params.get('period'))
+
+  if (isDemoRequest(request)) {
+    const demoCarId = resolveDemoCarId(params.get('carId'))
+    return NextResponse.json(getDemoRecap(demoCarId, period, range), {
+      headers: { 'X-MateDrive-Demo': '1' },
+    })
+  }
 
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return NextResponse.json(emptyRecap(period))

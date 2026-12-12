@@ -393,6 +393,11 @@
   "recap.maskPlacesDesc": "Keep city-level names only, or hide places completely",
   "recap.watermarkTag": "Annual Recap",
 
+  "demo.banner": "Demo Mode · Simulated vehicle data",
+  "demo.exit": "Exit",
+  "demo.enterBtn": "Try Interactive Demo Mode",
+  "demo.enterFromSetup": "No database yet? Enter Interactive Demo Mode",
+
   "settings.title": "Settings",
   "settings.loadFailed": "Failed to load settings",
   "settings.prefsTitle": "Language & Units",

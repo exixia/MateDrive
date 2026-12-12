@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { getDemoCharges, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -11,6 +13,15 @@ import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
+  if (isDemoRequest(request)) {
+    const carId = resolveDemoCarId(params.get('carId'))
+    const preset = params.get('preset') || 'all'
+    const from = params.get('from')
+    const to = params.get('to')
+    return NextResponse.json(getDemoCharges(carId, resolveHomeRange(preset, from, to)), {
+      headers: { 'X-MateDrive-Demo': '1' },
+    })
+  }
   try {
     const forceRefresh = shouldBypassCache(request)
     const carId = await resolveCarId(params.get('carId'), { forceRefresh })

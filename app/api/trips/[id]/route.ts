@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getTripById, getTripPositions, type Position } from '@/lib/database'
+import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
 
 export const dynamic = 'force-dynamic'
@@ -42,13 +44,26 @@ function downsamplePositions(positions: Position[], maxPoints = 160): TripTeleme
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params
   const tripId = parsePositiveInt32(id)
   if (tripId == null) {
     return NextResponse.json({ error: '无效的行程 ID' }, { status: 400 })
+  }
+
+  if (isDemoRequest(request)) {
+    const trip = getDemoTripById(tripId)
+    if (!trip) {
+      return NextResponse.json({ error: '未找到该行程' }, { status: 404 })
+    }
+    const samples = downsamplePositions(getDemoTripPositions(tripId), 160)
+    return NextResponse.json({
+      trip,
+      samples,
+      hasElevation: samples.filter((s) => s.elevation != null).length >= 2,
+    })
   }
 
   if (process.env.SKIP_DB_CONNECTION === 'true') {

@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server'
 import { getLocalPreferencesConfig } from '@/lib/app-config'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { resolveEffectiveMapProvider } from '@/lib/preferences-server'
 import { getSetting } from '@/lib/settings'
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json({ provider: 'osm', key: null })
+  }
   try {
     const storedPrefs = getLocalPreferencesConfig()
     const [provider, key] = await Promise.all([

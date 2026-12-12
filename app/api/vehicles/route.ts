@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server'
 import { extractVinLast4, getAllCars } from '@/lib/car-info'
 import { normalizeCarModelId } from '@/lib/car-models'
+import { getDemoCars } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getJsonSetting } from '@/lib/settings'
 
 export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(getDemoCars(), {
+      headers: { 'X-MateDrive-Demo': '1' },
+    })
+  }
   try {
     const forceRefresh = shouldBypassCache(request)
     const { value: visible, hit } = await serverCaches.vehicles.getOrLoad(

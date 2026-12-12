@@ -175,6 +175,7 @@ Everything can be configured via the web UI and persisted in `/app/data`. Enviro
 | `MATEDRIVE_SECRET` | Auto-generated & persisted | AES-256-GCM encryption & session signing key |
 | `MATEDRIVE_GITHUB_REPO` | Constant in `lib/version.ts` | GitHub repository (`<owner>/<repo>`) for update checks |
 | `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""` (root `/`) | Optional subpath prefix for reverse proxies (e.g. `/matedrive`; leave unset for default root deployment) |
+| `DEMO_MODE` / `NEXT_PUBLIC_DEMO_MODE` | `false` | Set to `true` to launch zero-database interactive Demo Mode with built-in multi-car mock data (ideal for Vercel / Cloudflare Pages public previews) |
 | `ALLOWED_DEV_ORIGINS` | Auto-allows LAN IPv4 | Extra allowed origins in dev mode (comma-separated) |
 | `TZ` | `UTC` | Container timezone |
 

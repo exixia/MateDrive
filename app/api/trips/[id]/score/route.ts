@@ -7,6 +7,8 @@ import {
   ensureMateDriveTables,
 } from '@/lib/database'
 import { calculateDrivingScore } from '@/lib/driving-score'
+import { getDemoTripScore } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32, serverCaches } from '@/lib/server-cache'
 import { z } from 'zod'
 
@@ -27,6 +29,12 @@ export async function GET(
         { error: '无效的行程ID' },
         { status: 400 }
       )
+    }
+
+    if (isDemoRequest(request)) {
+      return NextResponse.json(getDemoTripScore(tripId), {
+        headers: { 'X-MateDrive-Demo': '1' },
+      })
     }
 
     await ensureMateDriveTables().catch(() => {})

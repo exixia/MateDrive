@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { getTripsPaginated, type TripSortOrder } from '@/lib/database'
+import { getDemoTripsPaginated, resolveDemoCarId } from '@/lib/demo-data'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -36,6 +38,13 @@ export async function GET(request: Request) {
     const city = parsed.city?.trim() || undefined
     const sort: TripSortOrder =
       parsed.sort === 'longest' || parsed.sort === 'oldest' ? parsed.sort : 'newest'
+    if (isDemoRequest(request)) {
+      const demoCarId = resolveDemoCarId(parsed.carId)
+      const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
+      return NextResponse.json(getDemoTripsPaginated(page, limit, demoCarId, range, city, sort), {
+        headers: { 'X-MateDrive-Demo': '1' },
+      })
+    }
     const forceRefresh = shouldBypassCache(request)
     const carId = await resolveCarId(parsed.carId, { forceRefresh })
     if (carId == null) {
