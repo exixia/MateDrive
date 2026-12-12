@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { withBasePath } from '@/lib/base-path'
+import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
 import type { Position, Trip } from '@/lib/database'
 import { formatDuration } from '@/lib/utils'
 
@@ -126,7 +128,7 @@ function loadCorsImage(url: string): Promise<HTMLImageElement | null> {
   })
 }
 
-async function drawCartoBasemap(
+async function drawMapBasemap(
   ctx: CanvasRenderingContext2D,
   boxX: number,
   boxY: number,
@@ -135,6 +137,7 @@ async function drawCartoBasemap(
   centerX: number,
   centerY: number,
   zoom: number,
+  provider: 'amap' | 'osm',
   isDark: boolean
 ): Promise<boolean> {
   const tileSize = 256
@@ -150,15 +153,15 @@ async function drawCartoBasemap(
   const maxTileY = Math.floor((topLeftPxY + boxH) / tileSize)
   const maxIndex = Math.pow(2, zoom)
 
-  const style = isDark ? 'dark_all' : 'light_all'
   const jobs: Array<{ tx: number; ty: number; drawX: number; drawY: number; url: string }> = []
 
   for (let tx = minTileX; tx <= maxTileX; tx += 1) {
     for (let ty = minTileY; ty <= maxTileY; ty += 1) {
       if (ty < 0 || ty >= maxIndex) continue
       const wrappedX = ((tx % maxIndex) + maxIndex) % maxIndex
-      const sub = ['a', 'b', 'c', 'd'][Math.abs(tx + ty) % 4]
-      const url = `https://${sub}.basemaps.cartocdn.com/${style}/${zoom}/${wrappedX}/${ty}@2x.png`
+      const url = withBasePath(
+        `/api/map-tile?provider=${provider}&z=${zoom}&x=${wrappedX}&y=${ty}`
+      )
       jobs.push({
         tx,
         ty,
@@ -174,12 +177,17 @@ async function drawCartoBasemap(
 
   const images = await Promise.all(jobs.map((job) => loadCorsImage(job.url)))
   let drewAny = false
+  ctx.save()
+  if (isDark) {
+    ctx.filter = 'invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.92) saturate(0.75)'
+  }
   images.forEach((img, idx) => {
     if (!img) return
     const job = jobs[idx]
     ctx.drawImage(img, job.drawX, job.drawY, tileSize, tileSize)
     drewAny = true
   })
+  ctx.restore()
   return drewAny
 }
 
@@ -197,7 +205,8 @@ export default function TripShareModal({
   startClock,
   endTimeText,
 }: TripShareModalProps) {
-  const { t } = usePreferences()
+  const { t, units } = usePreferences()
+  const tileProvider: 'amap' | 'osm' = units.mapProvider === 'amap' ? 'amap' : 'osm'
   const [hideBasemap, setHideBasemap] = useState(true)
   const [addressPrivacy, setAddressPrivacy] = useState<AddressPrivacyMode>('city')
   const [hideDateTime, setHideDateTime] = useState(false)
@@ -273,7 +282,16 @@ export default function TripShareModal({
       ctx.fillRect(mapX, mapY, mapW, mapH)
 
       if (geoPoints.length >= 2) {
-        const mercPts = geoPoints.map((p) => ({
+        // 跟随用户所选地图引擎：使用高德底图时转换至 GCJ-02 坐标系，保证轨迹与路网 0 漂移贴合
+        const projectedGeo =
+          !hideBasemap && tileProvider === 'amap'
+            ? geoPoints.map((p) => {
+                const [gcjLng, gcjLat] = wgs84ToGcj02(p.lat, p.lng)
+                return { lat: gcjLat, lng: gcjLng }
+              })
+            : geoPoints
+
+        const mercPts = projectedGeo.map((p) => ({
           x: lngToMercatorX(p.lng),
           y: latToMercatorY(p.lat),
         }))
@@ -294,13 +312,24 @@ export default function TripShareModal({
         let projectPoint: (pt: { x: number; y: number }) => { px: number; py: number }
 
         if (!hideBasemap) {
-          // 按轨迹包围盒选择最佳整数缩放层级以贴合 CARTO 瓦片
+          // 按轨迹包围盒选择最佳整数缩放层级，通过同源瓦片代理渲染所选地图（高德 / OpenStreetMap）
           const rawZoomX = Math.log2(innerW / (spanX * 256))
           const rawZoomY = Math.log2(innerH / (spanY * 256))
           const zoom = Math.max(3, Math.min(16, Math.floor(Math.min(rawZoomX, rawZoomY))))
           const worldSize = 256 * Math.pow(2, zoom)
 
-          await drawCartoBasemap(ctx, mapX, mapY, mapW, mapH, centerX, centerY, zoom, isDark)
+          await drawMapBasemap(
+            ctx,
+            mapX,
+            mapY,
+            mapW,
+            mapH,
+            centerX,
+            centerY,
+            zoom,
+            tileProvider,
+            isDark
+          )
           if (cancelled) return
 
           // 轻微边缘柔光，让底图与极简画廊风融合
@@ -497,6 +526,7 @@ export default function TripShareModal({
   }, [
     open,
     hideBasemap,
+    tileProvider,
     addressPrivacy,
     hideDateTime,
     geoPoints,

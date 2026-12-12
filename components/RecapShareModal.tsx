@@ -265,10 +265,14 @@ export default function RecapShareModal({
         )
       }
       if (recap.charging.topPlace) {
+        const maskedChargerLabel =
+          recap.charging.topPlace.category === 'home'
+            ? t('recap.homeChargerLabel')
+            : recap.charging.topPlace.category === 'fast'
+              ? t('recap.fastChargerLabel')
+              : t('recap.acChargerLabel')
         const chargePlaceName =
-          placePrivacy === 'full'
-            ? recap.charging.topPlace.name
-            : maskCity(null, recap.charging.topPlace.name, t('recap.frequentChargerMasked'))
+          placePrivacy === 'full' ? recap.charging.topPlace.name : maskedChargerLabel
         ctx.font = `400 12px ${fontSans}`
         ctx.fillStyle = inkMuted
         ctx.fillText(t('recap.topChargePlace'), padX + halfW, y)

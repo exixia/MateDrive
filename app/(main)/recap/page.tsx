@@ -97,34 +97,7 @@ export default function RecapPage() {
 
   return (
     <div className="page-enter">
-      <SecondaryTopBar
-        title={t('recap.title')}
-        fallbackHref="/analytics"
-        rightSlot={
-          <button
-            type="button"
-            disabled={!isLoaded}
-            onClick={() => setShareOpen(true)}
-            aria-label={t('recap.exportAria')}
-            className="-mr-2 -my-1 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60 disabled:opacity-35"
-          >
-            <svg
-              className="h-[19px] w-[19px]"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.85"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-              <polyline points="16 6 12 2 8 6" />
-              <line x1="12" x2="12" y1="2" y2="15" />
-            </svg>
-          </button>
-        }
-      />
+      <SecondaryTopBar title={t('recap.title')} fallbackHref="/analytics" />
 
       <main className="px-6 pb-14 pt-4">
         {/* 阶段 / 年份切换条 */}

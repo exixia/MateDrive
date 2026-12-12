@@ -39,6 +39,8 @@ export const HK_ZH_TW_MESSAGE_OVERRIDES: Readonly<MessageDict> = {
   'charges.dcFast': 'DC 快速充電',
   'charges.csvTypeAc': '中速充電',
   'charges.csvTypeDc': '快速充電',
+  'recap.fastChargerLabel': '常用快速充電站',
+  'recap.acChargerLabel': '常用中速充電站',
 }
 
 /**

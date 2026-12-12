@@ -180,6 +180,7 @@ const STATE_SQL = `
 
 const ACTIVE_DRIVE_SHIFT_STATES = new Set(['D', 'R', 'N'])
 const RECENT_SHIFT_WINDOW_MS = 2 * 60 * 1000
+const ACTIVE_OPEN_PROCESS_WINDOW_MS = 5 * 60 * 1000
 
 function text(value: string | null | undefined): string | null {
   const trimmed = value?.trim()
@@ -404,8 +405,9 @@ export async function getVehicleStatus(
     getTableColumns('charging_processes'),
     getTableColumns('cars'),
   ])
-  // 对齐 TeslaMate 原生口径：优先 battery_level，仅当其为 NULL 时回退至 usable_battery_level
-  const posBatteryExpr = coalesceColsExpr(posCols, null, ['battery_level', 'usable_battery_level'], 'integer')
+  // 与 Tesla App 及 TeslaMate 主电量数字对齐：优先 usable_battery_level（表显可用电量），
+  // 仅当其为 NULL 时回退至 battery_level（总电量）
+  const posBatteryExpr = coalesceColsExpr(posCols, null, ['usable_battery_level', 'battery_level'], 'integer')
   const posRangeExpr = coalesceColsExpr(posCols, null, [
     'rated_battery_range_km',
     'ideal_battery_range_km',
@@ -439,7 +441,7 @@ export async function getVehicleStatus(
   const chargeBatteryExpr = coalesceColsExpr(
     chargeCols,
     'c',
-    ['battery_level', 'usable_battery_level'],
+    ['usable_battery_level', 'battery_level'],
     'integer'
   )
   const chargeRangeExpr = coalesceColsExpr(chargeCols, 'c', [
@@ -481,16 +483,16 @@ export async function getVehicleStatus(
     pool.query(latestChargePointSql, [carId]).catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
     pool
       .query(
-        `SELECT id FROM drives WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
+        `SELECT id, start_date FROM drives WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
         [carId]
       )
-      .catch(() => ({ rows: [] as Array<{ id: number }> })),
+      .catch(() => ({ rows: [] as Array<{ id: number; start_date: Date }> })),
     pool
       .query(
-        `SELECT id FROM charging_processes WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
+        `SELECT id, start_date FROM charging_processes WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
         [carId]
       )
-      .catch(() => ({ rows: [] as Array<{ id: number }> })),
+      .catch(() => ({ rows: [] as Array<{ id: number; start_date: Date }> })),
     pool.query(STATE_SQL, [carId]).catch(() => ({ rows: [] as { state: string | null }[] })),
     pool.query(
       `SELECT version FROM updates WHERE car_id = $1 ORDER BY start_date DESC LIMIT 1`,
@@ -532,22 +534,59 @@ export async function getVehicleStatus(
   const chargeTime = chargeRow?.date ? new Date(chargeRow.date as string | Date).getTime() : 0
   const useChargeTelemetry = Boolean(chargeRow && chargeTime > posTime)
 
-  // 对齐 TeslaMate 原生状态机：driving > charging > states(online / asleep / offline / updating)
-  const hasActiveDrive = activeDriveResult.rows.length > 0
-  const rawShiftState = typeof posRow?.shift_state === 'string' ? posRow.shift_state.trim().toUpperCase() : ''
+  // 对齐 TeslaMate 原生状态机，同时防御异常断网/重启残留的孤儿未关闭 drives / charging_processes 记录：
+  // 1. driving：最新状态非 asleep/offline，且存在近 2 分钟内 D/R/N 档位，或未结束行程的启动/最新点位在近 5 分钟内；
+  // 2. charging：states 表本身为 charging，或存在未结束充电过程且 states 非 asleep/offline、最新充电点位在近 5 分钟内且功率 > 0；
+  // 3. 其余状态：直接信任 states 表最新状态（online / asleep / offline / updating）。
+  const latestDbState: string | null = stateResult.rows[0]?.state ?? null
+  const isParkedOrInactiveState = latestDbState === 'asleep' || latestDbState === 'offline'
+  const nowMs = Date.now()
+
+  const activeDriveRow = activeDriveResult.rows[0] ?? null
+  const activeDriveStartMs = activeDriveRow?.start_date
+    ? new Date(activeDriveRow.start_date).getTime()
+    : 0
+  const rawShiftState =
+    typeof posRow?.shift_state === 'string' ? posRow.shift_state.trim().toUpperCase() : ''
   const isRecentDrivingShift =
     ACTIVE_DRIVE_SHIFT_STATES.has(rawShiftState) &&
     posTime > 0 &&
-    Date.now() - posTime <= RECENT_SHIFT_WINDOW_MS
-  const activeChargeProcessId = activeChargeProcessResult.rows[0]?.id ?? null
+    nowMs - posTime <= RECENT_SHIFT_WINDOW_MS
+  const isFreshActiveDrive =
+    activeDriveRow != null &&
+    !isParkedOrInactiveState &&
+    (isRecentDrivingShift ||
+      (posTime > 0 && nowMs - posTime <= ACTIVE_OPEN_PROCESS_WINDOW_MS) ||
+      (activeDriveStartMs > 0 && nowMs - activeDriveStartMs <= ACTIVE_OPEN_PROCESS_WINDOW_MS))
+
+  const activeChargeRow = activeChargeProcessResult.rows[0] ?? null
+  const activeChargeProcessId = activeChargeRow?.id ?? null
+  const activeChargeStartMs = activeChargeRow?.start_date
+    ? new Date(activeChargeRow.start_date).getTime()
+    : 0
+  const chargeRowMatchesActiveProcess =
+    chargeRow != null &&
+    activeChargeProcessId != null &&
+    Number(chargeRow.charging_process_id) === Number(activeChargeProcessId)
+  const latestChargePower = chargeRowMatchesActiveProcess
+    ? numberOrNull(chargeRow.charger_power)
+    : null
+  const isFreshActiveCharge =
+    activeChargeProcessId != null &&
+    !isParkedOrInactiveState &&
+    ((chargeRowMatchesActiveProcess &&
+      chargeTime > 0 &&
+      nowMs - chargeTime <= ACTIVE_OPEN_PROCESS_WINDOW_MS &&
+      (latestChargePower == null || latestChargePower > 0)) ||
+      (activeChargeStartMs > 0 && nowMs - activeChargeStartMs <= RECENT_SHIFT_WINDOW_MS))
 
   let state: string | null
-  if (hasActiveDrive || isRecentDrivingShift) {
+  if (isFreshActiveDrive || isRecentDrivingShift) {
     state = 'driving'
-  } else if (activeChargeProcessId != null) {
+  } else if (latestDbState === 'charging' || isFreshActiveCharge) {
     state = 'charging'
   } else {
-    state = stateResult.rows[0]?.state ?? null
+    state = latestDbState
   }
 
   let chargerPowerKw: number | null = null

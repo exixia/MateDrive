@@ -185,7 +185,7 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
   )
 
   const secondaryColor =
-    secondaryMode === 'elevation' ? 'var(--ink-secondary)' : 'var(--accent-amber)'
+    secondaryMode === 'elevation' ? 'var(--accent-amber)' : 'var(--accent-green)'
   const { linePath: secondaryPath } =
     secondaryMode === 'elevation'
       ? buildSegmentedPath(
@@ -331,13 +331,14 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         />
         <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
 
-        {/* 速度面积与曲线 + 海拔/功率虚线 */}
-        {speedAreaPath ? <path d={speedAreaPath} fill="var(--accent-sky)" opacity="0.11" /> : null}
+        {/* 速度面积与曲线（轻量细线避免城市拥堵频繁波动显厚重）+ 海拔/功率高对比虚线 */}
+        {speedAreaPath ? <path d={speedAreaPath} fill="var(--accent-sky)" opacity="0.08" /> : null}
         {speedPath ? (
           <path
             d={speedPath}
             stroke="var(--accent-sky)"
-            strokeWidth="2"
+            strokeWidth="1.3"
+            strokeOpacity="0.92"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -346,8 +347,8 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
           <path
             d={secondaryPath}
             stroke={secondaryColor}
-            strokeWidth="1.5"
-            strokeDasharray="4 3"
+            strokeWidth="1.65"
+            strokeDasharray="4 2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           />

@@ -48,7 +48,12 @@ export interface RecapResponse {
     avgCostPerKwh: number | null
     unpricedCount: number
     unpricedEnergyKwh: number
-    topPlace: { name: string; count: number; totalKwh: number } | null
+    topPlace: {
+      name: string
+      count: number
+      totalKwh: number
+      category: 'home' | 'fast' | 'ac'
+    } | null
   }
 }
 
@@ -143,7 +148,7 @@ export async function GET(request: Request) {
     }
 
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `recap-v1:${carId}:${period}:${version}`
+    const cacheKey = `recap-v2:${carId}:${period}:${version}`
 
     const { value, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
@@ -343,27 +348,51 @@ export async function GET(request: Request) {
             }
           : null
 
-        // 从充电记录聚合最常充电地点
-        const placeCounts = new Map<string, { count: number; totalKwh: number }>()
+        // 从充电记录聚合最常充电地点（同时识别家用围栏慢充 vs 外部快充/慢充，供隐私脱敏友好展示）
+        const placeCounts = new Map<
+          string,
+          { count: number; totalKwh: number; acCount: number; dcCount: number; hasGeofence: boolean }
+        >()
         for (const rec of chargesData.records) {
           const name = rec.place?.trim()
           if (!name) continue
-          const prev = placeCounts.get(name) ?? { count: 0, totalKwh: 0 }
+          const prev = placeCounts.get(name) ?? {
+            count: 0,
+            totalKwh: 0,
+            acCount: 0,
+            dcCount: 0,
+            hasGeofence: false,
+          }
           prev.count += 1
           prev.totalKwh += rec.energyKwh != null && rec.energyKwh > 0 ? rec.energyKwh : 0
+          if (rec.chargeType === 'DC') prev.dcCount += 1
+          else prev.acCount += 1
+          if (rec.geofenceId != null) prev.hasGeofence = true
           placeCounts.set(name, prev)
         }
-        let topPlace: { name: string; count: number; totalKwh: number } | null = null
+        let topPlace: {
+          name: string
+          count: number
+          totalKwh: number
+          category: 'home' | 'fast' | 'ac'
+        } | null = null
         placeCounts.forEach((stats, name) => {
           if (
             !topPlace ||
             stats.count > topPlace.count ||
             (stats.count === topPlace.count && stats.totalKwh > topPlace.totalKwh)
           ) {
+            const category: 'home' | 'fast' | 'ac' =
+              stats.dcCount > stats.acCount
+                ? 'fast'
+                : stats.hasGeofence
+                  ? 'home'
+                  : 'ac'
             topPlace = {
               name,
               count: stats.count,
               totalKwh: Number(stats.totalKwh.toFixed(1)),
+              category,
             }
           }
         })
