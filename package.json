@@ -8,9 +8,9 @@
     "start": "next start",
     "start:3333": "next start -p 3333",
     "lint": "eslint .",
-    "cf:build": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build",
-    "cf:preview": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "cf:deploy": "DEMO_MODE=true NEXT_PUBLIC_DEMO_MODE=true SKIP_DB_CONNECTION=true opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "cf:build": "node tools/cf-build.mjs",
+    "cf:preview": "node tools/cf-build.mjs && opennextjs-cloudflare preview",
+    "cf:deploy": "node tools/cf-build.mjs && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@radix-ui/react-select": "^2.0.0",

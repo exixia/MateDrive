@@ -173,7 +173,7 @@ MateDrive includes pre-configured `@opennextjs/cloudflare` (`open-next.config.ts
    - `DEMO_MODE=true`
    - `NEXT_PUBLIC_DEMO_MODE=true`
    - `SKIP_DB_CONNECTION=true`
-   - `NODE_VERSION=20`
+   - `NODE_VERSION=22`
 4. **Bind a Custom Domain (Recommended for Mainland China access)**: Under **Settings → Domains & Routes**, add your own domain (e.g. `demo.yourdomain.com`) instead of the default `*.workers.dev` / `*.pages.dev` subdomain for significantly better connectivity in Mainland China.
 5. Once live, replace the top README demo link (`https://matedrive.vercel.app`) with your custom domain (e.g. `https://demo.yourdomain.com`).
 

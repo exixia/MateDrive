@@ -176,7 +176,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
    - `DEMO_MODE=true`
    - `NEXT_PUBLIC_DEMO_MODE=true`
    - `SKIP_DB_CONNECTION=true`
-   - `NODE_VERSION=20`
+   - `NODE_VERSION=22`
 4. **绑定自定义域名（强烈推荐）**：部署完成后，在 **设置 → 域和路由（Custom Domains）** 中绑定你自己的域名（如 `demo.yourdomain.com`）替代默认的 `*.workers.dev` / `*.pages.dev`，可大幅提升中国大陆地区直连访问稳定性。
 5. 域名生效后，将本 README 顶部的演示链接替换为你的自定义域名即可（示例：`https://demo.yourdomain.com`）。
 

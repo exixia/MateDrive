@@ -58,6 +58,18 @@ const nextConfig = {
       { source: '/_AMapService/:path*', destination: '/amap-service/:path*' },
     ]
   },
+  async redirects() {
+    if (
+      process.env.DEMO_MODE === 'true' ||
+      process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+    ) {
+      return [
+        { source: '/login', destination: '/', permanent: false },
+        { source: '/setup', destination: '/', permanent: false },
+      ]
+    }
+    return []
+  },
 }
 
 module.exports = nextConfig
