@@ -2,7 +2,7 @@
   <img src="docs/screenshots/hero-banner-cn.png" alt="MateDrive Hero Banner" width="100%" />
   <h1>MateDrive</h1>
   <p><strong>面向自托管 <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a> 的极简移动端辅助看板。</strong></p>
-  <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a></p>
+  <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="README_TW.md">繁體中文</a> · <a href="README_DE.md">Deutsch</a></p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="https://github.com/exixia/matedrive/pkgs/container/matedrive"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="Docker" /></a>
@@ -81,7 +81,7 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
   - **全球免费地图（默认免 Key）**：基于 Leaflet + OpenStreetMap（明暗双主题自适应底图配色），无需申请任何 API Key 即可开箱使用；
   - **高德地图（中国大陆推荐）**：组件内隔离 `WGS-84 → GCJ-02` 偏移转换，安全密钥由服务端 `/_AMapService/*` 代理注入；
   - 完整支持「城市足迹（流动跨城飞线 + 中心枢纽光环）」与「轨迹热力（城市对数热力光晕 + 发光橙色走廊）」双模式及底部可上拉行程抽屉。
-- **中英双语与智能单位体系**：无路由前缀轻量级 `简体中文 / English` 一键切换；里程（`km`/`mi`）、温度（`°C`/`°F`）与胎压（`bar`/`psi`）默认自动继承 TeslaMate 数据库 `settings` 表配置，并支持在设置页手动覆写及自定义货币符号与 12/24 小时制。
+- **多语言与智能单位体系**：无路由前缀轻量级多语言切换（`English` / `简体中文` / `繁體中文` / `Deutsch`），支持跟随浏览器自动匹配；里程（`km`/`mi`）、温度（`°C`/`°F`）与胎压（`bar`/`psi`）默认自动继承 TeslaMate 数据库 `settings` 表配置，并支持在设置页手动覆写及自定义货币符号与 12/24 小时制。
 - **零 `.env` 启动与安全隔离**：
   - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
   - 所有数据库密码与地图密钥均采用 **AES-256-GCM** 加密存储；
@@ -211,7 +211,7 @@ npm run build
 ├── components/                 # 导航框架、车图着色、图表、双引擎地图、语言/单位 Context 与基础组件
 ├── hooks/                      # 客户端 SWR 请求、车辆选择与全局日期范围 Hook
 ├── lib/                        # 本地加密配置、动态连接池、缓存、峰谷计费、评分、i18n 与单位换算
-├── locales/                    # 轻量级中英双语词典（zh.json / en.json）
+├── locales/                    # 轻量级多语言词典（en.json / zh.json / zh-TW.json / de.json）
 ├── public/                     # 品牌 Logo、PWA 图标、去底车型图与 Service Worker
 ├── docs/ARCHITECTURE.md        # 详细架构与缓存/安全边界说明
 ├── Dockerfile

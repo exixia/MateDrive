@@ -79,3 +79,88 @@ export async function getTeslaMateNativeUnits(
     return DEFAULT_UNITS
   }
 }
+
+const HK_MO_LAT_MIN = 22.12
+const HK_MO_LAT_MAX = 22.58
+const HK_MO_LON_MIN = 113.5
+const HK_MO_LON_MAX = 114.45
+
+function isHKCurrencyValue(val: unknown): boolean {
+  const s = String(val ?? '').trim().toUpperCase()
+  return s === 'HK$' || s === 'HKD'
+}
+
+/**
+ * 只读检测 TeslaMate 数据中是否存在港澳地区信号：
+ * 1. settings 表货币字段是否为 HK$ / HKD；
+ * 2. 车辆最新一条有效定位（positions）是否落在港澳经纬度范围内（22.12–22.58, 113.50–114.45）。
+ */
+export async function detectTeslaMateHKRegion(forceRefresh = false): Promise<boolean> {
+  if (process.env.SKIP_DB_CONNECTION === 'true' || !getResolvedDbConfig()) {
+    return false
+  }
+
+  try {
+    const { value } = await serverCaches.vehicles.getOrLoad(
+      'teslamate-hk-region',
+      CACHE_TTL.VEHICLES_MS,
+      async () => {
+        try {
+          const settingsRes = await pool.query('SELECT * FROM settings LIMIT 1')
+          const row = settingsRes.rows[0] as Record<string, unknown> | undefined
+          if (
+            row &&
+            (isHKCurrencyValue(row.currency) ||
+              isHKCurrencyValue(row.preferred_currency) ||
+              isHKCurrencyValue(row.currency_symbol))
+          ) {
+            return true
+          }
+        } catch {
+          // 忽略 settings 查询异常，继续检查位置信号
+        }
+
+        try {
+          const posRes = await pool.query(
+            `SELECT p.latitude, p.longitude
+             FROM cars c
+             JOIN LATERAL (
+               SELECT latitude, longitude, date
+               FROM positions
+               WHERE car_id = c.id
+                 AND latitude IS NOT NULL
+                 AND longitude IS NOT NULL
+               ORDER BY date DESC
+               LIMIT 1
+             ) p ON true
+             ORDER BY p.date DESC
+             LIMIT 1`
+          )
+          const pos = posRes.rows[0]
+          if (pos) {
+            const lat = Number(pos.latitude)
+            const lon = Number(pos.longitude)
+            if (
+              Number.isFinite(lat) &&
+              Number.isFinite(lon) &&
+              lat >= HK_MO_LAT_MIN &&
+              lat <= HK_MO_LAT_MAX &&
+              lon >= HK_MO_LON_MIN &&
+              lon <= HK_MO_LON_MAX
+            ) {
+              return true
+            }
+          }
+        } catch {
+          // 忽略位置查询异常
+        }
+
+        return false
+      },
+      { forceRefresh }
+    )
+    return Boolean(value)
+  } catch {
+    return false
+  }
+}

@@ -21,11 +21,11 @@ export default function CarIllustration({
   interactive = true,
   className,
 }: CarIllustrationProps) {
-  const { t } = usePreferences()
+  const { t, isHKRegion } = usePreferences()
   const asset = carAsset(modelId)
   const paint = paintPalette(exteriorColor)
   const localizedModel = carModelLabel(modelId, t)
-  const localizedPaint = colorTitle(exteriorColor, t)
+  const localizedPaint = colorTitle(exteriorColor, t, { isHKRegion })
   // Cybertruck (mask === null) 跳过第 2、3 层，直接渲染不锈钢原色底图
   const shouldTint = Boolean(asset.mask)
 

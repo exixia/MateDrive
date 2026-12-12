@@ -2,7 +2,7 @@
   <img src="docs/screenshots/hero-banner-en.png" alt="MateDrive Hero Banner" width="100%" />
   <h1>MateDrive</h1>
   <p><strong>A minimalist, mobile-first companion dashboard for self-hosted <a href="https://github.com/teslamate-org/teslamate">TeslaMate</a>.</strong></p>
-  <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a></p>
+  <p><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="README_TW.md">繁體中文</a> · <a href="README_DE.md">Deutsch</a></p>
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="https://github.com/exixia/matedrive/pkgs/container/matedrive"><img src="https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white" alt="Docker" /></a>
@@ -81,7 +81,7 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
   - **Global Free Map (Default)**: Powered by Leaflet + OpenStreetMap with automatic light/dark theme styling — **zero API key required**;
   - **AMap / Gaode (Optional for Mainland China)**: Built-in `WGS-84 → GCJ-02` isolation and server-side security key proxy (`/_AMapService/*`);
   - Supports both **City Footprints** (animated flight arcs + hub pulse) and **Trajectory Heatmap** (logarithmic city glow + amber corridor lines), plus an expandable trip drawer.
-- **Bilingual i18n & Smart Unit Localization**: Seamless `English / 简体中文` switching without URL prefixes. Automatically inherits distance (`km` / `mi`), temperature (`°C` / `°F`), and tire pressure (`bar` / `psi`) units from TeslaMate's `settings` table, with manual overrides in Settings alongside currency symbols (`$` / `€` / `£` / `¥` / custom) and 12h/24h time formats.
+- **Multi-Language i18n & Smart Unit Localization**: Seamless switching between `English`, `简体中文`, `繁體中文`, and `Deutsch` without URL prefixes, with instant browser language detection. Automatically inherits distance (`km` / `mi`), temperature (`°C` / `°F`), and tire pressure (`bar` / `psi`) units from TeslaMate's `settings` table, with manual overrides in Settings alongside currency symbols (`$` / `€` / `£` / `¥` / `NT$` / custom) and 12h/24h time formats.
 - **Zero-`.env` Deployment & Security**:
   - Mount `/app/data` and start immediately—no `.env` file needed. Generates a local `.secret` key on first boot, enforces password change from the initial `matedrive` password, and guides you through PostgreSQL setup with built-in connection testing and hot-reload (no container restart needed);
   - All sensitive credentials are encrypted at rest with **AES-256-GCM**;
@@ -208,7 +208,7 @@ npm run build
 ├── components/                 # Navigation, vehicle paint renderer, charts, dual-engine maps, locale/unit context & UI primitives
 ├── hooks/                      # SWR data hooks, vehicle switcher & global date range
 ├── lib/                        # Encrypted config, dynamic PG pool, cache, TOU pricing, scoring, i18n & units
-├── locales/                    # Lightweight JSON dictionaries (en.json / zh.json)
+├── locales/                    # Lightweight JSON dictionaries (en.json / zh.json / zh-TW.json / de.json)
 ├── public/                     # Brand SVG logo, PWA icons, 2D vehicle artwork & Service Worker
 ├── docs/ARCHITECTURE.md        # Detailed architecture, caching & security boundaries
 ├── Dockerfile

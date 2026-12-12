@@ -6,7 +6,7 @@ import {
   type TempUnitPref,
   type TimeFormatPref,
 } from '@/lib/app-config'
-import { isSupportedLocale, LOCALE_COOKIE_NAME } from '@/lib/i18n/config'
+import { isSupportedLocale, LOCALE_COOKIE_NAME, normalizeLocaleCode } from '@/lib/i18n/config'
 import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
 
 function attachLocaleCookie(response: NextResponse, request: Request, localePref: string) {
@@ -64,8 +64,10 @@ export async function PUT(request: Request) {
 
   if (typeof raw.locale === 'string') {
     const val = raw.locale.trim()
-    if (val === 'auto' || isSupportedLocale(val)) {
-      patch.locale = val
+    if (val === 'auto') {
+      patch.locale = 'auto'
+    } else if (isSupportedLocale(val)) {
+      patch.locale = normalizeLocaleCode(val) ?? val
     }
   }
   if (raw.distanceUnit === 'auto' || raw.distanceUnit === 'km' || raw.distanceUnit === 'mi') {

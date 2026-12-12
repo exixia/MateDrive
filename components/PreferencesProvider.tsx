@@ -1,6 +1,14 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import type { StoredPreferencesConfig } from '@/lib/app-config'
 import {
   getLocaleMeta,
@@ -9,7 +17,11 @@ import {
   resolveBrowserLocale,
   type SupportedLocale,
 } from '@/lib/i18n/config'
-import { getFallbackMessages, loadLocaleMessages } from '@/lib/i18n/messages'
+import {
+  getFallbackMessages,
+  HK_ZH_TW_MESSAGE_OVERRIDES,
+  loadLocaleMessages,
+} from '@/lib/i18n/messages'
 import {
   createTranslator,
   type MessageDict,
@@ -44,6 +56,8 @@ import {
 export interface PreferencesContextValue {
   locale: SupportedLocale
   bcp47: string
+  /** 仅在 zh-TW 激活且命中港澳地区信号（浏览器/时区或 TeslaMate 数据）时为 true */
+  isHKRegion: boolean
   preferences: Required<StoredPreferencesConfig>
   teslamateDefaults: TeslaMateNativeUnits
   units: ResolvedUnits
@@ -105,6 +119,40 @@ function clearLocaleCookie(): void {
   document.cookie = `${LOCALE_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax${secure}`
 }
 
+const HK_MO_TIMEZONES = new Set(['Asia/Hong_Kong', 'Asia/Macau', 'Asia/Macao'])
+
+function subscribeNoop(): () => void {
+  return () => undefined
+}
+
+function detectClientHKRegion(): boolean {
+  if (typeof navigator !== 'undefined') {
+    const candidates =
+      Array.isArray(navigator.languages) && navigator.languages.length > 0
+        ? navigator.languages
+        : navigator.language
+          ? [navigator.language]
+          : []
+    for (const raw of candidates) {
+      const tag = raw.trim().toLowerCase().replace(/_/g, '-')
+      if (tag === 'zh-hk' || tag.startsWith('zh-hk-') || tag === 'zh-mo' || tag.startsWith('zh-mo-')) {
+        return true
+      }
+    }
+  }
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (tz && HK_MO_TIMEZONES.has(tz)) return true
+  } catch {
+    // ignore Intl errors
+  }
+  return false
+}
+
+function getServerClientHKRegionSnapshot(): boolean {
+  return false
+}
+
 export function PreferencesProvider({
   initial,
   children,
@@ -120,6 +168,13 @@ export function PreferencesProvider({
   const [teslamateDefaults, setTeslamateDefaults] = useState<TeslaMateNativeUnits>(
     initial.teslamateDefaults
   )
+  const [serverIsHKRegion, setServerIsHKRegion] = useState<boolean>(Boolean(initial.isHKRegion))
+  const clientIsHKRegion = useSyncExternalStore(
+    subscribeNoop,
+    detectClientHKRegion,
+    getServerClientHKRegionSnapshot
+  )
+  const isHKRegion = locale === 'zh-TW' && (clientIsHKRegion || serverIsHKRegion)
 
   useEffect(() => {
     const meta = getLocaleMeta(locale)
@@ -140,9 +195,14 @@ export function PreferencesProvider({
     [locale, preferences, teslamateDefaults]
   )
 
+  const effectiveMessages = useMemo<MessageDict>(
+    () => (isHKRegion ? { ...messages, ...HK_ZH_TW_MESSAGE_OVERRIDES } : messages),
+    [isHKRegion, messages]
+  )
+
   const translator = useMemo(
-    () => createTranslator(locale, messages, getFallbackMessages()),
-    [locale, messages]
+    () => createTranslator(locale, effectiveMessages, getFallbackMessages()),
+    [locale, effectiveMessages]
   )
 
   const applyPreferencesSnapshot = useCallback(async (snapshot: PreferencesSnapshot) => {
@@ -164,6 +224,9 @@ export function PreferencesProvider({
     setLocale(nextLocale)
     setPreferences(snapshot.preferences)
     setTeslamateDefaults(snapshot.teslamateDefaults)
+    if (typeof snapshot.isHKRegion === 'boolean') {
+      setServerIsHKRegion(snapshot.isHKRegion)
+    }
   }, [])
 
   const refreshPreferences = useCallback(async () => {
@@ -209,6 +272,7 @@ export function PreferencesProvider({
     return {
       locale,
       bcp47,
+      isHKRegion,
       preferences,
       teslamateDefaults,
       units,
@@ -291,6 +355,7 @@ export function PreferencesProvider({
     }
   }, [
     locale,
+    isHKRegion,
     preferences,
     teslamateDefaults,
     units,

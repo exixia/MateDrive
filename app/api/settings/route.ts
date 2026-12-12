@@ -11,7 +11,7 @@ import {
 } from '@/lib/app-config'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
-import { isSupportedLocale, LOCALE_COOKIE_NAME } from '@/lib/i18n/config'
+import { isSupportedLocale, LOCALE_COOKIE_NAME, normalizeLocaleCode } from '@/lib/i18n/config'
 import { MAX_PASSWORD_LENGTH, verifyPasswordAsync } from '@/lib/passwords'
 import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
 import { serverCaches } from '@/lib/server-cache'
@@ -259,9 +259,13 @@ async function updateSettings(body: any, request: Request) {
     const patch: Parameters<typeof saveLocalPreferencesConfig>[0] = {}
     if (typeof raw.locale === 'string') {
       const val = raw.locale.trim()
-      if (val === 'auto' || isSupportedLocale(val)) {
-        patch.locale = val
-        nextLocaleCookie = val
+      if (val === 'auto') {
+        patch.locale = 'auto'
+        nextLocaleCookie = 'auto'
+      } else if (isSupportedLocale(val)) {
+        const canonical = normalizeLocaleCode(val) ?? val
+        patch.locale = canonical
+        nextLocaleCookie = canonical
       }
     }
     if (raw.distanceUnit === 'auto' || raw.distanceUnit === 'km' || raw.distanceUnit === 'mi') {

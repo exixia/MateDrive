@@ -13,11 +13,30 @@ import type { MessageDict } from './translator'
  */
 const LOADERS: Record<SupportedLocale, () => Promise<MessageDict>> = {
   zh: () => import('@/locales/zh.json').then((m) => m.default as MessageDict),
+  'zh-TW': () => import('@/locales/zh-TW.json').then((m) => m.default as MessageDict),
   en: () => Promise.resolve(enMessages as MessageDict),
+  de: () => import('@/locales/de.json').then((m) => m.default as MessageDict),
 }
 
 export function getFallbackMessages(): MessageDict {
   return enMessages as MessageDict
+}
+
+/**
+ * 港澳地区（zh-HK / zh-MO）高频界面用词轻量覆盖表；
+ * 仅在当前语言为 zh-TW 且命中港澳地区信号时叠加，其余词条保持台湾繁体书面标准。
+ */
+export const HK_ZH_TW_MESSAGE_OVERRIDES: Readonly<MessageDict> = {
+  'home.software': '軟件 {version}',
+  'home.updating': '軟件更新中',
+  'settings.tariffTitle': '分時段電價規則',
+  'settings.tariffEmpty': '該圍欄尚未設定分時段電價，可點擊下方新增時段。',
+  'settings.tariffSaved': '分時段電價規則已儲存，帳單已重算',
+  'settings.tariffPeak': '高峰',
+  'settings.tariffValley': '非高峰',
+  'settings.tariffFlat': '平時段',
+  'charges.acSlow': 'AC 中速充電',
+  'charges.dcFast': 'DC 快速充電',
 }
 
 /**

@@ -64,6 +64,7 @@ export default function HomePage() {
   const { toggleTheme } = useTheme()
   const {
     t,
+    isHKRegion,
     distanceUnit,
     pressureUnit,
     convertDistance,
@@ -217,7 +218,7 @@ export default function HomePage() {
   )
   const subtitleParts = [
     carModelLabel(modelId, t),
-    car?.exterior_color ? colorTitle(car.exterior_color, t) : null,
+    car?.exterior_color ? colorTitle(car.exterior_color, t, { isHKRegion }) : null,
     car ? trimTitle(car.marketing_name, car.trim_badging, t) : null,
   ].filter((part): part is string => Boolean(part && part !== '—'))
 

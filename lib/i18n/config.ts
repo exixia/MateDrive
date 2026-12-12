@@ -28,12 +28,28 @@ export const SUPPORTED_LOCALES: readonly LocaleMeta[] = [
     matchPrefixes: ['zh-cn', 'zh-sg', 'zh-hans', 'zh'],
   },
   {
+    code: 'zh-TW',
+    bcp47: 'zh-TW',
+    nativeLabel: '繁體中文',
+    shortLabel: '繁',
+    defaultCurrency: 'NT$',
+    matchPrefixes: ['zh-tw', 'zh-hk', 'zh-mo', 'zh-hant'],
+  },
+  {
     code: 'en',
     bcp47: 'en-US',
     nativeLabel: 'English',
     shortLabel: 'EN',
     defaultCurrency: '$',
     matchPrefixes: ['en'],
+  },
+  {
+    code: 'de',
+    bcp47: 'de-DE',
+    nativeLabel: 'Deutsch',
+    shortLabel: 'DE',
+    defaultCurrency: '€',
+    matchPrefixes: ['de'],
   },
 ] as const
 

@@ -9,7 +9,11 @@ import { LOCALE_COOKIE_NAME, resolveLocale, type SupportedLocale } from './i18n/
 import { loadLocaleMessages } from './i18n/messages'
 import type { MessageDict } from './i18n/translator'
 import { getSetting } from './settings'
-import { getTeslaMateNativeUnits, type TeslaMateNativeUnits } from './teslamate-settings'
+import {
+  detectTeslaMateHKRegion,
+  getTeslaMateNativeUnits,
+  type TeslaMateNativeUnits,
+} from './teslamate-settings'
 import { resolveUnits, type ResolvedUnits } from './units'
 
 export interface PreferencesSnapshot {
@@ -17,6 +21,16 @@ export interface PreferencesSnapshot {
   preferences: Required<StoredPreferencesConfig>
   teslamateDefaults: TeslaMateNativeUnits
   units: ResolvedUnits
+  /** 服务端检测到的港澳地区信号（Accept-Language 含 zh-HK/zh-MO 或 TeslaMate 数据命中港澳） */
+  isHKRegion: boolean
+}
+
+function acceptLanguageHasHKMO(header: string | null | undefined): boolean {
+  if (!header) return false
+  return header
+    .split(',')
+    .map((part) => part.split(';')[0]?.trim().toLowerCase().replace(/_/g, '-') ?? '')
+    .some((tag) => tag === 'zh-hk' || tag.startsWith('zh-hk-') || tag === 'zh-mo' || tag.startsWith('zh-mo-'))
 }
 
 export interface InitialPreferencesPayload extends PreferencesSnapshot {
@@ -53,10 +67,12 @@ export async function getServerPreferencesSnapshot(options?: {
     acceptLanguage,
   })
 
-  const [teslamateDefaults, mapProvider] = await Promise.all([
+  const [teslamateDefaults, mapProvider, teslamateHKRegion] = await Promise.all([
     getTeslaMateNativeUnits(Boolean(options?.forceRefreshUnits)),
     resolveEffectiveMapProvider(stored),
+    detectTeslaMateHKRegion(Boolean(options?.forceRefreshUnits)),
   ])
+  const isHKRegion = acceptLanguageHasHKMO(acceptLanguage) || teslamateHKRegion
 
   const preferences: Required<StoredPreferencesConfig> = {
     locale: stored.locale || 'auto',
@@ -82,6 +98,7 @@ export async function getServerPreferencesSnapshot(options?: {
     preferences,
     teslamateDefaults,
     units,
+    isHKRegion,
   }
 }
 
