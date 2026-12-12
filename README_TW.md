@@ -10,7 +10,7 @@
     <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" alt="Next.js 16" /></a>
     <img src="https://img.shields.io/badge/TeslaMate%20DB-100%25%20唯讀零侵入-10B981" alt="Read-Only DB" />
   </p>
-  <p>🚀 <strong>零資料庫線上互動演示（免登入即點即用）：</strong><a href="https://matedrive.vercel.app">https://matedrive.vercel.app</a></p>
+  <p>🚀 <strong>零資料庫線上互動演示（免登入即點即用）：</strong><a href="https://matedrive.vercel.app">海外線路（Vercel）</a> · <a href="https://matedrive.aimac.me">中國大陸直連（Cloudflare）</a></p>
 </div>
 
 ---

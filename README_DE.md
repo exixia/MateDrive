@@ -10,7 +10,7 @@
     <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" alt="Next.js 16" /></a>
     <img src="https://img.shields.io/badge/TeslaMate%20DB-100%25%20Read--Only-10B981" alt="Read-Only DB" />
   </p>
-  <p>🚀 <strong>Interaktive Live-Demo (ohne Datenbank):</strong> <a href="https://matedrive.vercel.app">https://matedrive.vercel.app</a></p>
+  <p>🚀 <strong>Interaktive Live-Demo (ohne Datenbank):</strong> <a href="https://matedrive.vercel.app">Global (Vercel)</a> · <a href="https://matedrive.aimac.me">China-Mirror (Cloudflare)</a></p>
 </div>
 
 ---

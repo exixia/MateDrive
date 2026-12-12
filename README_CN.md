@@ -10,7 +10,7 @@
     <a href="https://nextjs.org/"><img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white" alt="Next.js 16" /></a>
     <img src="https://img.shields.io/badge/TeslaMate%20DB-100%25%20只读零侵入-10B981" alt="Read-Only DB" />
   </p>
-  <p>🚀 <strong>零数据库在线互动演示（免登录即点即用）：</strong><a href="https://matedrive.vercel.app">https://matedrive.vercel.app</a></p>
+  <p>🚀 <strong>零数据库在线互动演示（免登录即点即用）：</strong><a href="https://matedrive.aimac.me">中国大陆直连（Cloudflare）</a> · <a href="https://matedrive.vercel.app">海外线路（Vercel）</a></p>
 </div>
 
 ---
@@ -163,22 +163,6 @@ proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
-
-### 5. 部署在线互动演示（Cloudflare Workers / Pages + 自定义域名）
-
-仓库已内置 `@opennextjs/cloudflare` 适配器配置（`open-next.config.ts` 与 `wrangler.jsonc`），与 Docker 自托管构建完全隔离互不干扰，推荐用于搭建中国大陆也可稳定直连的公开互动演示站：
-
-1. 进入 **Cloudflare Dashboard → Workers & Pages → 创建 → Workers → 连接到 Git**，选择你的 `MateDrive` 仓库。
-2. 填写构建与部署配置：
-   - **构建命令（Build command）**：`npm run cf:build`
-   - **部署命令（Deploy command）**：`npx wrangler deploy`（自动读取 `wrangler.jsonc`，入口为 `.open-next/worker.js`，静态资源目录为 `.open-next/assets`）
-3. 配置必填环境变量：
-   - `DEMO_MODE=true`
-   - `NEXT_PUBLIC_DEMO_MODE=true`
-   - `SKIP_DB_CONNECTION=true`
-   - `NODE_VERSION=22`
-4. **绑定自定义域名（强烈推荐）**：部署完成后，在 **设置 → 域和路由（Custom Domains）** 中绑定你自己的域名（如 `demo.yourdomain.com`）替代默认的 `*.workers.dev` / `*.pages.dev`，可大幅提升中国大陆地区直连访问稳定性。
-5. 域名生效后，将本 README 顶部的演示链接替换为你的自定义域名即可（示例：`https://demo.yourdomain.com`）。
 
 ## 环境变量说明（全部可选）
 
