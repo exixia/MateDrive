@@ -1,24 +1,20 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import DateFilterSheet from '@/components/DateFilterSheet'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import Stat, { DurationValue } from '@/components/Stat'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
+import type { GlobalDatePreset } from '@/hooks/use-date-range'
 import { useSelectedCar } from '@/hooks/use-selected-car'
-import type { ChargePreset } from '@/lib/periods'
 import { formatDuration } from '@/lib/utils'
 import type { BatteryHealthSummary, ChargeRecord, ChargesResponse } from '@/lib/vehicle-data'
 
-const CHARGE_PERIOD_OPTIONS: ReadonlyArray<{ key: ChargePreset; labelKey: string }> = [
-  { key: 'month', labelKey: 'charges.periodMonth' },
-  { key: '3m', labelKey: 'charges.period3m' },
-  { key: 'year', labelKey: 'charges.periodYear' },
-  { key: 'all', labelKey: 'charges.periodAll' },
-]
+type ChargeSortOrder = 'newest' | 'energy' | 'oldest'
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   if (value == null) return ''
@@ -36,13 +32,44 @@ function ChargesPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { carId, car } = useSelectedCar()
-  const [period, setPeriod] = useState<ChargePreset>('all')
-  const [periodMenuOpen, setPeriodMenuOpen] = useState(false)
-  const [periodMenuPos, setPeriodMenuPos] = useState<{ top: number; right: number }>({
-    top: 56,
-    right: 16,
+  const [dateRange, setDateRange] = useState<{ preset: GlobalDatePreset; from: string; to: string }>({
+    preset: 'all',
+    from: '',
+    to: '',
   })
-  const periodTriggerRef = useRef<HTMLButtonElement>(null)
+  const { preset, from, to } = dateRange
+  const [sortOrder, setSortOrder] = useState<ChargeSortOrder>('newest')
+  const [sortMenuOpen, setSortMenuOpen] = useState(false)
+  const [sortMenuPos, setSortMenuPos] = useState<{ top: number; right: number }>({
+    top: 120,
+    right: 24,
+  })
+  const sortTriggerRef = useRef<HTMLButtonElement>(null)
+
+  const updateSortMenuPos = useCallback(() => {
+    const el = sortTriggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const right = Math.max(12, Math.round(window.innerWidth - rect.right))
+    const top = Math.round(rect.bottom + 8)
+    setSortMenuPos({ top, right })
+  }, [])
+
+  useEffect(() => {
+    if (!sortMenuOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSortMenuOpen(false)
+    }
+    const onReposition = () => updateSortMenuPos()
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+  }, [sortMenuOpen, updateSortMenuPos])
   const {
     t,
     tPlural,
@@ -54,31 +81,6 @@ function ChargesPageInner() {
     formatDateTime,
     formatDate,
   } = usePreferences()
-
-  const updatePeriodMenuPos = useCallback(() => {
-    const el = periodTriggerRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    const right = Math.max(12, Math.round(window.innerWidth - rect.right))
-    const top = Math.round(rect.bottom + 8)
-    setPeriodMenuPos({ top, right })
-  }, [])
-
-  useEffect(() => {
-    if (!periodMenuOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPeriodMenuOpen(false)
-    }
-    const onReposition = () => updatePeriodMenuPos()
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('resize', onReposition)
-    window.addEventListener('scroll', onReposition, true)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('resize', onReposition)
-      window.removeEventListener('scroll', onReposition, true)
-    }
-  }, [periodMenuOpen, updatePeriodMenuPos])
 
   const chargeSubTabs = [
     { value: 'records' as const, label: t('charges.tabRecords') },
@@ -96,10 +98,10 @@ function ChargesPageInner() {
     idx: null,
   })
 
-  const chargesKey = carId != null ? `charges-v3:${carId}:${period}` : null
+  const chargesKey = carId != null ? `charges-v3:${carId}:${preset}:${from}:${to}` : null
   const chargesUrl =
     carId != null && subTab === 'records'
-      ? `/api/charges?${new URLSearchParams({ carId: String(carId), preset: period })}`
+      ? `/api/charges?${new URLSearchParams({ carId: String(carId), preset, from, to })}`
       : null
   const healthKey = carId != null ? `battery-health:${carId}` : null
   const healthUrl = carId != null && subTab === 'health' ? `/api/battery-health?carId=${carId}` : null
@@ -126,6 +128,22 @@ function ChargesPageInner() {
       router.replace('/charges', { scroll: false })
     }
   }
+
+  const records = useMemo(() => chargesData?.records ?? [], [chargesData?.records])
+  const sortedRecords = useMemo(() => {
+    if (sortOrder === 'newest') return records
+    const copy = [...records]
+    if (sortOrder === 'oldest') {
+      copy.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
+    } else if (sortOrder === 'energy') {
+      copy.sort((a, b) => {
+        const diff = (b.energyKwh ?? -1) - (a.energyKwh ?? -1)
+        if (diff !== 0) return diff
+        return new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+      })
+    }
+    return copy
+  }, [records, sortOrder])
 
   if (subTab === 'health') {
     const points = healthData?.points ?? []
@@ -333,7 +351,14 @@ function ChargesPageInner() {
 
   // 充电记录子页
   const isLoaded = chargesData != null
-  const records = chargesData?.records ?? []
+
+  const sortOptions: ReadonlyArray<{ value: ChargeSortOrder; label: string }> = [
+    { value: 'newest', label: t('charges.sortNewest') },
+    { value: 'energy', label: t('charges.sortMostEnergy') },
+    { value: 'oldest', label: t('charges.sortOldest') },
+  ]
+  const activeSortLabel =
+    sortOptions.find((item) => item.value === sortOrder)?.label ?? t('charges.sortNewest')
   const totalKwh = chargesData?.totalKwh ?? 0
   const sessionCount = chargesData?.sessionCount ?? 0
   const totalDurationMin = chargesData?.totalDurationMin ?? 0
@@ -357,9 +382,6 @@ function ChargesPageInner() {
   const activeBar = buckets[activeBarIdx] ?? null
   const labelStep = buckets.length <= 6 ? 1 : Math.ceil(buckets.length / 5)
 
-  const activePeriodOption =
-    CHARGE_PERIOD_OPTIONS.find((item) => item.key === period) ?? CHARGE_PERIOD_OPTIONS[3]
-
   function classifyChargeType(record: ChargeRecord): string {
     if (record.chargeType === 'DC') return t('charges.csvTypeDc')
     if (record.geofenceId != null) return t('charges.csvTypeHome')
@@ -367,7 +389,7 @@ function ChargesPageInner() {
   }
 
   function handleExportCsv() {
-    if (records.length === 0) return
+    if (sortedRecords.length === 0) return
     const headers = [
       t('charges.csvStartTime'),
       t('charges.csvEndTime'),
@@ -380,7 +402,7 @@ function ChargesPageInner() {
       t('charges.csvPricingStatus'),
     ]
 
-    const rows = records.map((record) => {
+    const rows = sortedRecords.map((record) => {
       const startText = formatDateTime(record.startDate, { includeYear: true })
       const endText = record.endDate
         ? formatDateTime(record.endDate, { includeYear: true })
@@ -420,80 +442,17 @@ function ChargesPageInner() {
       .replace(/^-+|-+$/g, '') || 'vehicle'
     const anchor = document.createElement('a')
     anchor.href = objectUrl
-    anchor.download = `matedrive-charges-${safeCarName}-${period}-${stamp}.csv`
+    const periodTag = preset === 'custom' && from && to ? `${from}_${to}` : preset
+    anchor.download = `matedrive-charges-${safeCarName}-${periodTag}-${stamp}.csv`
     document.body.appendChild(anchor)
     anchor.click()
     document.body.removeChild(anchor)
     setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
   }
 
-  const periodPopover =
-    periodMenuOpen && typeof document !== 'undefined'
-      ? createPortal(
-          <div className="fixed inset-0 z-[100]" role="presentation">
-            <div
-              className="fixed inset-0"
-              aria-hidden="true"
-              onClick={() => setPeriodMenuOpen(false)}
-            />
-            <div
-              role="listbox"
-              aria-label={t('charges.periodSelectAria')}
-              className="fixed w-[164px] rounded-2xl p-1.5"
-              style={{
-                top: `${periodMenuPos.top}px`,
-                right: `${periodMenuPos.right}px`,
-                background: 'var(--dock-bg)',
-                backdropFilter: 'blur(20px)',
-                WebkitBackdropFilter: 'blur(20px)',
-                border: '1px solid var(--dock-border)',
-                boxShadow: 'var(--dock-shadow)',
-              }}
-            >
-              {CHARGE_PERIOD_OPTIONS.map((option) => {
-                const selected = period === option.key
-                return (
-                  <button
-                    key={option.key}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    onClick={() => {
-                      setPeriod(option.key)
-                      setSelectedBarState({ key: '', idx: null })
-                      setPeriodMenuOpen(false)
-                    }}
-                    className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                      selected ? 'btn-primary' : 'ink-primary'
-                    }`}
-                  >
-                    <span>{t(option.labelKey)}</span>
-                    {selected ? (
-                      <svg
-                        className="h-3.5 w-3.5 shrink-0"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M20 6 9 17l-5-5" />
-                      </svg>
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
-          </div>,
-          document.body
-        )
-      : null
-
   return (
     <div className="page-enter pt-5">
-      {/* 顶部分段切换 + 充电周期筛选胶囊 */}
+      {/* 顶部分段切换 + 充电周期筛选胶囊（支持全部 / 本月 / 近 3 个月 / 今年 / 自定义） */}
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl
           options={chargeSubTabs}
@@ -501,29 +460,15 @@ function ChargesPageInner() {
           onChange={switchSubTab}
           ariaLabel={t('charges.viewSwitchAria')}
         />
-        <button
-          ref={periodTriggerRef}
-          type="button"
-          onClick={() => {
-            if (periodMenuOpen) {
-              setPeriodMenuOpen(false)
-              return
-            }
-            updatePeriodMenuPos()
-            setPeriodMenuOpen(true)
+        <DateFilterSheet
+          preset={preset}
+          from={from}
+          to={to}
+          onSelect={(nextPreset, nextFrom, nextTo) => {
+            setDateRange({ preset: nextPreset, from: nextFrom, to: nextTo })
+            setSelectedBarState({ key: '', idx: null })
           }}
-          aria-haspopup="listbox"
-          aria-expanded={periodMenuOpen}
-          aria-label={t('charges.periodSelectAria')}
-          className="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium tabular-nums ink-primary active:opacity-70"
-          style={{ background: 'var(--surface-tint)' }}
-        >
-          <span>{t(activePeriodOption.labelKey)}</span>
-          <span className="text-[11px] ink-muted" aria-hidden="true">
-            {periodMenuOpen ? '▴' : '▾'}
-          </span>
-        </button>
-        {periodPopover}
+        />
       </div>
 
       {/* 诚实计价三列汇总：已计价电费 / 总充入电量 / 有效度电均价 */}
@@ -720,6 +665,95 @@ function ChargesPageInner() {
         )}
       </div>
 
+      {/* 列表排序控制条（与足迹页同款轻量毛玻璃下拉，多于 1 条记录时展示） */}
+      {isLoaded && sortedRecords.length > 1 ? (
+        <div className="mt-3 flex items-center justify-end">
+          <button
+            ref={sortTriggerRef}
+            type="button"
+            onClick={() => {
+              if (sortMenuOpen) {
+                setSortMenuOpen(false)
+                return
+              }
+              updateSortMenuPos()
+              setSortMenuOpen(true)
+            }}
+            aria-haspopup="listbox"
+            aria-expanded={sortMenuOpen}
+            aria-label={t('charges.sortAria')}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[13px] font-medium ink-primary transition-opacity active:opacity-70"
+            style={{ background: 'var(--surface-tint)' }}
+          >
+            <span>{activeSortLabel}</span>
+            <span className="text-[11px] ink-muted" aria-hidden="true">
+              {sortMenuOpen ? '▴' : '▾'}
+            </span>
+          </button>
+          {sortMenuOpen && typeof document !== 'undefined'
+            ? createPortal(
+                <div className="fixed inset-0 z-[100]" role="presentation">
+                  <div
+                    className="fixed inset-0"
+                    aria-hidden="true"
+                    onClick={() => setSortMenuOpen(false)}
+                  />
+                  <div
+                    role="listbox"
+                    aria-label={t('charges.sortAria')}
+                    className="fixed w-[156px] rounded-2xl p-1.5"
+                    style={{
+                      top: `${sortMenuPos.top}px`,
+                      right: `${sortMenuPos.right}px`,
+                      background: 'var(--dock-bg)',
+                      backdropFilter: 'blur(20px)',
+                      WebkitBackdropFilter: 'blur(20px)',
+                      border: '1px solid var(--dock-border)',
+                      boxShadow: 'var(--dock-shadow)',
+                    }}
+                  >
+                    {sortOptions.map((option) => {
+                      const selected = sortOrder === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setSortOrder(option.value)
+                            setSortMenuOpen(false)
+                          }}
+                          className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-opacity active:opacity-70 ${
+                            selected ? 'btn-primary' : 'ink-primary'
+                          }`}
+                        >
+                          <span>{option.label}</span>
+                          {selected ? (
+                            <svg
+                              className="h-3.5 w-3.5 shrink-0"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.3"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M20 6 9 17l-5-5" />
+                            </svg>
+                          ) : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>,
+                document.body
+              )
+            : null}
+        </div>
+      ) : null}
+
       {/* 充电记录列表（细线分隔） */}
       <div className="mt-1 divide-y" style={{ borderColor: 'var(--hairline)' }}>
         {chargesError && !isLoaded ? (
@@ -733,12 +767,12 @@ function ChargesPageInner() {
               <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
             </button>
           </div>
-        ) : records.length === 0 ? (
+        ) : sortedRecords.length === 0 ? (
           <p className="py-10 text-center text-[14px] ink-muted">
             {isLoaded ? t('charges.emptyPeriod') : t('charges.loadingRecords')}
           </p>
         ) : (
-          records.map((record) => {
+          sortedRecords.map((record) => {
             const isAc = record.chargeType === 'AC'
             return (
               <Link

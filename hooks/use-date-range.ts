@@ -2,7 +2,16 @@
 
 import { useEffect, useState } from 'react'
 
-export type GlobalDatePreset = 'today' | 'yesterday' | '7d' | 'month' | 'lastMonth' | 'all' | 'custom'
+export type GlobalDatePreset =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | 'month'
+  | 'lastMonth'
+  | '3m'
+  | 'year'
+  | 'all'
+  | 'custom'
 
 export interface GlobalDateState {
   preset: GlobalDatePreset
@@ -16,6 +25,8 @@ export const GLOBAL_DATE_OPTIONS: Array<{ key: Exclude<GlobalDatePreset, 'custom
   { key: '7d', label: '近7日' },
   { key: 'month', label: '本月' },
   { key: 'lastMonth', label: '上月' },
+  { key: '3m', label: '近3个月' },
+  { key: 'year', label: '今年' },
   { key: 'all', label: '全部' },
 ]
 

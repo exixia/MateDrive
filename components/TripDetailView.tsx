@@ -1,10 +1,13 @@
 'use client'
 
+import { useState } from 'react'
 import DrivingScoreCard from '@/components/DrivingScoreCard'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
 import Stat, { DurationValue } from '@/components/Stat'
 import TripMap from '@/components/TripMap'
+import TripShareModal from '@/components/TripShareModal'
+import TripTelemetryCurve from '@/components/TripTelemetryCurve'
 import type { Position, Trip } from '@/lib/database'
 import { calculateDistance } from '@/lib/utils'
 
@@ -60,6 +63,7 @@ export default function TripDetailView({
     formatDate,
     formatTime,
   } = usePreferences()
+  const [shareOpen, setShareOpen] = useState(false)
 
   const distance = num(trip.distance) ?? calculateDistance(trip.start_km, trip.end_km) ?? 0
   const durationMin = num(trip.duration_min)
@@ -143,9 +147,38 @@ export default function TripDetailView({
       ? `${endDay} ${formatTime(trip.end_date)}`
       : formatTime(trip.end_date)
 
+  const distanceDisplay = `${formatDistance(distance, 1)} ${distanceUnit}`
+  const efficiencyDisplay = displayEff != null ? `${displayEff} ${efficiencyUnit}` : '—'
+
   return (
     <div className="page-enter">
-      <SecondaryTopBar title={t('tripDetail.title')} fallbackHref="/footprint" />
+      <SecondaryTopBar
+        title={t('tripDetail.title')}
+        fallbackHref="/footprint"
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            aria-label={t('tripShare.openAria')}
+            className="-mr-2 -my-1 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full ink-secondary transition-colors hover:bg-[var(--surface-tint)] active:opacity-60"
+          >
+            <svg
+              className="h-[19px] w-[19px]"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.85"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+              <polyline points="16 6 12 2 8 6" />
+              <line x1="12" x2="12" y1="2" y2="15" />
+            </svg>
+          </button>
+        }
+      />
 
       <main className="pb-12">
         <div className="relative h-[232px] w-full overflow-hidden">
@@ -281,6 +314,8 @@ export default function TripDetailView({
             />
           </div>
 
+          <TripTelemetryCurve positions={positions} />
+
           <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 tabular-nums">
             {secondaryMetrics.map(([label, value]) => (
               <div key={label}>
@@ -293,6 +328,21 @@ export default function TripDetailView({
           <DrivingScoreCard tripId={tripId} />
         </div>
       </main>
+
+      <TripShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        tripId={tripId}
+        trip={trip}
+        positions={positions}
+        distanceDisplay={distanceDisplay}
+        efficiencyDisplay={efficiencyDisplay}
+        startSoc={clampedStartSoc}
+        endSoc={clampedEndSoc}
+        startDay={startDay}
+        startClock={startClock}
+        endTimeText={endTimeText}
+      />
     </div>
   )
 }

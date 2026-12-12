@@ -236,6 +236,8 @@ export interface Trip {
   end_km: number | null
   start_address: string | null
   end_address: string | null
+  start_city?: string | null
+  end_city?: string | null
   distance: number | null
   duration_min: number | null
   outside_temp_avg: number | null
@@ -893,16 +895,23 @@ export async function getTripById(id: number): Promise<Trip | null> {
     return null;
   }
 
-  const cacheKey = `trip:${id}`
+  const cacheKey = `trip-v2:${id}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
-      const [driveCols, carCols, posCols] = await Promise.all([
+      const [driveCols, carCols, posCols, addrCols] = await Promise.all([
         getTableColumns('drives'),
         getTableColumns('cars'),
         getTableColumns('positions'),
+        getTableColumns('addresses'),
       ])
+      const cityExpr = (alias: string) => {
+        const candidates = ['city', 'county', 'state']
+          .filter((c) => addrCols.has(c))
+          .map((c) => `NULLIF(BTRIM(${alias}.${c}), '')`)
+        return candidates.length > 0 ? `COALESCE(${candidates.join(', ')})` : 'NULL::text'
+      }
       const result = await pool.query(`
       SELECT 
         d.id,
@@ -931,6 +940,8 @@ export async function getTripById(id: number): Promise<Trip | null> {
         ${colOrNull(carCols, 'c', 'efficiency', 'double precision', 'car_efficiency')},
         ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
         ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
+        ${cityExpr('start_address')} AS start_city,
+        ${cityExpr('end_address')} AS end_city,
         -- 获取起始坐标与电量
         start_pos.latitude AS start_latitude,
         start_pos.longitude AS start_longitude,

@@ -12,6 +12,9 @@ import {
 
 interface DateFilterSheetProps {
   glass?: boolean
+  preset?: GlobalDatePreset
+  from?: string
+  to?: string
   onSelect?: (preset: GlobalDatePreset, from: string, to: string) => void
 }
 
@@ -20,9 +23,21 @@ interface PopoverPos {
   right: number
 }
 
-export default function DateFilterSheet({ glass = false, onSelect }: DateFilterSheetProps) {
+export default function DateFilterSheet({
+  glass = false,
+  preset: controlledPreset,
+  from: controlledFrom,
+  to: controlledTo,
+  onSelect,
+}: DateFilterSheetProps) {
   const { t } = usePreferences()
-  const { preset, from, to, setPreset, setCustomRange } = useGlobalDateRange()
+  const globalRange = useGlobalDateRange()
+  const isControlled = controlledPreset !== undefined
+  const preset = isControlled ? controlledPreset : globalRange.preset
+  const from = isControlled ? (controlledFrom ?? '') : globalRange.from
+  const to = isControlled ? (controlledTo ?? '') : globalRange.to
+  const setPreset = isControlled ? undefined : globalRange.setPreset
+  const setCustomRange = isControlled ? undefined : globalRange.setCustomRange
   const triggerLabel =
     preset === 'custom' && from && to
       ? `${from.slice(5).replace('-', '.')}-${to.slice(5).replace('-', '.')}`
@@ -75,7 +90,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
   }, [open, updatePosition])
 
   function pickPreset(next: Exclude<GlobalDatePreset, 'custom'>) {
-    setPreset(next)
+    setPreset?.(next)
     onSelect?.(next, from, to)
     setOpen(false)
   }
@@ -83,7 +98,7 @@ export default function DateFilterSheet({ glass = false, onSelect }: DateFilterS
   function applyCustom() {
     if (!draftFrom || !draftTo) return
     const [start, end] = draftFrom <= draftTo ? [draftFrom, draftTo] : [draftTo, draftFrom]
-    setCustomRange(start, end)
+    setCustomRange?.(start, end)
     onSelect?.('custom', start, end)
     setOpen(false)
   }

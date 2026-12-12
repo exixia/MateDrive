@@ -1,0 +1,77 @@
+import { NextResponse } from 'next/server'
+import { getTripById, getTripPositions, type Position } from '@/lib/database'
+import { parsePositiveInt32 } from '@/lib/server-cache'
+
+export const dynamic = 'force-dynamic'
+
+export interface TripTelemetrySample {
+  time: string
+  speed: number | null
+  elevation: number | null
+  power: number | null
+  batteryLevel: number | null
+}
+
+function numOrNull(value: unknown): number | null {
+  if (value == null || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+function downsamplePositions(positions: Position[], maxPoints = 160): TripTelemetrySample[] {
+  if (positions.length === 0) return []
+  const toSample = (p: Position): TripTelemetrySample => ({
+    time: new Date(p.date).toISOString(),
+    speed: numOrNull(p.speed),
+    elevation: numOrNull(p.elevation),
+    power: numOrNull(p.power),
+    batteryLevel: numOrNull(p.battery_level),
+  })
+
+  if (positions.length <= maxPoints) {
+    return positions.map(toSample)
+  }
+
+  const sampled: TripTelemetrySample[] = []
+  const step = (positions.length - 1) / (maxPoints - 1)
+  for (let i = 0; i < maxPoints; i += 1) {
+    const idx = Math.round(i * step)
+    sampled.push(toSample(positions[idx]))
+  }
+  return sampled
+}
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params
+  const tripId = parsePositiveInt32(id)
+  if (tripId == null) {
+    return NextResponse.json({ error: '无效的行程 ID' }, { status: 400 })
+  }
+
+  if (process.env.SKIP_DB_CONNECTION === 'true') {
+    return NextResponse.json({ error: '构建阶段跳过数据库连接' }, { status: 503 })
+  }
+
+  try {
+    const trip = await getTripById(tripId)
+    if (!trip) {
+      return NextResponse.json({ error: '未找到该行程' }, { status: 404 })
+    }
+
+    const positions = await getTripPositions(tripId, Boolean(trip.end_date))
+    const samples = downsamplePositions(positions, 160)
+    const validElevationCount = samples.filter((s) => s.elevation != null).length
+
+    return NextResponse.json({
+      trip,
+      samples,
+      hasElevation: validElevationCount >= 2,
+    })
+  } catch (error) {
+    console.error('获取行程遥测序列失败:', error)
+    return NextResponse.json({ error: '获取行程遥测序列失败' }, { status: 500 })
+  }
+}
