@@ -32,9 +32,32 @@ export async function GET(
     }
 
     if (isDemoRequest(request)) {
-      return NextResponse.json(getDemoTripScore(tripId), {
-        headers: { 'X-MateDrive-Demo': '1' },
-      })
+      const demoScore = getDemoTripScore(tripId)
+      return NextResponse.json(
+        {
+          tripId,
+          dataPoints: demoScore.data_points,
+          score: {
+            overall: demoScore.overall_score,
+            acceleration: demoScore.acceleration_score,
+            braking: demoScore.braking_score,
+            smoothness: demoScore.smoothness_score,
+            efficiency: demoScore.efficiency_score,
+            details: {
+              hardAccelerations: demoScore.hard_accelerations,
+              hardBrakings: demoScore.hard_brakings,
+              rapidSpeedChanges: demoScore.rapid_speed_changes,
+              avgSpeedVariation: demoScore.avg_speed_variation,
+              powerEfficiency: demoScore.power_efficiency,
+            },
+          },
+          calculatedAt: demoScore.updated_at.toISOString(),
+          fromCache: true,
+        },
+        {
+          headers: { 'X-MateDrive-Demo': '1' },
+        }
+      )
     }
 
     await ensureMateDriveTables().catch(() => {})

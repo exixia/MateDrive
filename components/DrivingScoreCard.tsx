@@ -86,7 +86,7 @@ export default function DrivingScoreCard({ tripId }: { tripId: number }) {
   const error = state?.tripId === tripId ? state.error : null
 
   if (loading) return <p className="mt-6 text-[13px] ink-muted">{t('driving.calculating')}</p>
-  if (error || !scoreData) {
+  if (error || !scoreData?.score) {
     return <p className="mt-6 text-[13px] ink-muted">{t('driving.noScore')}</p>
   }
 
