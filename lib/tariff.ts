@@ -374,7 +374,7 @@ export async function resolveChargeCostBreakdown(params: {
     }
   }
 
-  if (params.dbCost != null) {
+  if (params.dbCost != null && params.dbCost > 0) {
     return {
       hasCost: true,
       source: 'teslamate',

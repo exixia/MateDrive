@@ -5,6 +5,7 @@ const KNOWN_PRESETS = new Set([
   'yesterday',
   '7d',
   '30d',
+  '3m',
   'month',
   'lastMonth',
   'year',

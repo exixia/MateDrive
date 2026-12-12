@@ -1,26 +1,52 @@
 'use client'
 
-import { Suspense, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import DateFilterSheet from '@/components/DateFilterSheet'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import Stat, { DurationValue } from '@/components/Stat'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
-import { useGlobalDateRange } from '@/hooks/use-date-range'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import type { ChargePreset } from '@/lib/periods'
 import { formatDuration } from '@/lib/utils'
-import type { BatteryHealthSummary, ChargesResponse } from '@/lib/vehicle-data'
+import type { BatteryHealthSummary, ChargeRecord, ChargesResponse } from '@/lib/vehicle-data'
+
+const CHARGE_PERIOD_OPTIONS: ReadonlyArray<{ key: ChargePreset; labelKey: string }> = [
+  { key: 'month', labelKey: 'charges.periodMonth' },
+  { key: '3m', labelKey: 'charges.period3m' },
+  { key: 'year', labelKey: 'charges.periodYear' },
+  { key: 'all', labelKey: 'charges.periodAll' },
+]
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  if (value == null) return ''
+  let str = String(value)
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`
+  }
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`
+  }
+  return str
+}
 
 function ChargesPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { carId } = useSelectedCar()
-  const { preset, from, to } = useGlobalDateRange()
+  const { carId, car } = useSelectedCar()
+  const [period, setPeriod] = useState<ChargePreset>('all')
+  const [periodMenuOpen, setPeriodMenuOpen] = useState(false)
+  const [periodMenuPos, setPeriodMenuPos] = useState<{ top: number; right: number }>({
+    top: 56,
+    right: 16,
+  })
+  const periodTriggerRef = useRef<HTMLButtonElement>(null)
   const {
     t,
     tPlural,
+    currency,
     distanceUnit,
     convertDistance,
     formatDistanceWithUnit,
@@ -28,6 +54,31 @@ function ChargesPageInner() {
     formatDateTime,
     formatDate,
   } = usePreferences()
+
+  const updatePeriodMenuPos = useCallback(() => {
+    const el = periodTriggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const right = Math.max(12, Math.round(window.innerWidth - rect.right))
+    const top = Math.round(rect.bottom + 8)
+    setPeriodMenuPos({ top, right })
+  }, [])
+
+  useEffect(() => {
+    if (!periodMenuOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPeriodMenuOpen(false)
+    }
+    const onReposition = () => updatePeriodMenuPos()
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onReposition)
+    window.addEventListener('scroll', onReposition, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onReposition)
+      window.removeEventListener('scroll', onReposition, true)
+    }
+  }, [periodMenuOpen, updatePeriodMenuPos])
 
   const chargeSubTabs = [
     { value: 'records' as const, label: t('charges.tabRecords') },
@@ -45,10 +96,10 @@ function ChargesPageInner() {
     idx: null,
   })
 
-  const chargesKey = carId != null ? `charges-v2:${carId}:${preset}:${from}:${to}` : null
+  const chargesKey = carId != null ? `charges-v3:${carId}:${period}` : null
   const chargesUrl =
     carId != null && subTab === 'records'
-      ? `/api/charges?${new URLSearchParams({ carId: String(carId), preset, from, to })}`
+      ? `/api/charges?${new URLSearchParams({ carId: String(carId), preset: period })}`
       : null
   const healthKey = carId != null ? `battery-health:${carId}` : null
   const healthUrl = carId != null && subTab === 'health' ? `/api/battery-health?carId=${carId}` : null
@@ -288,6 +339,11 @@ function ChargesPageInner() {
   const totalDurationMin = chargesData?.totalDurationMin ?? 0
   const acKwh = chargesData?.acKwh ?? 0
   const dcKwh = chargesData?.dcKwh ?? 0
+  const pricedCost = chargesData?.pricedCost ?? 0
+  const pricedCount = chargesData?.pricedCount ?? 0
+  const avgCostPerKwh = chargesData?.avgCostPerKwh ?? null
+  const unpricedCount = chargesData?.unpricedCount ?? 0
+  const unpricedEnergyKwh = chargesData?.unpricedEnergyKwh ?? 0
   const acDcSum = acKwh + dcKwh
   const acPct = acDcSum > 0 ? Math.round((acKwh / acDcSum) * 100) : 0
   const dcPct = acDcSum > 0 ? 100 - acPct : 0
@@ -301,9 +357,143 @@ function ChargesPageInner() {
   const activeBar = buckets[activeBarIdx] ?? null
   const labelStep = buckets.length <= 6 ? 1 : Math.ceil(buckets.length / 5)
 
+  const activePeriodOption =
+    CHARGE_PERIOD_OPTIONS.find((item) => item.key === period) ?? CHARGE_PERIOD_OPTIONS[3]
+
+  function classifyChargeType(record: ChargeRecord): string {
+    if (record.chargeType === 'DC') return t('charges.csvTypeDc')
+    if (record.geofenceId != null) return t('charges.csvTypeHome')
+    return t('charges.csvTypeAc')
+  }
+
+  function handleExportCsv() {
+    if (records.length === 0) return
+    const headers = [
+      t('charges.csvStartTime'),
+      t('charges.csvEndTime'),
+      t('charges.csvLocation'),
+      t('charges.csvType'),
+      t('charges.csvSocRange'),
+      t('charges.csvEnergy'),
+      t('charges.csvPeakPower'),
+      t('charges.csvCost', { currency }),
+      t('charges.csvPricingStatus'),
+    ]
+
+    const rows = records.map((record) => {
+      const startText = formatDateTime(record.startDate, { includeYear: true })
+      const endText = record.endDate
+        ? formatDateTime(record.endDate, { includeYear: true })
+        : t('common.inProgress')
+      const socRange = `${record.startBattery ?? '—'}% → ${record.endBattery ?? '—'}%`
+      const energyText = record.energyKwh != null ? record.energyKwh.toFixed(2) : ''
+      const powerText = record.powerKw != null ? Math.round(record.powerKw) : ''
+      const isPriced = record.cost != null && record.costSource != null
+      const costText = isPriced ? record.cost!.toFixed(2) : ''
+      const statusText = isPriced ? t('charges.csvStatusPriced') : t('charges.unpriced')
+
+      return [
+        startText,
+        endText,
+        record.place || t('common.unknownPlace'),
+        classifyChargeType(record),
+        socRange,
+        energyText,
+        powerText,
+        costText,
+        statusText,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    })
+
+    const csvContent = `\uFEFF${[headers.map(escapeCsvCell).join(','), ...rows].join('\r\n')}\r\n`
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const objectUrl = URL.createObjectURL(blob)
+    const now = new Date()
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+      now.getDate()
+    ).padStart(2, '0')}`
+    const safeCarName = (car?.name || `car-${carId ?? 'default'}`)
+      .trim()
+      .replace(/[^\w\u4e00-\u9fa5-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'vehicle'
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = `matedrive-charges-${safeCarName}-${period}-${stamp}.csv`
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+  }
+
+  const periodPopover =
+    periodMenuOpen && typeof document !== 'undefined'
+      ? createPortal(
+          <div className="fixed inset-0 z-[100]" role="presentation">
+            <div
+              className="fixed inset-0"
+              aria-hidden="true"
+              onClick={() => setPeriodMenuOpen(false)}
+            />
+            <div
+              role="listbox"
+              aria-label={t('charges.periodSelectAria')}
+              className="fixed w-[164px] rounded-2xl p-1.5"
+              style={{
+                top: `${periodMenuPos.top}px`,
+                right: `${periodMenuPos.right}px`,
+                background: 'var(--dock-bg)',
+                backdropFilter: 'blur(20px)',
+                WebkitBackdropFilter: 'blur(20px)',
+                border: '1px solid var(--dock-border)',
+                boxShadow: 'var(--dock-shadow)',
+              }}
+            >
+              {CHARGE_PERIOD_OPTIONS.map((option) => {
+                const selected = period === option.key
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setPeriod(option.key)
+                      setSelectedBarState({ key: '', idx: null })
+                      setPeriodMenuOpen(false)
+                    }}
+                    className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-opacity active:opacity-70 ${
+                      selected ? 'btn-primary' : 'ink-primary'
+                    }`}
+                  >
+                    <span>{t(option.labelKey)}</span>
+                    {selected ? (
+                      <svg
+                        className="h-3.5 w-3.5 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          </div>,
+          document.body
+        )
+      : null
+
   return (
     <div className="page-enter pt-5">
-      {/* 顶部分段切换 + 全局日期筛选胶囊 */}
+      {/* 顶部分段切换 + 充电周期筛选胶囊 */}
       <div className="flex items-center justify-between gap-2">
         <SegmentedControl
           options={chargeSubTabs}
@@ -311,27 +501,101 @@ function ChargesPageInner() {
           onChange={switchSubTab}
           ariaLabel={t('charges.viewSwitchAria')}
         />
-        <DateFilterSheet onSelect={() => setSelectedBarState({ key: '', idx: null })} />
+        <button
+          ref={periodTriggerRef}
+          type="button"
+          onClick={() => {
+            if (periodMenuOpen) {
+              setPeriodMenuOpen(false)
+              return
+            }
+            updatePeriodMenuPos()
+            setPeriodMenuOpen(true)
+          }}
+          aria-haspopup="listbox"
+          aria-expanded={periodMenuOpen}
+          aria-label={t('charges.periodSelectAria')}
+          className="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium tabular-nums ink-primary active:opacity-70"
+          style={{ background: 'var(--surface-tint)' }}
+        >
+          <span>{t(activePeriodOption.labelKey)}</span>
+          <span className="text-[11px] ink-muted" aria-hidden="true">
+            {periodMenuOpen ? '▴' : '▾'}
+          </span>
+        </button>
+        {periodPopover}
       </div>
 
-      {/* 100% 原生准确三列汇总 */}
+      {/* 诚实计价三列汇总：已计价电费 / 总充入电量 / 有效度电均价 */}
       <div className="mt-6 grid grid-cols-3 gap-2 pb-1 tabular-nums">
+        <Stat
+          label={t('charges.pricedCost')}
+          value={isLoaded && pricedCount > 0 ? formatCurrency(pricedCost) : '—'}
+        />
         <Stat
           label={t('charges.totalEnergy')}
           value={isLoaded ? totalKwh.toFixed(1).replace(/\.0$/, '') : '—'}
           unit="kWh"
-        />
-        <Stat
-          label={t('charges.sessionCount')}
-          value={isLoaded ? sessionCount : '—'}
-          unit={t('charges.sessionUnit') || undefined}
           align="center"
         />
         <Stat
-          label={t('charges.totalDuration')}
-          value={isLoaded ? <DurationValue minutes={totalDurationMin} allowZero /> : '—'}
+          label={t('charges.avgCostPerKwh')}
+          value={isLoaded && avgCostPerKwh != null ? formatCurrency(avgCostPerKwh, 2) : '—'}
+          unit={isLoaded && avgCostPerKwh != null ? '/kWh' : undefined}
           align="right"
         />
+      </div>
+
+      {/* 未计价外部充电说明（仅存在未计价记录时显示，无记录时不占位） */}
+      {isLoaded && unpricedCount > 0 ? (
+        <p className="mt-2.5 text-[13px] leading-relaxed tabular-nums ink-muted">
+          {t('charges.unpricedNote', {
+            count: unpricedCount,
+            kwh: unpricedEnergyKwh.toFixed(1),
+          })}
+        </p>
+      ) : null}
+
+      {/* 次级汇总行：充电次数 + 总时长 + 轻量导出 CSV */}
+      <div className="mt-3.5 flex items-center justify-between gap-2 text-[13px] tabular-nums">
+        <div className="min-w-0 truncate ink-secondary">
+          {isLoaded ? (
+            <>
+              <span>
+                {tPlural('charges.sessionSummary', sessionCount, { count: sessionCount })}
+              </span>
+              <span className="mx-1.5 ink-muted">·</span>
+              <span>
+                {t('charges.totalDurationShort')}{' '}
+                <DurationValue minutes={totalDurationMin} allowZero />
+              </span>
+            </>
+          ) : (
+            '—'
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={!isLoaded || records.length === 0}
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium ink-secondary transition-opacity hover:ink-primary active:opacity-60 disabled:pointer-events-none disabled:opacity-35"
+        >
+          <svg
+            className="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
+          <span>{t('charges.exportCsv')}</span>
+        </button>
       </div>
 
       {/* AC / DC 电量占比条 */}
@@ -507,11 +771,7 @@ function ChargesPageInner() {
                     +{record.energyKwh != null ? record.energyKwh.toFixed(1) : '—'} kWh
                   </div>
                   <div className="mt-1 text-[13px] ink-muted">
-                    {record.cost != null
-                      ? formatCurrency(record.cost)
-                      : record.powerKw != null
-                        ? `${Math.round(record.powerKw)} kW`
-                        : '—'}
+                    {record.cost != null ? formatCurrency(record.cost) : t('charges.unpriced')}
                   </div>
                 </div>
               </Link>

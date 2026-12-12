@@ -1,7 +1,8 @@
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000
 
 export type HomePreset = 'today' | 'yesterday' | '7d' | 'month' | 'lastMonth' | 'all' | 'custom'
-export type FootprintPreset = HomePreset | 'year' | '30d'
+export type ChargePreset = 'month' | '3m' | 'year' | 'all'
+export type FootprintPreset = HomePreset | 'year' | '30d' | '3m'
 
 export interface TimeRange {
   start: Date | null
@@ -45,6 +46,9 @@ export function resolveHomeRange(preset: string, from?: string | null, to?: stri
     return { start: startOfDay(year, month, day - 1), end: startOfDay(year, month, day) }
   }
   if (preset === '7d') return { start: startOfDay(year, month, day - 6), end: now }
+  if (preset === '30d') return { start: startOfDay(year, month, day - 29), end: now }
+  if (preset === '3m') return { start: startOfDay(year, month, day - 89), end: now }
+  if (preset === 'year') return { start: startOfDay(year, 0, 1), end: now }
   if (preset === 'month') return { start: startOfDay(year, month, 1), end: now }
   if (preset === 'lastMonth') {
     return { start: startOfDay(year, month - 1, 1), end: startOfDay(year, month, 1) }

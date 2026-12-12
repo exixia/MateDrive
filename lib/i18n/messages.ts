@@ -37,6 +37,8 @@ export const HK_ZH_TW_MESSAGE_OVERRIDES: Readonly<MessageDict> = {
   'settings.tariffFlat': '平時段',
   'charges.acSlow': 'AC 中速充電',
   'charges.dcFast': 'DC 快速充電',
+  'charges.csvTypeAc': '中速充電',
+  'charges.csvTypeDc': '快速充電',
 }
 
 /**

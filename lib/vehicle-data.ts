@@ -160,6 +160,12 @@ export interface ChargesResponse {
   totalDurationMin: number
   acKwh: number
   dcKwh: number
+  pricedCost: number
+  pricedEnergyKwh: number
+  pricedCount: number
+  avgCostPerKwh: number | null
+  unpricedCount: number
+  unpricedEnergyKwh: number
   chartGranularity: 'day' | 'month'
   chartBuckets: ChargeChartBucket[]
 }
@@ -659,6 +665,12 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       totalDurationMin: 0,
       acKwh: 0,
       dcKwh: 0,
+      pricedCost: 0,
+      pricedEnergyKwh: 0,
+      pricedCount: 0,
+      avgCostPerKwh: null,
+      unpricedCount: 0,
+      unpricedEnergyKwh: 0,
       chartGranularity: 'day',
       chartBuckets: [],
     }
@@ -714,7 +726,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
     WHERE cp.car_id = $1
   `
   listSql = appendTimeRange(listSql, listParams, range, 'cp.start_date')
-  listSql += ' ORDER BY cp.start_date DESC LIMIT 200'
+  listSql += ' ORDER BY cp.start_date DESC LIMIT 2000'
 
   const bucketParams: unknown[] = [carId]
   let bucketFilterSql = ''
@@ -769,12 +781,24 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
 
   const tariffCosts = await computeBatchTariffCosts(needTariffItems, tariffRules)
 
+  let pricedCostRaw = 0
+  let pricedEnergyRaw = 0
+  let pricedCount = 0
+  let unpricedCount = 0
+  let unpricedEnergyRaw = 0
+
   const records: ChargeRecord[] = listResult.rows.map((row) => {
     const id = Number(row.id)
     const dbCost = numberOrNull(row.cost)
     const manualCost = manualCosts[String(id)] ?? null
     const ruleCost = tariffCosts.get(id) ?? null
+    const addedKwh = numberOrNull(row.charge_energy_added)
 
+    // 诚实计价口径：
+    // 1. 用户手动补录费用（manualCost != null && manualCost >= 0，且手动设为 > 0 或已显式录入）
+    // 2. 命中 MateDrive 地理围栏峰谷/单价规则（ruleCost != null）
+    // 3. TeslaMate charging_processes.cost IS NOT NULL AND cost > 0
+    // 其余均视为未计价，不计入均价分母，不误显示为 ¥0.00
     let cost: number | null = null
     let costSource: ChargeRecord['costSource'] = null
     if (manualCost != null) {
@@ -783,9 +807,19 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
     } else if (ruleCost != null) {
       cost = Number(ruleCost.toFixed(2))
       costSource = 'geofence'
-    } else if (dbCost != null) {
+    } else if (dbCost != null && dbCost > 0) {
       cost = Number(dbCost.toFixed(2))
       costSource = 'teslamate'
+    }
+
+    const energyForStats = addedKwh != null && addedKwh > 0 ? addedKwh : 0
+    if (cost != null && costSource != null) {
+      pricedCount += 1
+      pricedCostRaw += cost
+      pricedEnergyRaw += energyForStats
+    } else {
+      unpricedCount += 1
+      unpricedEnergyRaw += energyForStats
     }
 
     return {
@@ -795,7 +829,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       durationMin: numberOrNull(row.duration_min),
       startBattery: numberOrNull(row.start_battery_level),
       endBattery: numberOrNull(row.end_battery_level),
-      energyKwh: numberOrNull(row.charge_energy_added),
+      energyKwh: addedKwh,
       energyUsedKwh: numberOrNull(row.charge_energy_used),
       cost,
       costSource,
@@ -843,6 +877,14 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
   // 柱状图最多展示最近 14 个桶，保持移动端单屏清晰可点击
   const chartBuckets = rawBuckets.slice(-14)
 
+  const pricedCost = Number(pricedCostRaw.toFixed(2))
+  const pricedEnergyKwh = Number(pricedEnergyRaw.toFixed(1))
+  const unpricedEnergyKwh = Number(unpricedEnergyRaw.toFixed(1))
+  const avgCostPerKwh =
+    pricedCount > 0 && pricedEnergyRaw > 0
+      ? Number((pricedCostRaw / pricedEnergyRaw).toFixed(3))
+      : null
+
   return {
     records,
     totalKwh: Number((sumAcKwh + sumDcKwh).toFixed(1)),
@@ -850,6 +892,12 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
     totalDurationMin,
     acKwh: Number(sumAcKwh.toFixed(1)),
     dcKwh: Number(sumDcKwh.toFixed(1)),
+    pricedCost,
+    pricedEnergyKwh,
+    pricedCount,
+    avgCostPerKwh,
+    unpricedCount,
+    unpricedEnergyKwh,
     chartGranularity,
     chartBuckets,
   }

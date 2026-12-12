@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const from = params.get('from')
     const to = params.get('to')
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `charges:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
+    const cacheKey = `charges-v3:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
     const { value: charges, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
       CACHE_TTL.QUERY_MS,
