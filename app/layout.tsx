@@ -3,6 +3,7 @@ import './globals.css'
 import PWARegister from '@/components/PWARegister'
 import { PreferencesProvider } from '@/components/PreferencesProvider'
 import { ThemeProvider } from '@/components/ThemeProvider'
+import { withBasePath } from '@/lib/base-path'
 import { getLocaleMeta } from '@/lib/i18n/config'
 import { getInitialPreferencesPayload } from '@/lib/preferences-server'
 
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   title: 'MateDrive',
   description: '轻量级本地化 TeslaMate 移动端面板',
   applicationName: 'MateDrive',
-  manifest: '/manifest.json',
+  manifest: withBasePath('/manifest.json'),
   appleWebApp: {
     capable: true,
     title: 'MateDrive',
@@ -18,12 +19,12 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/logo.svg', type: 'image/svg+xml' },
-      { url: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { url: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: withBasePath('/logo.svg'), type: 'image/svg+xml' },
+      { url: withBasePath('/icon-192.png'), sizes: '192x192', type: 'image/png' },
+      { url: withBasePath('/icon-512.png'), sizes: '512x512', type: 'image/png' },
     ],
-    shortcut: '/logo.svg',
-    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    shortcut: withBasePath('/logo.svg'),
+    apple: [{ url: withBasePath('/apple-touch-icon.png'), sizes: '180x180', type: 'image/png' }],
   },
   formatDetection: {
     telephone: false,

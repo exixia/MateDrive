@@ -1,3 +1,5 @@
+import { withBasePath } from './base-path'
+
 export const CAR_MODELS = [
   { id: 'model-y', label: 'Model Y' },
   { id: 'model-y-juniper', label: '焕新版 Model Y' },
@@ -47,7 +49,11 @@ const CAR_ASSETS: Record<CarModelId, { base: string; mask: string | null }> = {
 
 export function carAsset(modelId: string): { base: string; mask: string | null } {
   const normalized = normalizeCarModelId(modelId)
-  return normalized ? CAR_ASSETS[normalized] : CAR_ASSETS['model-y']
+  const raw = normalized ? CAR_ASSETS[normalized] : CAR_ASSETS['model-y']
+  return {
+    base: withBasePath(raw.base),
+    mask: raw.mask ? withBasePath(raw.mask) : null,
+  }
 }
 
 export function carImageSrc(modelId: string): string {

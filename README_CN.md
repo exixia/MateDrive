@@ -177,6 +177,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 | `MATEDRIVE_PASSWORD` | 首次默认 `matedrive` | 环境变量指定的初始登录密码（传入后跳过首次强制改密） |
 | `MATEDRIVE_SECRET` | 自动生成并持久化 | AES-256-GCM 主密钥与会话签名密钥 |
 | `MATEDRIVE_GITHUB_REPO` | `lib/version.ts` 常量 | 版本更新检测使用的 GitHub 仓库（`<owner>/<repo>`） |
+| `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""`（根路径 `/`） | 可选的子路径反向代理前缀（如 `/matedrive`，默认根路径部署无需配置） |
 | `ALLOWED_DEV_ORIGINS` | 自动放行局域网 IPv4 | 开发模式额外允许访问的来源（逗号分隔） |
 | `TZ` | `Asia/Shanghai` | 时区 |
 

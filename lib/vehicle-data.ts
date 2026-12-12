@@ -1,4 +1,5 @@
 import { pool } from './database'
+import { coalesceColsExpr, colOrNull, getTableColumns } from './db-schema'
 import { TimeRange, appendTimeRange } from './periods'
 import { CACHE_TTL, serverCaches } from './server-cache'
 import {
@@ -171,45 +172,6 @@ const STATE_SQL = `
   LIMIT 1
 `
 
-const POSITION_SQL = `
-  SELECT
-    date,
-    battery_level,
-    rated_battery_range_km,
-    outside_temp,
-    inside_temp,
-    is_climate_on,
-    latitude,
-    longitude,
-    odometer,
-    tpms_pressure_fl,
-    tpms_pressure_fr,
-    tpms_pressure_rl,
-    tpms_pressure_rr
-  FROM positions
-  WHERE car_id = $1
-    AND ideal_battery_range_km IS NOT NULL
-  ORDER BY date DESC
-  LIMIT 1
-`
-
-const POSITION_SQL_WITHOUT_TIRES = `
-  SELECT
-    date,
-    battery_level,
-    rated_battery_range_km,
-    outside_temp,
-    inside_temp,
-    latitude,
-    longitude,
-    odometer
-  FROM positions
-  WHERE car_id = $1
-    AND ideal_battery_range_km IS NOT NULL
-  ORDER BY date DESC
-  LIMIT 1
-`
-
 function text(value: string | null | undefined): string | null {
   const trimmed = value?.trim()
   return trimmed ? trimmed : null
@@ -315,20 +277,25 @@ export async function getBatteryHealthSummary(
     cacheKey,
     CACHE_TTL.QUERY_MS,
     async () => {
+      const [cpCols, posCols] = await Promise.all([
+        getTableColumns('charging_processes'),
+        getTableColumns('positions'),
+      ])
+      const endRangeExpr = coalesceColsExpr(cpCols, 'cp', ['end_rated_range_km', 'end_ideal_range_km'])
       const result = await pool.query(
         `
           SELECT
             cp.end_date,
-            cp.end_battery_level,
-            cp.end_rated_range_km,
-            p.odometer
+            ${colOrNull(cpCols, 'cp', 'end_battery_level', 'integer')},
+            ${endRangeExpr} AS end_rated_range_km,
+            ${colOrNull(posCols, 'p', 'odometer', 'double precision')}
           FROM charging_processes cp
           LEFT JOIN positions p ON p.id = cp.position_id
           WHERE cp.car_id = $1
             AND cp.end_date IS NOT NULL
             AND cp.end_battery_level >= 75
-            AND cp.end_rated_range_km IS NOT NULL
-            AND cp.end_rated_range_km > 0
+            AND ${endRangeExpr} IS NOT NULL
+            AND ${endRangeExpr} > 0
           ORDER BY cp.end_date ASC
         `,
         [carId]
@@ -371,15 +338,16 @@ export async function getBatteryHealthSummary(
 
       const recentWindow = raw.slice(-Math.min(5, raw.length)).map((item) => item.fullRangeKm)
       const currentFullRangeKm = Number(median(recentWindow).toFixed(1))
+      const safeBaseline = baselineFullRangeKm > 0 ? baselineFullRangeKm : currentFullRangeKm || 1
       const healthPct = Number(
-        Math.min(100, Math.max(50, (currentFullRangeKm / baselineFullRangeKm) * 100)).toFixed(1)
+        Math.min(100, Math.max(50, (currentFullRangeKm / safeBaseline) * 100)).toFixed(1)
       )
       const degradationPct = Number(Math.max(0, 100 - healthPct).toFixed(1))
 
       const allPoints: BatteryHealthPoint[] = raw.map((item) => ({
         ...item,
         healthPct: Number(
-          Math.min(100, Math.max(50, (item.fullRangeKm / baselineFullRangeKm) * 100)).toFixed(1)
+          Math.min(100, Math.max(50, (item.fullRangeKm / safeBaseline) * 100)).toFixed(1)
         ),
       }))
 
@@ -420,15 +388,47 @@ export async function getVehicleStatus(
   forceRefresh = false
 ): Promise<VehicleStatus | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
-  let position
-  try {
-    position = await pool.query(POSITION_SQL, [carId])
-  } catch (error: any) {
-    if (error?.code !== '42703') throw error
-    position = await pool.query(POSITION_SQL_WITHOUT_TIRES, [carId])
-  }
+  const [posCols, driveCols, cpCols, carCols] = await Promise.all([
+    getTableColumns('positions'),
+    getTableColumns('drives'),
+    getTableColumns('charging_processes'),
+    getTableColumns('cars'),
+  ])
+  const posBatteryExpr = coalesceColsExpr(posCols, null, ['usable_battery_level', 'battery_level'], 'integer')
+  const posRangeExpr = coalesceColsExpr(posCols, null, [
+    'rated_battery_range_km',
+    'ideal_battery_range_km',
+    'est_battery_range_km',
+  ])
+  const posIndexFilter = posCols.has('ideal_battery_range_km')
+    ? ' AND ideal_battery_range_km IS NOT NULL'
+    : ''
+  const positionSql = `
+    SELECT
+      date,
+      ${posBatteryExpr} AS battery_level,
+      ${posRangeExpr} AS rated_battery_range_km,
+      ${colOrNull(posCols, null, 'outside_temp', 'double precision')},
+      ${colOrNull(posCols, null, 'inside_temp', 'double precision')},
+      ${colOrNull(posCols, null, 'is_climate_on', 'boolean')},
+      latitude,
+      longitude,
+      ${colOrNull(posCols, null, 'odometer', 'double precision')},
+      ${colOrNull(posCols, null, 'tpms_pressure_fl', 'double precision')},
+      ${colOrNull(posCols, null, 'tpms_pressure_fr', 'double precision')},
+      ${colOrNull(posCols, null, 'tpms_pressure_rl', 'double precision')},
+      ${colOrNull(posCols, null, 'tpms_pressure_rr', 'double precision')}
+    FROM positions
+    WHERE car_id = $1${posIndexFilter}
+    ORDER BY date DESC
+    LIMIT 1
+  `
+  const position = await pool.query(positionSql, [carId])
   const row = position.rows[0]
   if (!row) return null
+
+  const driveEndRangeExpr = coalesceColsExpr(driveCols, 'd', ['end_rated_range_km', 'end_ideal_range_km'])
+  const cpEndRangeExpr = coalesceColsExpr(cpCols, null, ['end_rated_range_km', 'end_ideal_range_km'])
 
   const [
     stateResult,
@@ -438,15 +438,18 @@ export async function getVehicleStatus(
     lastChargeResult,
     healthSummary,
   ] = await Promise.all([
-    pool.query(STATE_SQL, [carId]),
+    pool.query(STATE_SQL, [carId]).catch(() => ({ rows: [] as { state: string | null }[] })),
     pool.query(
       `SELECT version FROM updates WHERE car_id = $1 ORDER BY start_date DESC LIMIT 1`,
       [carId]
     ).catch(() => ({ rows: [] as { version: string | null }[] })),
-    pool.query(`SELECT efficiency FROM cars WHERE id = $1 LIMIT 1`, [carId]).catch(() => ({ rows: [] as { efficiency: number | null }[] })),
+    pool.query(
+      `SELECT ${colOrNull(carCols, null, 'efficiency', 'double precision')} FROM cars WHERE id = $1 LIMIT 1`,
+      [carId]
+    ).catch(() => ({ rows: [] as { efficiency: number | null }[] })),
     pool.query(
       `
-        SELECT d.end_date, d.end_rated_range_km, p.battery_level AS end_battery_level
+        SELECT d.end_date, ${driveEndRangeExpr} AS end_rated_range_km, ${colOrNull(posCols, 'p', 'battery_level', 'integer', 'end_battery_level')}
         FROM drives d
         LEFT JOIN positions p ON p.id = d.end_position_id
         WHERE d.car_id = $1 AND d.end_date IS NOT NULL
@@ -457,7 +460,7 @@ export async function getVehicleStatus(
     ).catch(() => ({ rows: [] as Array<{ end_date: Date; end_rated_range_km: number | null; end_battery_level: number | null }> })),
     pool.query(
       `
-        SELECT end_date, end_rated_range_km, end_battery_level
+        SELECT end_date, ${cpEndRangeExpr} AS end_rated_range_km, ${colOrNull(cpCols, null, 'end_battery_level', 'integer')}
         FROM charging_processes
         WHERE car_id = $1 AND end_date IS NOT NULL
         ORDER BY end_date DESC
@@ -578,22 +581,35 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       : Infinity
   const chartGranularity: 'day' | 'month' = spanDays <= 35 ? 'day' : 'month'
 
+  const [cpCols, chargeCols] = await Promise.all([
+    getTableColumns('charging_processes'),
+    getTableColumns('charges'),
+  ])
+  const startRangeExpr = coalesceColsExpr(cpCols, 'cp', ['start_rated_range_km', 'start_ideal_range_km'])
+  const endRangeExpr = coalesceColsExpr(cpCols, 'cp', ['end_rated_range_km', 'end_ideal_range_km'])
+  const powerSubquery = chargeCols.has('charger_power')
+    ? `(SELECT MAX(c.charger_power) FROM charges c WHERE c.charging_process_id = cp.id)`
+    : 'NULL::double precision'
+  const isDcSubquery = chargeCols.has('fast_charger_present')
+    ? `EXISTS (SELECT 1 FROM charges c WHERE c.charging_process_id = cp.id AND c.fast_charger_present = true)`
+    : 'false'
+
   const listParams: unknown[] = [carId]
   let listSql = `
     SELECT
       cp.id,
       cp.start_date,
       cp.end_date,
-      cp.duration_min,
-      cp.start_battery_level,
-      cp.end_battery_level,
-      cp.charge_energy_added,
-      cp.charge_energy_used,
-      cp.cost,
-      cp.outside_temp_avg,
-      cp.start_rated_range_km,
-      cp.end_rated_range_km,
-      cp.geofence_id,
+      ${colOrNull(cpCols, 'cp', 'duration_min', 'integer')},
+      ${colOrNull(cpCols, 'cp', 'start_battery_level', 'integer')},
+      ${colOrNull(cpCols, 'cp', 'end_battery_level', 'integer')},
+      ${colOrNull(cpCols, 'cp', 'charge_energy_added', 'double precision')},
+      ${colOrNull(cpCols, 'cp', 'charge_energy_used', 'double precision')},
+      ${colOrNull(cpCols, 'cp', 'cost', 'double precision')},
+      ${colOrNull(cpCols, 'cp', 'outside_temp_avg', 'double precision')},
+      ${startRangeExpr} AS start_rated_range_km,
+      ${endRangeExpr} AS end_rated_range_km,
+      ${colOrNull(cpCols, 'cp', 'geofence_id', 'integer')},
       g.name AS geofence_name,
       a.name AS address_name,
       a.display_name,
@@ -601,17 +617,8 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       a.neighbourhood,
       a.city,
       a.state,
-      (
-        SELECT MAX(c.charger_power)
-        FROM charges c
-        WHERE c.charging_process_id = cp.id
-      ) AS power_kw,
-      EXISTS (
-        SELECT 1
-        FROM charges c
-        WHERE c.charging_process_id = cp.id
-          AND c.fast_charger_present = true
-      ) AS is_dc
+      ${powerSubquery} AS power_kw,
+      ${isDcSubquery} AS is_dc
     FROM charging_processes cp
     LEFT JOIN geofences g ON cp.geofence_id = g.id
     LEFT JOIN addresses a ON cp.address_id = a.id
@@ -633,12 +640,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
         ${bucketExpr} AS bucket_key,
         COALESCE(cp.charge_energy_added, 0) AS energy_kwh,
         COALESCE(cp.duration_min, 0) AS duration_min,
-        EXISTS (
-          SELECT 1
-          FROM charges c
-          WHERE c.charging_process_id = cp.id
-            AND c.fast_charger_present = true
-        ) AS is_dc
+        ${isDcSubquery} AS is_dc
       FROM charging_processes cp
       WHERE cp.car_id = $1${bucketFilterSql}
     )
@@ -771,6 +773,19 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
+      const [cpCols, chargeCols] = await Promise.all([
+        getTableColumns('charging_processes'),
+        getTableColumns('charges'),
+      ])
+      const startRangeExpr = coalesceColsExpr(cpCols, 'cp', ['start_rated_range_km', 'start_ideal_range_km'])
+      const endRangeExpr = coalesceColsExpr(cpCols, 'cp', ['end_rated_range_km', 'end_ideal_range_km'])
+      const powerSubquery = chargeCols.has('charger_power')
+        ? `(SELECT MAX(c.charger_power) FROM charges c WHERE c.charging_process_id = cp.id)`
+        : 'NULL::double precision'
+      const isDcSubquery = chargeCols.has('fast_charger_present')
+        ? `EXISTS (SELECT 1 FROM charges c WHERE c.charging_process_id = cp.id AND c.fast_charger_present = true)`
+        : 'false'
+
       const result = await pool.query(
         `
           SELECT
@@ -778,16 +793,16 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
             cp.car_id,
             cp.start_date,
             cp.end_date,
-            cp.duration_min,
-            cp.start_battery_level,
-            cp.end_battery_level,
-            cp.charge_energy_added,
-            cp.charge_energy_used,
-            cp.cost,
-            cp.outside_temp_avg,
-            cp.start_rated_range_km,
-            cp.end_rated_range_km,
-            cp.geofence_id,
+            ${colOrNull(cpCols, 'cp', 'duration_min', 'integer')},
+            ${colOrNull(cpCols, 'cp', 'start_battery_level', 'integer')},
+            ${colOrNull(cpCols, 'cp', 'end_battery_level', 'integer')},
+            ${colOrNull(cpCols, 'cp', 'charge_energy_added', 'double precision')},
+            ${colOrNull(cpCols, 'cp', 'charge_energy_used', 'double precision')},
+            ${colOrNull(cpCols, 'cp', 'cost', 'double precision')},
+            ${colOrNull(cpCols, 'cp', 'outside_temp_avg', 'double precision')},
+            ${startRangeExpr} AS start_rated_range_km,
+            ${endRangeExpr} AS end_rated_range_km,
+            ${colOrNull(cpCols, 'cp', 'geofence_id', 'integer')},
             g.name AS geofence_name,
             a.name AS address_name,
             a.display_name,
@@ -797,17 +812,8 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
             a.state,
             p.latitude,
             p.longitude,
-            (
-              SELECT MAX(c.charger_power)
-              FROM charges c
-              WHERE c.charging_process_id = cp.id
-            ) AS power_kw,
-            EXISTS (
-              SELECT 1
-              FROM charges c
-              WHERE c.charging_process_id = cp.id
-                AND c.fast_charger_present = true
-            ) AS is_dc
+            ${powerSubquery} AS power_kw,
+            ${isDcSubquery} AS is_dc
           FROM charging_processes cp
           LEFT JOIN geofences g ON cp.geofence_id = g.id
           LEFT JOIN addresses a ON cp.address_id = a.id
@@ -883,9 +889,14 @@ export async function getChargeSamples(id: number, immutable = false): Promise<C
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
+      const chargeCols = await getTableColumns('charges')
+      const batteryExpr = coalesceColsExpr(chargeCols, null, ['usable_battery_level', 'battery_level'], 'integer')
       const result = await pool.query(
         `
-          SELECT date, charger_power, battery_level
+          SELECT
+            date,
+            ${colOrNull(chargeCols, null, 'charger_power', 'double precision')},
+            ${batteryExpr} AS battery_level
           FROM charges
           WHERE charging_process_id = $1
           ORDER BY date

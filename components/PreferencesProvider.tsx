@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react'
 import type { StoredPreferencesConfig } from '@/lib/app-config'
+import { withBasePath } from '@/lib/base-path'
 import {
   getLocaleMeta,
   LOCALE_COOKIE_NAME,
@@ -231,7 +232,7 @@ export function PreferencesProvider({
 
   const refreshPreferences = useCallback(async () => {
     try {
-      const response = await fetch('/api/preferences', { cache: 'no-store' })
+      const response = await fetch(withBasePath('/api/preferences'), { cache: 'no-store' })
       if (!response.ok) return
       const data = (await response.json()) as PreferencesSnapshot
       await applyPreferencesSnapshot(data)
@@ -250,7 +251,7 @@ export function PreferencesProvider({
       setPreferences((prev) => ({ ...prev, locale: normalized }))
 
       if (options?.persistToServer) {
-        await fetch('/api/preferences', {
+        await fetch(withBasePath('/api/preferences'), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ locale: normalized }),

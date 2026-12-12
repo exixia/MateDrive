@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { withBasePath } from '@/lib/base-path'
 import { getClientCache, setClientCache } from '@/lib/client-cache'
 
 export interface UseCachedFetchResult<T> {
@@ -43,7 +44,7 @@ export function useCachedFetch<T>(
     let cancelled = false
     const controller = new AbortController()
 
-    fetch(url, { signal: controller.signal })
+    fetch(withBasePath(url), { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error('加载失败')
         return res.json() as Promise<T>

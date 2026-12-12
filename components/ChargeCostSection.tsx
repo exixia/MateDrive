@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { withBasePath } from '@/lib/base-path'
 import { clearClientCaches } from '@/lib/client-cache'
 import type { ChargeCostBreakdown } from '@/lib/tariff'
 
@@ -40,7 +41,7 @@ export default function ChargeCostSection({ chargeId, initialBreakdown }: Charge
     setSaving(true)
     setMessage('')
     try {
-      const response = await fetch(`/api/charges/${chargeId}/cost`, {
+      const response = await fetch(withBasePath(`/api/charges/${chargeId}/cost`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cost }),

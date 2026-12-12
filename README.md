@@ -174,6 +174,7 @@ Everything can be configured via the web UI and persisted in `/app/data`. Enviro
 | `MATEDRIVE_PASSWORD` | `matedrive` (first boot) | Preset login password (skips forced initial password change) |
 | `MATEDRIVE_SECRET` | Auto-generated & persisted | AES-256-GCM encryption & session signing key |
 | `MATEDRIVE_GITHUB_REPO` | Constant in `lib/version.ts` | GitHub repository (`<owner>/<repo>`) for update checks |
+| `BASE_PATH` / `NEXT_PUBLIC_BASE_PATH` | `""` (root `/`) | Optional subpath prefix for reverse proxies (e.g. `/matedrive`; leave unset for default root deployment) |
 | `ALLOWED_DEV_ORIGINS` | Auto-allows LAN IPv4 | Extra allowed origins in dev mode (comma-separated) |
 | `TZ` | `UTC` | Container timezone |
 

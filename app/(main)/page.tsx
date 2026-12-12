@@ -9,6 +9,7 @@ import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import { withBasePath } from '@/lib/base-path'
 import { carModelLabel, inferCarModel } from '@/lib/car-models'
 import { colorTitle, trimTitle } from '@/lib/tesla-image'
 import type { VehicleStatus } from '@/lib/vehicle-data'
@@ -145,7 +146,7 @@ export default function HomePage() {
     refreshAbortRef.current = controller
 
     try {
-      const response = await fetch(`/api/status?carId=${carId}&refresh=1`, {
+      const response = await fetch(withBasePath(`/api/status?carId=${carId}&refresh=1`), {
         signal: controller.signal,
       })
       if (!response.ok) throw new Error('同步失败')

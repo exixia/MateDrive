@@ -1,12 +1,28 @@
-const CACHE_VERSION = 'v5'
+const CACHE_VERSION = 'v6'
 const CACHE_NAME = `matedrive-${CACHE_VERSION}`
-const PRECACHE = ['/offline.html', '/manifest.json']
+
+function getBasePath() {
+  try {
+    return new URL(self.registration.scope).pathname.replace(/\/+$/, '')
+  } catch {
+    return ''
+  }
+}
+
+function stripBasePath(pathname, basePath) {
+  if (!basePath) return pathname
+  if (pathname === basePath) return '/'
+  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
+  return pathname
+}
 
 self.addEventListener('install', (event) => {
+  const basePath = getBasePath()
+  const precache = [`${basePath}/offline.html`, `${basePath}/manifest.json`]
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE))
+      .then((cache) => cache.addAll(precache))
       .then(() => self.skipWaiting())
   )
 })
@@ -33,14 +49,17 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
 
+  const basePath = getBasePath()
+  const localPath = stripBasePath(url.pathname, basePath)
+
   // 接口、高德代理、认证页及 Next.js RSC 动态请求绝不缓存
   if (
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/_AMapService') ||
-    url.pathname.startsWith('/amap-service') ||
-    url.pathname === '/login' ||
-    url.pathname === '/setup' ||
-    url.pathname === '/settings' ||
+    localPath.startsWith('/api/') ||
+    localPath.startsWith('/_AMapService') ||
+    localPath.startsWith('/amap-service') ||
+    localPath === '/login' ||
+    localPath === '/setup' ||
+    localPath === '/settings' ||
     request.headers.get('rsc') === '1' ||
     url.searchParams.has('_rsc')
   ) {
@@ -50,20 +69,20 @@ self.addEventListener('fetch', (event) => {
   // 页面导航始终走网络，仅断网时回退到静态离线提示页，避免退出登录后残留旧页
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request, { cache: 'no-store' }).catch(() => caches.match('/offline.html'))
+      fetch(request, { cache: 'no-store' }).catch(() => caches.match(`${basePath}/offline.html`))
     )
     return
   }
 
   // 仅对不可变构建产物与公开静态资源使用 Cache-First
   if (
-    url.pathname.startsWith('/_next/static/') ||
-    url.pathname.startsWith('/cars/') ||
-    url.pathname === '/logo.svg' ||
-    url.pathname === '/apple-touch-icon.png' ||
-    url.pathname === '/icon-192.png' ||
-    url.pathname === '/icon-512.png' ||
-    url.pathname === '/manifest.json'
+    localPath.startsWith('/_next/static/') ||
+    localPath.startsWith('/cars/') ||
+    localPath === '/logo.svg' ||
+    localPath === '/apple-touch-icon.png' ||
+    localPath === '/icon-192.png' ||
+    localPath === '/icon-512.png' ||
+    localPath === '/manifest.json'
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {

@@ -8,6 +8,7 @@ import { usePreferences } from '@/components/PreferencesProvider'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import { withBasePath } from '@/lib/base-path'
 import type {
   LengthUnitPref,
   MapProvider,
@@ -183,8 +184,8 @@ export default function SettingsPage() {
   const loadAll = useCallback(async () => {
     try {
       const [settingsRes, geoRes] = await Promise.all([
-        fetch('/api/settings'),
-        fetch('/api/geofences'),
+        fetch(withBasePath('/api/settings')),
+        fetch(withBasePath('/api/geofences')),
       ])
       if (settingsRes.ok) {
         const data = await settingsRes.json()
@@ -198,7 +199,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([fetch('/api/settings'), fetch('/api/geofences')])
+    Promise.all([fetch(withBasePath('/api/settings')), fetch(withBasePath('/api/geofences'))])
       .then(async ([settingsRes, geoRes]) => {
         if (cancelled || !settingsRes.ok) return
         const data = await settingsRes.json()
@@ -228,7 +229,7 @@ export default function SettingsPage() {
   ): Promise<{ ok: boolean; data?: any }> {
     setSaving(true)
     try {
-      const response = await fetch('/api/settings', {
+      const response = await fetch(withBasePath('/api/settings'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -383,7 +384,7 @@ export default function SettingsPage() {
   async function handleTestDb() {
     setDbTesting(true)
     try {
-      const response = await fetch('/api/setup/test-db', {
+      const response = await fetch(withBasePath('/api/setup/test-db'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1211,7 +1212,7 @@ export default function SettingsPage() {
                     } catch {
                       // ignore
                     }
-                    await fetch('/api/auth/logout', { method: 'POST' })
+                    await fetch(withBasePath('/api/auth/logout'), { method: 'POST' })
                     router.replace('/login')
                     router.refresh()
                   }}
@@ -1230,7 +1231,7 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <Image
-                src="/logo.svg"
+                src={withBasePath('/logo.svg')}
                 alt=""
                 width={28}
                 height={28}

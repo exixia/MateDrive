@@ -3,6 +3,7 @@ import { Pool, defaults, types } from 'pg'
 import { getAddressesWithCache } from './address-cache'
 import { clearAmapMemoryCaches } from './amap'
 import { getResolvedDbConfig } from './app-config'
+import { clearDbSchemaCache, colOrNull, getTableColumns } from './db-schema'
 import { CACHE_TTL, serverCaches } from './server-cache'
 import { simplifyAddress } from './utils'
 
@@ -61,6 +62,7 @@ export function getPool(): Pool {
     max: 20,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    statement_timeout: 15_000,
   })
   createdPool.on('error', (err) => {
     console.error('PostgreSQL pool idle client error:', err)
@@ -82,6 +84,7 @@ export { pool }
 
 export async function resetPool(): Promise<void> {
   mateDriveTablesPromise = null
+  clearDbSchemaCache()
   serverCaches.version.clear()
   serverCaches.status.clear()
   serverCaches.query.clear()
@@ -117,6 +120,12 @@ export function translatePgConnectionError(error: any): string {
   }
   if (code === '42P01') {
     return '已连上 PostgreSQL，但未找到 cars 表，请确认所填数据库为 TeslaMate 库'
+  }
+  if (code === '42501') {
+    return '数据库账号权限不足，请确认该账号至少对 TeslaMate 表拥有只读（SELECT）权限'
+  }
+  if (code === '53300') {
+    return '数据库连接数已达上限，请稍后重试或调大 PostgreSQL max_connections'
   }
   return '数据库连接失败，请检查地址、端口、库名与账号密码'
 }
@@ -719,6 +728,12 @@ export async function getTripsPaginated(
     WHERE d.end_date IS NOT NULL${filterSql}
   `
 
+  const [driveCols, carCols, posCols] = await Promise.all([
+    getTableColumns('drives'),
+    getTableColumns('cars'),
+    getTableColumns('positions'),
+  ])
+
   const dataParams = [...filterParams, limit, offset]
   const limitIndex = filterParams.length + 1
   const offsetIndex = filterParams.length + 2
@@ -736,34 +751,34 @@ export async function getTripsPaginated(
       d.end_date,
       d.start_address_id,
       d.end_address_id,
-      d.start_geofence_id,
-      d.end_geofence_id,
+      ${colOrNull(driveCols, 'd', 'start_geofence_id', 'integer')},
+      ${colOrNull(driveCols, 'd', 'end_geofence_id', 'integer')},
       d.start_km,
       d.end_km,
       d.distance,
       d.duration_min,
-      d.outside_temp_avg,
-      d.inside_temp_avg,
-      d.speed_max,
-      d.power_max,
-      d.power_min,
-      d.start_ideal_range_km,
-      d.end_ideal_range_km,
-      d.start_rated_range_km,
-      d.end_rated_range_km,
+      ${colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'inside_temp_avg', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'power_max', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'power_min', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'start_ideal_range_km', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'end_ideal_range_km', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'start_rated_range_km', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'end_rated_range_km', 'double precision')},
       d.car_id,
-      d.ascent,
-      d.descent,
-      c.efficiency AS car_efficiency,
+      ${colOrNull(driveCols, 'd', 'ascent', 'double precision')},
+      ${colOrNull(driveCols, 'd', 'descent', 'double precision')},
+      ${colOrNull(carCols, 'c', 'efficiency', 'double precision', 'car_efficiency')},
       s.overall_score,
       ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
       ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
       start_pos.latitude AS start_latitude,
       start_pos.longitude AS start_longitude,
-      start_pos.battery_level AS start_battery_level,
+      ${colOrNull(posCols, 'start_pos', 'battery_level', 'integer', 'start_battery_level')},
       end_pos.latitude AS end_latitude,
       end_pos.longitude AS end_longitude,
-      end_pos.battery_level AS end_battery_level
+      ${colOrNull(posCols, 'end_pos', 'battery_level', 'integer', 'end_battery_level')}
     FROM paged_drives d
     LEFT JOIN cars c ON c.id = d.car_id
     LEFT JOIN trip_driving_scores s ON s.trip_id = d.id
@@ -883,6 +898,11 @@ export async function getTripById(id: number): Promise<Trip | null> {
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
+      const [driveCols, carCols, posCols] = await Promise.all([
+        getTableColumns('drives'),
+        getTableColumns('cars'),
+        getTableColumns('positions'),
+      ])
       const result = await pool.query(`
       SELECT 
         d.id,
@@ -890,35 +910,35 @@ export async function getTripById(id: number): Promise<Trip | null> {
         d.end_date,
         d.start_address_id,
         d.end_address_id,
-        d.start_geofence_id,
-        d.end_geofence_id,
+        ${colOrNull(driveCols, 'd', 'start_geofence_id', 'integer')},
+        ${colOrNull(driveCols, 'd', 'end_geofence_id', 'integer')},
         d.start_km,
         d.end_km,
         d.distance,
         d.duration_min,
-        d.outside_temp_avg,
-        d.inside_temp_avg,
-        d.speed_max,
-        d.power_max,
-        d.power_min,
-        d.start_ideal_range_km,
-        d.end_ideal_range_km,
-        d.start_rated_range_km,
-        d.end_rated_range_km,
+        ${colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'inside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_min', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_rated_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_rated_range_km', 'double precision')},
         d.car_id,
-        d.ascent,
-        d.descent,
-        c.efficiency AS car_efficiency,
+        ${colOrNull(driveCols, 'd', 'ascent', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'descent', 'double precision')},
+        ${colOrNull(carCols, 'c', 'efficiency', 'double precision', 'car_efficiency')},
         ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
         ${addressDisplaySql('end_address', 'end_geofence')} AS end_address,
         -- 获取起始坐标与电量
         start_pos.latitude AS start_latitude,
         start_pos.longitude AS start_longitude,
-        start_pos.battery_level AS start_battery_level,
+        ${colOrNull(posCols, 'start_pos', 'battery_level', 'integer', 'start_battery_level')},
         -- 获取结束坐标与电量
         end_pos.latitude AS end_latitude,
         end_pos.longitude AS end_longitude,
-        end_pos.battery_level AS end_battery_level
+        ${colOrNull(posCols, 'end_pos', 'battery_level', 'integer', 'end_battery_level')}
       FROM drives d
       LEFT JOIN cars c ON c.id = d.car_id
       LEFT JOIN addresses start_address ON d.start_address_id = start_address.id
@@ -948,13 +968,21 @@ export async function getTripPositions(tripId: number, immutable = false): Promi
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
+      const posCols = await getTableColumns('positions')
       const result = await pool.query(`
       SELECT 
         id, 
         date, 
-        latitude, longitude, speed, power, 
-        odometer, ideal_battery_range_km, battery_level,
-        outside_temp, inside_temp, elevation, drive_id
+        latitude, longitude,
+        ${colOrNull(posCols, null, 'speed', 'double precision')},
+        ${colOrNull(posCols, null, 'power', 'double precision')},
+        ${colOrNull(posCols, null, 'odometer', 'double precision')},
+        ${colOrNull(posCols, null, 'ideal_battery_range_km', 'double precision')},
+        ${colOrNull(posCols, null, 'battery_level', 'integer')},
+        ${colOrNull(posCols, null, 'outside_temp', 'double precision')},
+        ${colOrNull(posCols, null, 'inside_temp', 'double precision')},
+        ${colOrNull(posCols, null, 'elevation', 'double precision')},
+        drive_id
       FROM positions 
       WHERE drive_id = $1 
       ORDER BY date ASC

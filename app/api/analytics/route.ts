@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { ensureMateDriveTables, pool } from '@/lib/database'
+import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { appendTimeRange, resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -108,11 +109,28 @@ export async function GET(request: Request) {
       CACHE_TTL.QUERY_MS,
       async () => {
         const range = resolveHomeRange(preset, from, to)
+        const [driveCols, carCols] = await Promise.all([
+          getTableColumns('drives'),
+          getTableColumns('cars'),
+        ])
+        const startRangeExpr = coalesceColsExpr(driveCols, 'd', [
+          'start_rated_range_km',
+          'start_ideal_range_km',
+        ])
+        const endRangeExpr = coalesceColsExpr(driveCols, 'd', [
+          'end_rated_range_km',
+          'end_ideal_range_km',
+        ])
+        const outTempExpr = colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')
+        const hasOutTemp = driveCols.has('outside_temp_avg')
 
         const baseParams: unknown[] = [carId]
         const filterSql = appendTimeRange('', baseParams, range, 'd.start_date')
 
-        const carEffPromise = pool.query(`SELECT efficiency FROM cars WHERE id = $1 LIMIT 1`, [carId])
+        const carEffPromise = pool.query(
+          `SELECT ${colOrNull(carCols, null, 'efficiency', 'double precision')} FROM cars WHERE id = $1 LIMIT 1`,
+          [carId]
+        )
 
         const summaryPromise = pool.query(
           `
@@ -120,50 +138,52 @@ export async function GET(request: Request) {
               COUNT(*)::int AS trip_count,
               COALESCE(SUM(d.distance), 0) AS total_distance,
               COALESCE(SUM(CASE
-                WHEN d.start_rated_range_km IS NOT NULL
-                  AND d.end_rated_range_km IS NOT NULL
-                  AND (d.start_rated_range_km - d.end_rated_range_km) > 0
+                WHEN ${startRangeExpr} IS NOT NULL
+                  AND ${endRangeExpr} IS NOT NULL
+                  AND (${startRangeExpr} - ${endRangeExpr}) > 0
                   AND d.distance > 0
                 THEN d.distance ELSE 0 END), 0) AS eff_distance,
               COALESCE(SUM(CASE
-                WHEN d.start_rated_range_km IS NOT NULL
-                  AND d.end_rated_range_km IS NOT NULL
-                  AND (d.start_rated_range_km - d.end_rated_range_km) > 0
+                WHEN ${startRangeExpr} IS NOT NULL
+                  AND ${endRangeExpr} IS NOT NULL
+                  AND (${startRangeExpr} - ${endRangeExpr}) > 0
                   AND d.distance > 0
-                THEN (d.start_rated_range_km - d.end_rated_range_km) ELSE 0 END), 0) AS eff_used_range
+                THEN (${startRangeExpr} - ${endRangeExpr}) ELSE 0 END), 0) AS eff_used_range
             FROM drives d
             WHERE d.car_id = $1 AND d.end_date IS NOT NULL${filterSql}
           `,
           baseParams
         )
 
-        const tempPromise = pool.query(
-          `
-            SELECT
-              CASE
-                WHEN d.outside_temp_avg < -10 THEN 'lt_m10'
-                WHEN d.outside_temp_avg < 0 THEN 'm10_0'
-                WHEN d.outside_temp_avg < 10 THEN '0_10'
-                WHEN d.outside_temp_avg < 20 THEN '10_20'
-                WHEN d.outside_temp_avg < 30 THEN '20_30'
-                ELSE 'gt30'
-              END AS bucket_id,
-              COUNT(*)::int AS trip_count,
-              COALESCE(SUM(d.distance), 0) AS sum_distance,
-              COALESCE(SUM(d.start_rated_range_km - d.end_rated_range_km), 0) AS sum_used_range
-            FROM drives d
-            WHERE d.car_id = $1
-              AND d.end_date IS NOT NULL
-              AND d.distance >= 3
-              AND d.duration_min >= 5
-              AND d.outside_temp_avg IS NOT NULL
-              AND d.start_rated_range_km IS NOT NULL
-              AND d.end_rated_range_km IS NOT NULL
-              AND (d.start_rated_range_km - d.end_rated_range_km) > 0${filterSql}
-            GROUP BY 1
-          `,
-          baseParams
-        )
+        const tempPromise = hasOutTemp
+          ? pool.query(
+              `
+                SELECT
+                  CASE
+                    WHEN d.outside_temp_avg < -10 THEN 'lt_m10'
+                    WHEN d.outside_temp_avg < 0 THEN 'm10_0'
+                    WHEN d.outside_temp_avg < 10 THEN '0_10'
+                    WHEN d.outside_temp_avg < 20 THEN '10_20'
+                    WHEN d.outside_temp_avg < 30 THEN '20_30'
+                    ELSE 'gt30'
+                  END AS bucket_id,
+                  COUNT(*)::int AS trip_count,
+                  COALESCE(SUM(d.distance), 0) AS sum_distance,
+                  COALESCE(SUM(${startRangeExpr} - ${endRangeExpr}), 0) AS sum_used_range
+                FROM drives d
+                WHERE d.car_id = $1
+                  AND d.end_date IS NOT NULL
+                  AND d.distance >= 3
+                  AND d.duration_min >= 5
+                  AND ${outTempExpr.split(' AS ')[0]} IS NOT NULL
+                  AND ${startRangeExpr} IS NOT NULL
+                  AND ${endRangeExpr} IS NOT NULL
+                  AND (${startRangeExpr} - ${endRangeExpr}) > 0${filterSql}
+                GROUP BY 1
+              `,
+              baseParams
+            )
+          : Promise.resolve({ rows: [] as Record<string, unknown>[] })
 
         const scorePromise = pool
           .query(
@@ -188,9 +208,9 @@ export async function GET(request: Request) {
             d.id,
             d.distance,
             d.duration_min,
-            d.speed_max,
-            d.start_rated_range_km,
-            d.end_rated_range_km,
+            ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
+            ${startRangeExpr} AS start_rated_range_km,
+            ${endRangeExpr} AS end_rated_range_km,
             COALESCE(sg.name, sa.name, sa.road, sa.city, '出发地') AS start_addr,
             COALESCE(eg.name, ea.name, ea.road, ea.city, '目的地') AS end_addr
           FROM drives d
@@ -207,10 +227,10 @@ export async function GET(request: Request) {
               AND d.end_date IS NOT NULL
               AND d.distance >= 5
               AND d.duration_min >= 5
-              AND d.start_rated_range_km IS NOT NULL
-              AND d.end_rated_range_km IS NOT NULL
-              AND (d.start_rated_range_km - d.end_rated_range_km) > 0.3${filterSql}
-            ORDER BY ((d.start_rated_range_km - d.end_rated_range_km) / d.distance) ASC
+              AND ${startRangeExpr} IS NOT NULL
+              AND ${endRangeExpr} IS NOT NULL
+              AND (${startRangeExpr} - ${endRangeExpr}) > 0.3${filterSql}
+            ORDER BY ((${startRangeExpr} - ${endRangeExpr}) / NULLIF(d.distance, 0)) ASC
             LIMIT 1
           `,
           baseParams

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { normalizedCitySql, pool, type Position } from '@/lib/database'
+import { colOrNull, getTableColumns } from '@/lib/db-schema'
 import { resolveFootprintRange, appendTimeRange, type TimeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -120,7 +121,12 @@ export async function GET(request: Request) {
           return queryCityFootprints(carId, range)
         }
 
-        // 显式带上 ideal_battery_range_km IS NOT NULL 以命中 TeslaMate 自带的部分 B-tree 索引
+        const posCols = await getTableColumns('positions')
+        const indexHintFilter = posCols.has('ideal_battery_range_km')
+          ? ' AND p.ideal_battery_range_km IS NOT NULL'
+          : ''
+
+        // 显式带上 ideal_battery_range_km IS NOT NULL（列存在时）以命中 TeslaMate 自带的部分 B-tree 索引
         // positions_car_id_date__ideal_battery_range_km_IS_NOT_NULL_index，避免千万行全表扫描
         let positionsQuery = `
           SELECT
@@ -128,17 +134,16 @@ export async function GET(request: Request) {
             p.date,
             p.latitude,
             p.longitude,
-            p.speed,
-            p.power,
-            p.odometer,
-            p.ideal_battery_range_km,
-            p.battery_level,
-            p.outside_temp,
-            p.inside_temp,
+            ${colOrNull(posCols, 'p', 'speed', 'double precision')},
+            ${colOrNull(posCols, 'p', 'power', 'double precision')},
+            ${colOrNull(posCols, 'p', 'odometer', 'double precision')},
+            ${colOrNull(posCols, 'p', 'ideal_battery_range_km', 'double precision')},
+            ${colOrNull(posCols, 'p', 'battery_level', 'integer')},
+            ${colOrNull(posCols, 'p', 'outside_temp', 'double precision')},
+            ${colOrNull(posCols, 'p', 'inside_temp', 'double precision')},
             p.drive_id
           FROM positions p
-          WHERE p.drive_id IS NOT NULL
-            AND p.ideal_battery_range_km IS NOT NULL
+          WHERE p.drive_id IS NOT NULL${indexHintFilter}
         `
 
         const positionsParams: unknown[] = []

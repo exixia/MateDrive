@@ -1,5 +1,7 @@
 'use client'
 
+import { withBasePath } from './base-path'
+
 interface SwrEntry<T> {
   data: T
   updatedAt: number
@@ -52,7 +54,7 @@ export async function fetchSharedVehicles<T>(): Promise<T[]> {
   if (vehiclesState.inflight) {
     return vehiclesState.inflight as Promise<T[]>
   }
-  const promise = fetch('/api/vehicles')
+  const promise = fetch(withBasePath('/api/vehicles'))
     .then((response) => {
       if (!response.ok) throw new Error('Failed to load vehicles')
       return response.json()

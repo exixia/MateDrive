@@ -23,8 +23,22 @@ const allowedDevOrigins = Array.from(
   new Set(['127.0.0.1', 'localhost', ...getLocalLanIps(), ...envAllowedDevOrigins])
 )
 
+function normalizeBasePath(raw) {
+  if (!raw) return ''
+  const trimmed = String(raw).trim()
+  if (!trimmed || trimmed === '/') return ''
+  const stripped = trimmed.replace(/^\/+|\/+$/g, '')
+  return stripped ? `/${stripped}` : ''
+}
+
+const basePath = normalizeBasePath(process.env.NEXT_PUBLIC_BASE_PATH || process.env.BASE_PATH || '')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(basePath ? { basePath } : {}),
+  env: {
+    NEXT_PUBLIC_BASE_PATH: basePath,
+  },
   allowedDevOrigins,
   turbopack: {
     root: path.resolve(__dirname),

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import LanguageSwitch from '@/components/LanguageSwitch'
 import { usePreferences } from '@/components/PreferencesProvider'
 import type { MapProvider } from '@/lib/app-config'
+import { withBasePath } from '@/lib/base-path'
 import { clearClientCaches } from '@/lib/client-cache'
 
 interface SetupStatusPayload {
@@ -102,7 +103,7 @@ function SetupWizardInner() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/api/setup/status')
+    fetch(withBasePath('/api/setup/status'))
       .then((res) => (res.ok ? res.json() : null))
       .then((data: SetupStatusPayload | null) => {
         if (cancelled || !data) return
@@ -132,7 +133,7 @@ function SetupWizardInner() {
 
   async function handleLogout() {
     clearClientCaches()
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+    await fetch(withBasePath('/api/auth/logout'), { method: 'POST' }).catch(() => undefined)
     router.replace('/login')
     router.refresh()
   }
@@ -150,7 +151,7 @@ function SetupWizardInner() {
     }
     setSaving(true)
     try {
-      const response = await fetch('/api/setup/password', {
+      const response = await fetch(withBasePath('/api/setup/password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: newPassword }),
@@ -175,7 +176,7 @@ function SetupWizardInner() {
     setTestSuccess('')
     setTesting(true)
     try {
-      const response = await fetch('/api/setup/test-db', {
+      const response = await fetch(withBasePath('/api/setup/test-db'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -205,7 +206,7 @@ function SetupWizardInner() {
     setTestSuccess('')
     setSaving(true)
     try {
-      const response = await fetch('/api/setup/db', {
+      const response = await fetch(withBasePath('/api/setup/db'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -256,7 +257,7 @@ function SetupWizardInner() {
         <div className="flex items-center gap-2 text-[12px] tabular-nums ink-muted">
           <span className="inline-flex items-center gap-1.5 font-semibold ink-primary">
             <Image
-              src="/logo.svg"
+              src={withBasePath('/logo.svg')}
               alt=""
               width={20}
               height={20}

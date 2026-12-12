@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { withBasePath } from '@/lib/base-path'
 
 export default function PWARegister() {
   useEffect(() => {
@@ -8,9 +9,11 @@ export default function PWARegister() {
     if (!('serviceWorker' in navigator)) return
 
     const register = () => {
-      navigator.serviceWorker.register('/sw.js').catch((error) => {
-        console.error('Service Worker 注册失败:', error)
-      })
+      navigator.serviceWorker
+        .register(withBasePath('/sw.js'), { scope: withBasePath('/') })
+        .catch((error) => {
+          console.error('Service Worker 注册失败:', error)
+        })
     }
 
     if (document.readyState === 'complete') {

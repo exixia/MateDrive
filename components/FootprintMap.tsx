@@ -7,6 +7,7 @@ import DateFilterSheet from '@/components/DateFilterSheet'
 import FootprintMapCanvas, { type CityPinItem } from '@/components/FootprintMapCanvas'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
+import { withBasePath } from '@/lib/base-path'
 import { getClientCache, setClientCache } from '@/lib/client-cache'
 import type { PaginatedTrips, Position, Trip, TripSortOrder } from '@/lib/database'
 import { formatDuration } from '@/lib/utils'
@@ -159,7 +160,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     if (existing && existing.ageMs < FOOTPRINT_STALE_MS) return
 
     const controller = new AbortController()
-    const url = new URL('/api/footprint', window.location.origin)
+    const url = new URL(withBasePath('/api/footprint'), window.location.origin)
     url.searchParams.set('type', 'full')
     url.searchParams.set('page', '1')
     url.searchParams.set('limit', '1500')
@@ -204,7 +205,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
 
     let cancelled = false
     const controller = new AbortController()
-    const url = new URL('/api/trips', window.location.origin)
+    const url = new URL(withBasePath('/api/trips'), window.location.origin)
     url.searchParams.set('carId', String(selectedCarId))
     url.searchParams.set('preset', preset)
     if (from) url.searchParams.set('from', from)

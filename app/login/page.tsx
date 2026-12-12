@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import CarIllustration from '@/components/CarIllustration'
 import LanguageSwitch from '@/components/LanguageSwitch'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { withBasePath } from '@/lib/base-path'
 import { APP_VERSION } from '@/lib/version'
 
 function LoginForm() {
@@ -31,7 +32,7 @@ function LoginForm() {
     setPending(true)
     setError('')
     try {
-      const response = await fetch('/api/auth/login', {
+      const response = await fetch(withBasePath('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ password: currentPassword }),
@@ -93,7 +94,7 @@ function LoginForm() {
         <div className="text-center">
           <div className="inline-flex items-center justify-center gap-2">
             <Image
-              src="/logo.svg"
+              src={withBasePath('/logo.svg')}
               alt=""
               width={28}
               height={28}

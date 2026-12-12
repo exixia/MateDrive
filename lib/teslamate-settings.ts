@@ -1,5 +1,6 @@
 import { getResolvedDbConfig } from './app-config'
 import { pool } from './database'
+import { colOrNull, getTableColumns } from './db-schema'
 import { CACHE_TTL, serverCaches } from './server-cache'
 
 export interface TeslaMateNativeUnits {
@@ -47,30 +48,21 @@ export async function getTeslaMateNativeUnits(
       'teslamate-native-units',
       CACHE_TTL.VEHICLES_MS,
       async () => {
-        try {
-          const res = await pool.query(
-            'SELECT unit_of_length, unit_of_temperature, unit_of_pressure FROM settings LIMIT 1'
-          )
-          const row = res.rows[0]
-          if (!row) return DEFAULT_UNITS
-          return {
-            unitOfLength: normalizeLength(row.unit_of_length),
-            unitOfTemperature: normalizeTemp(row.unit_of_temperature),
-            unitOfPressure: normalizePressure(row.unit_of_pressure),
-          } satisfies TeslaMateNativeUnits
-        } catch {
-          // 兼容早期 TeslaMate 版本无 unit_of_pressure 列
-          const res = await pool.query(
-            'SELECT unit_of_length, unit_of_temperature FROM settings LIMIT 1'
-          )
-          const row = res.rows[0]
-          if (!row) return DEFAULT_UNITS
-          return {
-            unitOfLength: normalizeLength(row.unit_of_length),
-            unitOfTemperature: normalizeTemp(row.unit_of_temperature),
-            unitOfPressure: null,
-          } satisfies TeslaMateNativeUnits
-        }
+        const cols = await getTableColumns('settings')
+        const res = await pool.query(
+          `SELECT
+            ${colOrNull(cols, null, 'unit_of_length', 'text')},
+            ${colOrNull(cols, null, 'unit_of_temperature', 'text')},
+            ${colOrNull(cols, null, 'unit_of_pressure', 'text')}
+          FROM settings LIMIT 1`
+        )
+        const row = res.rows[0]
+        if (!row) return DEFAULT_UNITS
+        return {
+          unitOfLength: normalizeLength(row.unit_of_length),
+          unitOfTemperature: normalizeTemp(row.unit_of_temperature),
+          unitOfPressure: normalizePressure(row.unit_of_pressure),
+        } satisfies TeslaMateNativeUnits
       },
       { forceRefresh }
     )

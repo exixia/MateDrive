@@ -1,3 +1,5 @@
+import { withBasePath } from './base-path'
+
 export function mapStyle(): string {
   if (typeof window === 'undefined') return 'amap://styles/normal'
   const attr = document.documentElement.getAttribute('data-theme')
@@ -17,13 +19,13 @@ export function loadAmap(): Promise<void> {
 
   loading = (async () => {
     try {
-      const response = await fetch('/api/map-config')
+      const response = await fetch(withBasePath('/api/map-config'))
       if (!response.ok) throw new Error('地图未配置')
       const data = await response.json()
       const key = typeof data.key === 'string' ? data.key : ''
       if (!key) throw new Error('地图未配置')
       window._AMapSecurityConfig = {
-        serviceHost: `${window.location.origin}/_AMapService`,
+        serviceHost: `${window.location.origin}${withBasePath('/_AMapService')}`,
       }
       await new Promise<void>((resolve, reject) => {
         const script = document.createElement('script')

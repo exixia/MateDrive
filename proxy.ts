@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { getSetupState } from '@/lib/app-config'
+import { BASE_PATH } from '@/lib/base-path'
 import { COOKIE_NAME, getSessionSecret, readSession } from '@/lib/session'
 import { getSessionVersion } from '@/lib/settings'
 
@@ -37,10 +38,14 @@ function safeNext(value: string | null): { pathname: string; search: string } {
   }
   try {
     const parsed = new URL(value, 'http://local')
-    if (parsed.origin !== 'http://local' || parsed.pathname.startsWith('/login')) {
+    let normalizedPath = parsed.pathname
+    if (BASE_PATH && (normalizedPath === BASE_PATH || normalizedPath.startsWith(`${BASE_PATH}/`))) {
+      normalizedPath = normalizedPath.slice(BASE_PATH.length) || '/'
+    }
+    if (parsed.origin !== 'http://local' || normalizedPath.startsWith('/login')) {
       return { pathname: '/', search: '' }
     }
-    return { pathname: parsed.pathname, search: parsed.search }
+    return { pathname: normalizedPath, search: parsed.search }
   } catch {
     return { pathname: '/', search: '' }
   }

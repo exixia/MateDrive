@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { withBasePath } from '@/lib/base-path'
 import { invalidateClientCachePrefix } from '@/lib/client-cache'
 
 interface DrivingScore {
@@ -57,7 +58,7 @@ export default function DrivingScoreCard({ tripId }: { tripId: number }) {
     let cancelled = false
     const controller = new AbortController()
 
-    fetch(`/api/trips/${tripId}/score`, { signal: controller.signal })
+    fetch(withBasePath(`/api/trips/${tripId}/score`), { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error('获取评分失败')
         return response.json()

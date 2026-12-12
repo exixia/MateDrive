@@ -1,4 +1,5 @@
 import { pool } from './database'
+import { colOrNull, getTableColumns } from './db-schema'
 
 // 车辆数据类型定义
 export interface Car {
@@ -20,74 +21,50 @@ export interface Car {
   marketing_name: string | null
 }
 
+async function buildCarSelectSql(): Promise<string> {
+  const cols = await getTableColumns('cars')
+  return `
+    SELECT
+      id,
+      ${colOrNull(cols, null, 'eid', 'bigint')},
+      ${colOrNull(cols, null, 'vid', 'bigint')},
+      ${colOrNull(cols, null, 'model', 'text')},
+      ${colOrNull(cols, null, 'efficiency', 'double precision')},
+      inserted_at,
+      updated_at,
+      ${colOrNull(cols, null, 'vin', 'text')},
+      ${colOrNull(cols, null, 'name', 'text')},
+      ${colOrNull(cols, null, 'trim_badging', 'text')},
+      ${colOrNull(cols, null, 'settings_id', 'integer')},
+      ${colOrNull(cols, null, 'exterior_color', 'text')},
+      ${colOrNull(cols, null, 'spoiler_type', 'text')},
+      ${colOrNull(cols, null, 'wheel_type', 'text')},
+      ${colOrNull(cols, null, 'display_priority', 'integer')},
+      ${colOrNull(cols, null, 'marketing_name', 'text')}
+    FROM cars
+  `
+}
+
 // 获取所有车辆信息
 export async function getAllCars(): Promise<Car[]> {
   // 构建时返回空数组
   if (process.env.SKIP_DB_CONNECTION === 'true') {
-    return [];
+    return []
   }
-  
-  const client = await pool.connect()
-  try {
-    const result = await client.query(`
-      SELECT 
-        id,
-        eid,
-        vid,
-        model,
-        efficiency,
-        inserted_at,
-        updated_at,
-        vin,
-        name,
-        trim_badging,
-        settings_id,
-        exterior_color,
-        spoiler_type,
-        wheel_type,
-        display_priority,
-        marketing_name
-      FROM cars
-      ORDER BY id
-    `)
-    return result.rows
-  } finally {
-    client.release()
-  }
+
+  const selectSql = await buildCarSelectSql()
+  const result = await pool.query(`${selectSql} ORDER BY id`)
+  return result.rows
 }
 
 // 根据ID获取车辆信息
 export async function getCarById(id: number): Promise<Car | null> {
   // 构建时返回null
   if (process.env.SKIP_DB_CONNECTION === 'true') {
-    return null;
+    return null
   }
-  
-  const client = await pool.connect()
-  try {
-    const result = await client.query(`
-      SELECT 
-        id,
-        eid,
-        vid,
-        model,
-        efficiency,
-        inserted_at,
-        updated_at,
-        vin,
-        name,
-        trim_badging,
-        settings_id,
-        exterior_color,
-        spoiler_type,
-        wheel_type,
-        display_priority,
-        marketing_name
-      FROM cars
-      WHERE id = $1
-    `, [id])
-    return result.rows[0] || null
-  } finally {
-    client.release()
-  }
+
+  const selectSql = await buildCarSelectSql()
+  const result = await pool.query(`${selectSql} WHERE id = $1`, [id])
+  return result.rows[0] || null
 }
