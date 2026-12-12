@@ -167,10 +167,13 @@ export interface ChargesResponse {
 const STATE_SQL = `
   SELECT state
   FROM states
-  WHERE car_id = $1 AND end_date IS NULL
+  WHERE car_id = $1
   ORDER BY start_date DESC
   LIMIT 1
 `
+
+const ACTIVE_DRIVE_SHIFT_STATES = new Set(['D', 'R', 'N'])
+const RECENT_SHIFT_WINDOW_MS = 2 * 60 * 1000
 
 function text(value: string | null | undefined): string | null {
   const trimmed = value?.trim()
@@ -388,13 +391,15 @@ export async function getVehicleStatus(
   forceRefresh = false
 ): Promise<VehicleStatus | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
-  const [posCols, driveCols, cpCols, carCols] = await Promise.all([
+  const [posCols, chargeCols, driveCols, cpCols, carCols] = await Promise.all([
     getTableColumns('positions'),
+    getTableColumns('charges'),
     getTableColumns('drives'),
     getTableColumns('charging_processes'),
     getTableColumns('cars'),
   ])
-  const posBatteryExpr = coalesceColsExpr(posCols, null, ['usable_battery_level', 'battery_level'], 'integer')
+  // 对齐 TeslaMate 原生口径：优先 battery_level，仅当其为 NULL 时回退至 usable_battery_level
+  const posBatteryExpr = coalesceColsExpr(posCols, null, ['battery_level', 'usable_battery_level'], 'integer')
   const posRangeExpr = coalesceColsExpr(posCols, null, [
     'rated_battery_range_km',
     'ideal_battery_range_km',
@@ -411,6 +416,7 @@ export async function getVehicleStatus(
       ${colOrNull(posCols, null, 'outside_temp', 'double precision')},
       ${colOrNull(posCols, null, 'inside_temp', 'double precision')},
       ${colOrNull(posCols, null, 'is_climate_on', 'boolean')},
+      ${colOrNull(posCols, null, 'shift_state', 'text')},
       latitude,
       longitude,
       ${colOrNull(posCols, null, 'odometer', 'double precision')},
@@ -423,14 +429,41 @@ export async function getVehicleStatus(
     ORDER BY date DESC
     LIMIT 1
   `
-  const position = await pool.query(positionSql, [carId])
-  const row = position.rows[0]
-  if (!row) return null
+
+  const chargeBatteryExpr = coalesceColsExpr(
+    chargeCols,
+    'c',
+    ['battery_level', 'usable_battery_level'],
+    'integer'
+  )
+  const chargeRangeExpr = coalesceColsExpr(chargeCols, 'c', [
+    'rated_battery_range_km',
+    'ideal_battery_range_km',
+    'est_battery_range_km',
+  ])
+  const latestChargePointSql = `
+    SELECT
+      c.date,
+      c.charging_process_id,
+      ${chargeBatteryExpr} AS battery_level,
+      ${chargeRangeExpr} AS rated_battery_range_km,
+      ${colOrNull(chargeCols, 'c', 'outside_temp', 'double precision')},
+      ${colOrNull(chargeCols, 'c', 'charger_power', 'double precision')}
+    FROM charges c
+    JOIN charging_processes cp ON cp.id = c.charging_process_id
+    WHERE cp.car_id = $1
+    ORDER BY c.date DESC
+    LIMIT 1
+  `
 
   const driveEndRangeExpr = coalesceColsExpr(driveCols, 'd', ['end_rated_range_km', 'end_ideal_range_km'])
   const cpEndRangeExpr = coalesceColsExpr(cpCols, null, ['end_rated_range_km', 'end_ideal_range_km'])
 
   const [
+    positionResult,
+    latestChargePointResult,
+    activeDriveResult,
+    activeChargeProcessResult,
     stateResult,
     versionResult,
     carEffResult,
@@ -438,6 +471,20 @@ export async function getVehicleStatus(
     lastChargeResult,
     healthSummary,
   ] = await Promise.all([
+    pool.query(positionSql, [carId]),
+    pool.query(latestChargePointSql, [carId]).catch(() => ({ rows: [] as Array<Record<string, unknown>> })),
+    pool
+      .query(
+        `SELECT id FROM drives WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
+        [carId]
+      )
+      .catch(() => ({ rows: [] as Array<{ id: number }> })),
+    pool
+      .query(
+        `SELECT id FROM charging_processes WHERE car_id = $1 AND end_date IS NULL ORDER BY start_date DESC LIMIT 1`,
+        [carId]
+      )
+      .catch(() => ({ rows: [] as Array<{ id: number }> })),
     pool.query(STATE_SQL, [carId]).catch(() => ({ rows: [] as { state: string | null }[] })),
     pool.query(
       `SELECT version FROM updates WHERE car_id = $1 ORDER BY start_date DESC LIMIT 1`,
@@ -471,35 +518,77 @@ export async function getVehicleStatus(
     getBatteryHealthSummary(carId, forceRefresh).catch(() => null),
   ])
 
-  const state: string | null = stateResult.rows[0]?.state ?? null
-  let chargerPowerKw: number | null = null
-  if (state === 'charging') {
-    const activePower = await pool
-      .query(
-        `
-          SELECT c.charger_power
-          FROM charging_processes cp
-          JOIN charges c ON c.charging_process_id = cp.id
-          WHERE cp.car_id = $1 AND cp.end_date IS NULL
-          ORDER BY c.date DESC
-          LIMIT 1
-        `,
-        [carId]
-      )
-      .catch(() => ({ rows: [] as { charger_power: number | null }[] }))
-    chargerPowerKw = numberOrNull(activePower.rows[0]?.charger_power)
+  const posRow = positionResult.rows[0] ?? null
+  const chargeRow = latestChargePointResult.rows[0] ?? null
+  if (!posRow && !chargeRow) return null
+
+  const posTime = posRow?.date ? new Date(posRow.date).getTime() : 0
+  const chargeTime = chargeRow?.date ? new Date(chargeRow.date as string | Date).getTime() : 0
+  const useChargeTelemetry = Boolean(chargeRow && chargeTime > posTime)
+
+  // 对齐 TeslaMate 原生状态机：driving > charging > states(online / asleep / offline / updating)
+  const hasActiveDrive = activeDriveResult.rows.length > 0
+  const rawShiftState = typeof posRow?.shift_state === 'string' ? posRow.shift_state.trim().toUpperCase() : ''
+  const isRecentDrivingShift =
+    ACTIVE_DRIVE_SHIFT_STATES.has(rawShiftState) &&
+    posTime > 0 &&
+    Date.now() - posTime <= RECENT_SHIFT_WINDOW_MS
+  const activeChargeProcessId = activeChargeProcessResult.rows[0]?.id ?? null
+
+  let state: string | null
+  if (hasActiveDrive || isRecentDrivingShift) {
+    state = 'driving'
+  } else if (activeChargeProcessId != null) {
+    state = 'charging'
+  } else {
+    state = stateResult.rows[0]?.state ?? null
   }
 
-  const latitude = numberOrNull(row.latitude)
-  const longitude = numberOrNull(row.longitude)
+  let chargerPowerKw: number | null = null
+  if (state === 'charging') {
+    if (
+      chargeRow &&
+      activeChargeProcessId != null &&
+      Number(chargeRow.charging_process_id) === Number(activeChargeProcessId)
+    ) {
+      chargerPowerKw = numberOrNull(chargeRow.charger_power)
+    } else {
+      const activePower = await pool
+        .query(
+          `
+            SELECT c.charger_power
+            FROM charging_processes cp
+            JOIN charges c ON c.charging_process_id = cp.id
+            WHERE cp.car_id = $1 AND cp.end_date IS NULL
+            ORDER BY c.date DESC
+            LIMIT 1
+          `,
+          [carId]
+        )
+        .catch(() => ({ rows: [] as { charger_power: number | null }[] }))
+      chargerPowerKw = numberOrNull(activePower.rows[0]?.charger_power)
+    }
+  }
+
+  const latitude = numberOrNull(posRow?.latitude)
+  const longitude = numberOrNull(posRow?.longitude)
   let place: string | null = null
   if (latitude != null && longitude != null) {
     place = await nearestPlace(latitude, longitude)
   }
   if (!place) place = await lastDrivePlace(carId)
 
-  const batteryLevel = numberOrNull(row.battery_level)
-  const rangeKm = numberOrNull(row.rated_battery_range_km)
+  const latestDateRaw = useChargeTelemetry ? chargeRow?.date : (posRow?.date ?? chargeRow?.date)
+  const latestTime = Math.max(posTime, chargeTime)
+  const batteryLevel = useChargeTelemetry
+    ? (numberOrNull(chargeRow?.battery_level) ?? numberOrNull(posRow?.battery_level))
+    : (numberOrNull(posRow?.battery_level) ?? numberOrNull(chargeRow?.battery_level))
+  const rangeKm = useChargeTelemetry
+    ? (numberOrNull(chargeRow?.rated_battery_range_km) ?? numberOrNull(posRow?.rated_battery_range_km))
+    : (numberOrNull(posRow?.rated_battery_range_km) ?? numberOrNull(chargeRow?.rated_battery_range_km))
+  const outsideTemp = useChargeTelemetry
+    ? (numberOrNull(chargeRow?.outside_temp) ?? numberOrNull(posRow?.outside_temp))
+    : (numberOrNull(posRow?.outside_temp) ?? numberOrNull(chargeRow?.outside_temp))
   const efficiency = numberOrNull(carEffResult.rows[0]?.efficiency)
 
   // 计算当前驻车起点（最近一次 drives.end_date 与 charging_processes.end_date 中较晚者）与掉电感知
@@ -512,13 +601,13 @@ export async function getVehicleStatus(
     const lastDrive = lastDriveResult.rows[0]
     const lastCharge = lastChargeResult.rows[0]
     const driveTime = lastDrive?.end_date ? new Date(lastDrive.end_date).getTime() : 0
-    const chargeTime = lastCharge?.end_date ? new Date(lastCharge.end_date).getTime() : 0
-    const anchor = driveTime >= chargeTime ? lastDrive : lastCharge
-    const anchorTime = Math.max(driveTime, chargeTime)
+    const chargeEndTime = lastCharge?.end_date ? new Date(lastCharge.end_date).getTime() : 0
+    const anchor = driveTime >= chargeEndTime ? lastDrive : lastCharge
+    const anchorTime = Math.max(driveTime, chargeEndTime)
 
     if (anchor && anchorTime > 0) {
       parkedSince = new Date(anchorTime).toISOString()
-      const refNow = Math.max(Date.now(), row.date ? new Date(row.date).getTime() : 0)
+      const refNow = Math.max(Date.now(), latestTime)
       parkedMinutes = Math.max(0, Math.round((refNow - anchorTime) / 60000))
 
       const startBat = numberOrNull(anchor.end_battery_level)
@@ -536,15 +625,15 @@ export async function getVehicleStatus(
   }
 
   return {
-    date: row.date ? new Date(row.date).toISOString() : null,
+    date: latestDateRaw ? new Date(latestDateRaw as string | Date).toISOString() : null,
     batteryLevel,
     rangeKm,
-    outsideTemp: numberOrNull(row.outside_temp),
-    insideTemp: numberOrNull(row.inside_temp),
-    isClimateOn: typeof row.is_climate_on === 'boolean' ? row.is_climate_on : null,
+    outsideTemp,
+    insideTemp: numberOrNull(posRow?.inside_temp),
+    isClimateOn: typeof posRow?.is_climate_on === 'boolean' ? posRow.is_climate_on : null,
     state,
     place,
-    odometerKm: numberOrNull(row.odometer),
+    odometerKm: numberOrNull(posRow?.odometer),
     softwareVersion: versionResult.rows[0]?.version ?? null,
     chargerPowerKw,
     parkedSince,
@@ -553,10 +642,10 @@ export async function getVehicleStatus(
     parkedDrainKwh,
     batteryHealthPct: healthSummary?.healthPct ?? null,
     tires: {
-      fl: numberOrNull(row.tpms_pressure_fl),
-      fr: numberOrNull(row.tpms_pressure_fr),
-      rl: numberOrNull(row.tpms_pressure_rl),
-      rr: numberOrNull(row.tpms_pressure_rr),
+      fl: numberOrNull(posRow?.tpms_pressure_fl),
+      fr: numberOrNull(posRow?.tpms_pressure_fr),
+      rl: numberOrNull(posRow?.tpms_pressure_rl),
+      rr: numberOrNull(posRow?.tpms_pressure_rr),
     },
   }
 }

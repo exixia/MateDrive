@@ -89,7 +89,68 @@ export default function HomePage() {
     error: statusError,
     retry: retryStatus,
     setData: setStatusData,
-  } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 10_000)
+  } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 8_000)
+
+  // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 30s；切后台自动暂停
+  const isActiveTelemetryState = status?.state === 'driving' || status?.state === 'charging'
+  useEffect(() => {
+    if (carId == null) return
+    const pollIntervalMs = isActiveTelemetryState ? 8_000 : 30_000
+    let timerId: ReturnType<typeof setTimeout> | null = null
+    let controller: AbortController | null = null
+    let disposed = false
+
+    const scheduleNext = () => {
+      if (disposed || document.visibilityState !== 'visible') return
+      if (timerId) clearTimeout(timerId)
+      timerId = setTimeout(() => {
+        void pollOnce()
+      }, pollIntervalMs)
+    }
+
+    const pollOnce = async () => {
+      if (disposed || document.visibilityState !== 'visible') return
+      controller?.abort()
+      const nextController = new AbortController()
+      controller = nextController
+      try {
+        const response = await fetch(withBasePath(`/api/status?carId=${carId}`), {
+          cache: 'no-store',
+          signal: nextController.signal,
+        })
+        if (!response.ok) return
+        const fresh = (await response.json()) as VehicleStatus
+        if (!disposed && !nextController.signal.aborted) {
+          setStatusData(fresh)
+        }
+      } catch {
+        // 后台静默轮询失败不打断用户当前展示
+      } finally {
+        if (!disposed && document.visibilityState === 'visible') {
+          scheduleNext()
+        }
+      }
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void pollOnce()
+      } else {
+        if (timerId) clearTimeout(timerId)
+        timerId = null
+        controller?.abort()
+      }
+    }
+
+    scheduleNext()
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      disposed = true
+      if (timerId) clearTimeout(timerId)
+      controller?.abort()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [carId, isActiveTelemetryState, setStatusData])
 
   const { data: versionInfo } = useCachedFetch<VersionInfo>(
     'app-version',

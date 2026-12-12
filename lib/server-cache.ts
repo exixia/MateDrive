@@ -127,7 +127,7 @@ const registry: ServerCacheRegistry =
 export const CACHE_TTL = {
   VERSION_MS: 20 * 1000,
   VEHICLES_MS: 5 * 60 * 1000,
-  STATUS_MS: 5 * 1000,
+  STATUS_MS: 3 * 1000,
   QUERY_MS: 30 * 60 * 1000,
   IMMUTABLE_DETAIL_MS: 24 * 60 * 60 * 1000,
 } as const

@@ -3,6 +3,9 @@ import { resolveCarId } from '@/lib/car-info'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getVehicleStatus } from '@/lib/vehicle-data'
 
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
 export async function GET(request: Request) {
   try {
     const forceRefresh = shouldBypassCache(request)
@@ -10,7 +13,10 @@ export async function GET(request: Request) {
       forceRefresh,
     })
     if (carId == null) {
-      return NextResponse.json({ error: '暂无可用车辆' }, { status: 404 })
+      return NextResponse.json(
+        { error: '暂无可用车辆' },
+        { status: 404, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      )
     }
     const { value: status, hit } = await serverCaches.status.getOrLoad(
       `status:${carId}`,
@@ -19,10 +25,16 @@ export async function GET(request: Request) {
       { forceRefresh }
     )
     return NextResponse.json(status, {
-      headers: { 'X-MateDrive-Cache': hit ? 'HIT' : 'MISS' },
+      headers: {
+        'X-MateDrive-Cache': hit ? 'HIT' : 'MISS',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
     })
   } catch (error) {
     console.error('获取车辆状态失败:', error)
-    return NextResponse.json({ error: '获取车辆状态失败' }, { status: 500 })
+    return NextResponse.json(
+      { error: '获取车辆状态失败' },
+      { status: 500, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    )
   }
 }
