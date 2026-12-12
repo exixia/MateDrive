@@ -221,6 +221,8 @@ npm run build
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture and security boundaries.
 
-## License
+## License & Acknowledgments
 
-Released under the [MIT License](LICENSE).
+- **License**: Released under the [MIT License](LICENSE). Copyright (c) 2026 **MateDrive Contributors (exixia)**. See [NOTICE](NOTICE) for full copyright and attribution details.
+- **Brand Notice**: The **MateDrive** name and custom logo are reserved for the official project. If you fork or redistribute a modified version, please use a distinct project name and icon to avoid confusion with the official release.
+- **Acknowledgments**: Early foundational modules were inspired by [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT License).

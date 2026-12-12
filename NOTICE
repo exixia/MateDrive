@@ -1,0 +1,22 @@
+MateDrive
+Copyright (c) 2026 MateDrive Contributors (exixia)
+
+1. Authorship & Independent Development
+The core architecture, mobile-first UI/UX design, internationalization, dual map
+engines, charging/analytics/recap modules, encrypted configuration, Demo Mode,
+and PWA implementation of MateDrive are independently developed and maintained
+by the MateDrive project author (exixia) and contributors.
+
+2. Upstream Attribution (MIT License)
+Certain early foundational database and utility modules were derived from
+tesla-dashboard (https://github.com/FelixHsp/tesla-dashboard),
+Copyright (c) 2025 Tesla Dashboard, licensed under the MIT License.
+The original copyright and permission notices are preserved in LICENSE in
+accordance with the MIT License.
+
+3. Brand Name & Visual Identity Notice
+The "MateDrive" project name, custom logo (public/logo.svg), and associated
+brand visual assets belong to the project author. Although the source code is
+licensed under the MIT License, third-party forks or redistributions should
+use a distinct project name and logo to avoid confusion with the official
+MateDrive release.
