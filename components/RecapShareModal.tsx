@@ -4,9 +4,79 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecapResponse } from '@/app/api/recap/route'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { carAsset, type CarModelId } from '@/lib/car-models'
+import { paintPalette } from '@/lib/tesla-image'
 import { formatDuration } from '@/lib/utils'
 
 type PlacePrivacyMode = 'city' | 'hidden' | 'full'
+type ShareCardTemplate = 'flight' | 'gallery' | 'telemetry' | 'journal'
+
+interface RecapPalette {
+  bg: string
+  barTrack: string
+  inkPrimary: string
+  inkSecondary: string
+  inkMuted: string
+  hairline: string
+  green: string
+  amber: string
+  accent?: string
+  dashedDivider: boolean
+}
+
+function getRecapTemplatePalette(template: ShareCardTemplate): RecapPalette {
+  if (template === 'flight') {
+    return {
+      bg: '#FFFFFF',
+      barTrack: '#E2E8F0',
+      inkPrimary: '#0F172A',
+      inkSecondary: '#475569',
+      inkMuted: '#94A3B8',
+      hairline: 'rgba(15,23,42,0.08)',
+      green: '#10B981',
+      amber: '#2563EB',
+      accent: '#2563EB',
+      dashedDivider: false,
+    }
+  }
+  if (template === 'telemetry') {
+    return {
+      bg: '#0B0E14',
+      barTrack: 'rgba(255,255,255,0.09)',
+      inkPrimary: '#F3F6FA',
+      inkSecondary: '#9CA7B8',
+      inkMuted: '#647084',
+      hairline: 'rgba(255,255,255,0.10)',
+      green: '#34D399',
+      amber: '#FBBF24',
+      dashedDivider: false,
+    }
+  }
+  if (template === 'journal') {
+    return {
+      bg: '#F6F3EC',
+      barTrack: 'rgba(28,25,23,0.09)',
+      inkPrimary: '#1C1917',
+      inkSecondary: '#57534E',
+      inkMuted: '#8C857B',
+      hairline: 'rgba(28,25,23,0.14)',
+      green: '#16A34A',
+      amber: '#D97706',
+      dashedDivider: true,
+    }
+  }
+  return {
+    bg: '#F9FAFB',
+    barTrack: '#E6E9EF',
+    inkPrimary: '#111318',
+    inkSecondary: '#586070',
+    inkMuted: '#8A93A2',
+    hairline: 'rgba(17,19,24,0.08)',
+    green: '#10B981',
+    amber: '#F59E0B',
+    dashedDivider: false,
+  }
+}
 
 interface RecapShareModalProps {
   open: boolean
@@ -15,6 +85,8 @@ interface RecapShareModalProps {
   periodTitle: string
   carTitle: string
   carSubtitle: string
+  modelId: CarModelId
+  exteriorColor: string | null
 }
 
 const CARD_W = 380
@@ -65,6 +137,94 @@ function maskCity(
   return fallback
 }
 
+function loadLocalImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    const timer = setTimeout(() => resolve(null), 4000)
+    img.onload = () => {
+      clearTimeout(timer)
+      resolve(img)
+    }
+    img.onerror = () => {
+      clearTimeout(timer)
+      resolve(null)
+    }
+    img.src = src
+  })
+}
+
+async function renderTintedCarCanvas(
+  modelId: CarModelId,
+  exteriorColor: string | null,
+  widthPx: number,
+  heightPx: number
+): Promise<HTMLCanvasElement | null> {
+  const asset = carAsset(modelId)
+  const [baseImg, maskImg] = await Promise.all([
+    loadLocalImage(asset.base),
+    asset.mask ? loadLocalImage(asset.mask) : Promise.resolve(null),
+  ])
+  if (!baseImg) return null
+
+  const carCanvas = document.createElement('canvas')
+  carCanvas.width = widthPx
+  carCanvas.height = heightPx
+  const carCtx = carCanvas.getContext('2d')
+  if (!carCtx) return null
+
+  // 第 1 层：去底透明基准 2D 车型图
+  carCtx.drawImage(baseImg, 0, 0, widthPx, heightPx)
+
+  // 第 2 & 3 层：按车漆调色板在遮罩范围内叠色与金属高光（Cybertruck 无 mask 自动跳过）
+  if (maskImg) {
+    const paint = paintPalette(exteriorColor)
+    const tintCanvas = document.createElement('canvas')
+    tintCanvas.width = widthPx
+    tintCanvas.height = heightPx
+    const tintCtx = tintCanvas.getContext('2d')
+    if (tintCtx) {
+      const grad = tintCtx.createLinearGradient(0, 0, 0, heightPx)
+      grad.addColorStop(0, paint.top)
+      grad.addColorStop(0.5, paint.mid)
+      grad.addColorStop(1, paint.bottom)
+      tintCtx.fillStyle = grad
+      tintCtx.fillRect(0, 0, widthPx, heightPx)
+      tintCtx.globalCompositeOperation = 'destination-in'
+      tintCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
+
+      carCtx.save()
+      carCtx.globalCompositeOperation = 'multiply'
+      carCtx.drawImage(tintCanvas, 0, 0)
+      carCtx.restore()
+    }
+
+    if (paint.specularOpacity > 0) {
+      const specCanvas = document.createElement('canvas')
+      specCanvas.width = widthPx
+      specCanvas.height = heightPx
+      const specCtx = specCanvas.getContext('2d')
+      if (specCtx) {
+        const specGrad = specCtx.createLinearGradient(0, 0, widthPx * 0.85, heightPx)
+        specGrad.addColorStop(0.18, 'rgba(255,255,255,0)')
+        specGrad.addColorStop(0.45, `rgba(255,255,255,${paint.specularOpacity})`)
+        specGrad.addColorStop(0.72, 'rgba(255,255,255,0)')
+        specCtx.fillStyle = specGrad
+        specCtx.fillRect(0, 0, widthPx, heightPx)
+        specCtx.globalCompositeOperation = 'destination-in'
+        specCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
+
+        carCtx.save()
+        carCtx.globalCompositeOperation = 'screen'
+        carCtx.drawImage(specCanvas, 0, 0)
+        carCtx.restore()
+      }
+    }
+  }
+
+  return carCanvas
+}
+
 export default function RecapShareModal({
   open,
   onClose,
@@ -72,6 +232,8 @@ export default function RecapShareModal({
   periodTitle,
   carTitle,
   carSubtitle,
+  modelId,
+  exteriorColor,
 }: RecapShareModalProps) {
   const {
     t,
@@ -84,6 +246,7 @@ export default function RecapShareModal({
     formatCurrency,
     formatDate,
   } = usePreferences()
+  const [template, setTemplate] = useState<ShareCardTemplate>('flight')
   const [placePrivacy, setPlacePrivacy] = useState<PlacePrivacyMode>('city')
   const [previewUrl, setPreviewUrl] = useState('')
   const [sharing, setSharing] = useState(false)
@@ -106,342 +269,414 @@ export default function RecapShareModal({
 
   useEffect(() => {
     if (!open) return
+    let cancelled = false
 
-    const hasTemp =
-      recap.driving.minOutsideTemp != null && recap.driving.maxOutsideTemp != null
-    const hasUnpriced = recap.charging.unpricedCount > 0
-    const hasLongest = recap.driving.longestTrip != null
+    async function renderRecapPoster() {
+      const hasTemp =
+        recap.driving.minOutsideTemp != null && recap.driving.maxOutsideTemp != null
+      const hasUnpriced = recap.charging.unpricedCount > 0
+      const hasLongest = recap.driving.longestTrip != null
+      const hasTopPlaces =
+        placePrivacy !== 'hidden' && Boolean(recap.driving.topCity || recap.charging.topPlace)
 
-    // 动态计算长图高度，无冗余留白
-    let cardH = 560
-    if (hasLongest) cardH += 66
-    if (hasUnpriced) cardH += 24
-    if (hasTemp) cardH += 56
-    if (placePrivacy !== 'hidden' && (recap.driving.topCity || recap.charging.topPlace)) {
-      cardH += 56
-    }
-
-    const canvas = document.createElement('canvas')
-    canvas.width = CARD_W * SCALE
-    canvas.height = cardH * SCALE
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    ctx.scale(SCALE, SCALE)
-
-    const isDark = document.documentElement.classList.contains('dark')
-    const bg = isDark ? '#111318' : '#F7F8FA'
-    const tint = isDark ? '#1A1E27' : '#ECEFF4'
-    const inkPrimary = isDark ? '#F5F6F8' : '#111318'
-    const inkSecondary = isDark ? '#A6AEBC' : '#586070'
-    const inkMuted = isDark ? '#707887' : '#8A93A2'
-    const hairline = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(17,19,24,0.08)'
-    const green = isDark ? '#34D399' : '#10B981'
-    const amber = isDark ? '#FBBF24' : '#F59E0B'
-    const fontSans =
-      '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif'
-
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, CARD_W, cardH)
-
-    const padX = 28
-    const contentW = CARD_W - padX * 2
-    let y = 38
-
-    // 顶部标题与车型
-    ctx.textAlign = 'left'
-    ctx.font = `600 12px ${fontSans}`
-    ctx.fillStyle = inkMuted
-    ctx.fillText('MATEDRIVE RECAP', padX, y)
-
-    y += 28
-    ctx.font = `700 24px ${fontSans}`
-    ctx.fillStyle = inkPrimary
-    ctx.fillText(truncateText(ctx, periodTitle, contentW), padX, y)
-
-    y += 22
-    ctx.font = `400 13px ${fontSans}`
-    ctx.fillStyle = inkSecondary
-    const vehicleLine = carSubtitle ? `${carTitle} · ${carSubtitle}` : carTitle
-    ctx.fillText(truncateText(ctx, vehicleLine, contentW), padX, y)
-
-    const drawDivider = (dy: number) => {
-      ctx.strokeStyle = hairline
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(padX, dy)
-      ctx.lineTo(padX + contentW, dy)
-      ctx.stroke()
-    }
-
-    // 区块 1：里程与足迹
-    y += 22
-    drawDivider(y)
-    y += 26
-
-    ctx.font = `400 12px ${fontSans}`
-    ctx.fillStyle = inkMuted
-    ctx.fillText(t('recap.totalDistance'), padX, y)
-
-    y += 38
-    ctx.font = `700 36px ${fontSans}`
-    ctx.fillStyle = inkPrimary
-    const distNum = formatDistance(recap.driving.totalDistanceKm, 1)
-    ctx.fillText(distNum, padX, y)
-    const distNumW = ctx.measureText(distNum).width
-    ctx.font = `500 15px ${fontSans}`
-    ctx.fillStyle = inkSecondary
-    ctx.fillText(` ${distanceUnit}`, padX + distNumW + 2, y - 2)
-
-    y += 30
-    const driveCols = [
-      { label: t('recap.tripCount'), value: String(recap.driving.tripCount) },
-      { label: t('recap.cityCount'), value: String(recap.driving.cityCount) },
-      { label: t('recap.driveDuration'), value: formatDuration(recap.driving.totalDurationMin) },
-    ]
-    const col3W = contentW / 3
-    driveCols.forEach((item, idx) => {
-      const cx = padX + idx * col3W
-      ctx.font = `400 12px ${fontSans}`
-      ctx.fillStyle = inkMuted
-      ctx.fillText(item.label, cx, y)
-      ctx.font = `600 17px ${fontSans}`
-      ctx.fillStyle = inkPrimary
-      ctx.fillText(truncateText(ctx, item.value, col3W - 8), cx, y + 22)
-    })
-    y += 36
-
-    // 最远一程
-    if (recap.driving.longestTrip) {
-      const lt = recap.driving.longestTrip
-      y += 14
-      drawRoundedRect(ctx, padX, y, contentW, 56, 12)
-      ctx.fillStyle = tint
-      ctx.fill()
-
-      ctx.font = `500 12px ${fontSans}`
-      ctx.fillStyle = inkMuted
-      ctx.fillText(
-        `${t('recap.longestTrip')} · ${formatDate(lt.startDate)}`,
-        padX + 14,
-        y + 20
+      const carDrawW = 200
+      const carDrawH = 104
+      const carSprite = await renderTintedCarCanvas(
+        modelId,
+        exteriorColor,
+        carDrawW * SCALE,
+        carDrawH * SCALE
       )
+      if (cancelled) return
 
-      let routeText = formatDistanceWithUnit(lt.distanceKm, 1)
-      if (placePrivacy === 'full') {
-        const s = lt.startAddress || t('common.origin')
-        const e = lt.endAddress || t('common.destination')
-        routeText = `${formatDistanceWithUnit(lt.distanceKm, 1)} · ${s} → ${e}`
-      } else if (placePrivacy === 'city') {
-        const s = maskCity(lt.startCity, lt.startAddress, t('tripShare.cityOrigin'))
-        const e = maskCity(lt.endCity, lt.endAddress, t('tripShare.cityDestination'))
-        routeText = `${formatDistanceWithUnit(lt.distanceKm, 1)} · ${s} → ${e}`
+      const carBlockH = carSprite ? carDrawH + 14 : 0
+
+      // 精准按实际渲染段落累加高度（温度与平均能耗同行，不重复加算），紧致均衡
+      let cardH = 446 + carBlockH
+      if (hasLongest) cardH += 64
+      if (hasTopPlaces) cardH += 54
+      if (hasUnpriced) cardH += 20
+
+      const canvas = document.createElement('canvas')
+      canvas.width = CARD_W * SCALE
+      canvas.height = cardH * SCALE
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+
+      ctx.scale(SCALE, SCALE)
+
+      const pal = getRecapTemplatePalette(template)
+      const {
+        bg,
+        barTrack,
+        inkPrimary,
+        inkSecondary,
+        inkMuted,
+        hairline,
+        green,
+        amber,
+        dashedDivider,
+      } = pal
+      const fontSans =
+        '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif'
+      const fontMono =
+        '"SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+
+      ctx.fillStyle = bg
+      ctx.fillRect(0, 0, CARD_W, cardH)
+
+      if (template === 'telemetry') {
+        const glow = ctx.createRadialGradient(CARD_W * 0.5, 90, 14, CARD_W * 0.5, 90, 230)
+        glow.addColorStop(0, 'rgba(56,189,248,0.12)')
+        glow.addColorStop(1, 'rgba(11,14,20,0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, CARD_W, 280)
       }
 
-      ctx.font = `600 14px ${fontSans}`
-      ctx.fillStyle = inkPrimary
-      ctx.fillText(truncateText(ctx, routeText, contentW - 28), padX + 14, y + 41)
-      y += 56
-    }
+      const padX = 28
+      const contentW = CARD_W - padX * 2
+      let y = 38
 
-    // 高频足迹（开启完全隐藏地点时不展示）
-    if (placePrivacy !== 'hidden' && (recap.driving.topCity || recap.charging.topPlace)) {
+      // 顶部直出主标题与车型（不印冗余模板名称）
+      ctx.textAlign = 'left'
+      ctx.font = `700 24px ${fontSans}`
+      ctx.fillStyle = inkPrimary
+      ctx.fillText(truncateText(ctx, periodTitle, contentW), padX, y)
+
       y += 22
-      const halfW = contentW / 2
-      if (recap.driving.topCity) {
-        ctx.font = `400 12px ${fontSans}`
-        ctx.fillStyle = inkMuted
-        ctx.fillText(t('recap.topCity'), padX, y)
-        ctx.font = `600 15px ${fontSans}`
-        ctx.fillStyle = inkPrimary
-        ctx.fillText(
-          truncateText(
-            ctx,
-            `${recap.driving.topCity.name} (${recap.driving.topCity.count})`,
-            halfW - 10
-          ),
-          padX,
-          y + 21
-        )
-      }
-      if (recap.charging.topPlace) {
-        const maskedChargerLabel =
-          recap.charging.topPlace.category === 'home'
-            ? t('recap.homeChargerLabel')
-            : recap.charging.topPlace.category === 'fast'
-              ? t('recap.fastChargerLabel')
-              : t('recap.acChargerLabel')
-        const chargePlaceName =
-          placePrivacy === 'full' ? recap.charging.topPlace.name : maskedChargerLabel
-        ctx.font = `400 12px ${fontSans}`
-        ctx.fillStyle = inkMuted
-        ctx.fillText(t('recap.topChargePlace'), padX + halfW, y)
-        ctx.font = `600 15px ${fontSans}`
-        ctx.fillStyle = inkPrimary
-        ctx.fillText(
-          truncateText(
-            ctx,
-            `${chargePlaceName} (${recap.charging.topPlace.count})`,
-            halfW - 4
-          ),
-          padX + halfW,
-          y + 21
-        )
-      }
-      y += 32
-    }
+      ctx.font = `400 13px ${fontSans}`
+      ctx.fillStyle = inkSecondary
+      const vehicleLine = carSubtitle ? `${carTitle} · ${carSubtitle}` : carTitle
+      ctx.fillText(truncateText(ctx, vehicleLine, contentW), padX, y)
 
-    // 区块 2：补能与费用
-    y += 18
-    drawDivider(y)
-    y += 26
+      // 2D 车辆图（居中无框融入画布，匹配当前车型与车漆）
+      if (carSprite) {
+        const carX = (CARD_W - carDrawW) / 2
+        const carY = y + 10
 
-    const chargeCols = [
-      {
-        label: t('charges.pricedCost'),
-        value:
-          recap.charging.pricedCount > 0 ? formatCurrency(recap.charging.pricedCost) : '—',
-      },
-      {
-        label: t('charges.totalEnergy'),
-        value: `${recap.charging.totalKwh.toFixed(1).replace(/\.0$/, '')} kWh`,
-      },
-      {
-        label: t('charges.avgCostPerKwh'),
-        value:
-          recap.charging.avgCostPerKwh != null
-            ? `${formatCurrency(recap.charging.avgCostPerKwh, 2)}/kWh`
-            : '—',
-      },
-    ]
-    chargeCols.forEach((item, idx) => {
-      const cx = padX + idx * col3W
+        // 暗夜模板增加极柔和棚拍环境背光，让深色车漆立体通透
+        if (template === 'telemetry') {
+          const halo = ctx.createRadialGradient(
+            CARD_W / 2,
+            carY + carDrawH * 0.52,
+            8,
+            CARD_W / 2,
+            carY + carDrawH * 0.52,
+            carDrawW * 0.58
+          )
+          halo.addColorStop(0, 'rgba(255,255,255,0.10)')
+          halo.addColorStop(1, 'rgba(255,255,255,0)')
+          ctx.fillStyle = halo
+          ctx.fillRect(carX - 24, carY - 12, carDrawW + 48, carDrawH + 24)
+        }
+
+        // 柔和羽化的 3/4 视角贴地投影（沿车轮接地轴微倾 + 径向羽化无硬边，避免悬空感）
+        ctx.save()
+        const shadowCx = CARD_W / 2 + 2
+        const shadowCy = carY + carDrawH - 15
+        const shadowRx = carDrawW * 0.41
+        ctx.translate(shadowCx, shadowCy)
+        ctx.rotate((-5.5 * Math.PI) / 180)
+        ctx.scale(1, 0.14)
+        const shadowGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, shadowRx)
+        if (template === 'telemetry') {
+          shadowGrad.addColorStop(0, 'rgba(0,0,0,0.62)')
+          shadowGrad.addColorStop(0.55, 'rgba(0,0,0,0.28)')
+          shadowGrad.addColorStop(1, 'rgba(0,0,0,0)')
+        } else {
+          shadowGrad.addColorStop(0, 'rgba(15,23,42,0.22)')
+          shadowGrad.addColorStop(0.55, 'rgba(15,23,42,0.08)')
+          shadowGrad.addColorStop(1, 'rgba(15,23,42,0)')
+        }
+        ctx.fillStyle = shadowGrad
+        ctx.beginPath()
+        ctx.arc(0, 0, shadowRx, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+
+        ctx.drawImage(carSprite, carX, carY, carDrawW, carDrawH)
+        y += carBlockH
+      }
+
+      const drawDivider = (dy: number) => {
+        ctx.save()
+        ctx.strokeStyle = hairline
+        ctx.lineWidth = 1
+        if (dashedDivider) ctx.setLineDash([4, 3])
+        ctx.beginPath()
+        ctx.moveTo(padX, dy)
+        ctx.lineTo(padX + contentW, dy)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 区块 1：里程与足迹
+      y += 16
+      drawDivider(y)
+      y += 24
+
       ctx.font = `400 12px ${fontSans}`
       ctx.fillStyle = inkMuted
-      ctx.fillText(item.label, cx, y)
-      ctx.font = `600 16px ${fontSans}`
+      ctx.fillText(t('recap.totalDistance'), padX, y)
+
+      y += 38
+      ctx.font = template === 'telemetry' ? `700 34px ${fontMono}` : `700 36px ${fontSans}`
       ctx.fillStyle = inkPrimary
-      ctx.fillText(truncateText(ctx, item.value, col3W - 6), cx, y + 22)
-    })
+      const distNum = formatDistance(recap.driving.totalDistanceKm, 1)
+      ctx.fillText(distNum, padX, y)
+      const distNumW = ctx.measureText(distNum).width
+      ctx.font = `500 15px ${fontSans}`
+      ctx.fillStyle = inkSecondary
+      ctx.fillText(` ${distanceUnit}`, padX + distNumW + 2, y - 2)
 
-    y += 40
-    // AC/DC 占比条
-    ctx.font = `400 12px ${fontSans}`
-    ctx.fillStyle = inkSecondary
-    ctx.fillText(
-      `${t('charges.acSlow')} ${recap.charging.acPct}%`,
-      padX,
-      y
-    )
-    ctx.textAlign = 'right'
-    ctx.fillText(
-      `${t('charges.dcFast')} ${recap.charging.dcPct}%`,
-      padX + contentW,
-      y
-    )
-    ctx.textAlign = 'left'
+      y += 30
+      const driveCols = [
+        { label: t('recap.tripCount'), value: String(recap.driving.tripCount) },
+        { label: t('recap.cityCount'), value: String(recap.driving.cityCount) },
+        { label: t('recap.driveDuration'), value: formatDuration(recap.driving.totalDurationMin) },
+      ]
+      const col3W = contentW / 3
+      driveCols.forEach((item, idx) => {
+        const cx = padX + idx * col3W
+        ctx.font = `400 12px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.fillText(item.label, cx, y)
+        ctx.font = template === 'telemetry' ? `600 16px ${fontMono}` : `600 17px ${fontSans}`
+        ctx.fillStyle = inkPrimary
+        ctx.fillText(truncateText(ctx, item.value, col3W - 8), cx, y + 22)
+      })
+      y += 36
 
-    y += 8
-    drawRoundedRect(ctx, padX, y, contentW, 6, 3)
-    ctx.fillStyle = tint
-    ctx.fill()
-    if (recap.charging.acPct > 0) {
-      drawRoundedRect(ctx, padX, y, (contentW * recap.charging.acPct) / 100, 6, 3)
-      ctx.fillStyle = green
-      ctx.fill()
-    }
-    if (recap.charging.dcPct > 0) {
-      const acW = (contentW * recap.charging.acPct) / 100
-      drawRoundedRect(ctx, padX + acW, y, contentW - acW, 6, 3)
-      ctx.fillStyle = amber
-      ctx.fill()
-    }
-    y += 14
+      // 最远一程（去掉深灰圆角底框，改为细分割线无框排版）
+      if (recap.driving.longestTrip) {
+        const lt = recap.driving.longestTrip
+        y += 14
+        drawDivider(y)
+        y += 20
 
-    if (hasUnpriced) {
-      y += 14
+        ctx.font = `400 12px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.fillText(
+          `${t('recap.longestTrip')} · ${formatDate(lt.startDate)}`,
+          padX,
+          y
+        )
+
+        let routeText = formatDistanceWithUnit(lt.distanceKm, 1)
+        if (placePrivacy === 'full') {
+          const s = lt.startAddress || t('common.origin')
+          const e = lt.endAddress || t('common.destination')
+          routeText = `${formatDistanceWithUnit(lt.distanceKm, 1)} · ${s} → ${e}`
+        } else if (placePrivacy === 'city') {
+          const s = maskCity(lt.startCity, lt.startAddress, t('tripShare.cityOrigin'))
+          const e = maskCity(lt.endCity, lt.endAddress, t('tripShare.cityDestination'))
+          routeText = `${formatDistanceWithUnit(lt.distanceKm, 1)} · ${s} → ${e}`
+        }
+
+        ctx.font = `600 15px ${fontSans}`
+        ctx.fillStyle = inkPrimary
+        ctx.fillText(truncateText(ctx, routeText, contentW), padX, y + 22)
+        y += 30
+      }
+
+      // 高频足迹（开启完全隐藏地点时不展示）
+      if (placePrivacy !== 'hidden' && (recap.driving.topCity || recap.charging.topPlace)) {
+        y += 22
+        const halfW = contentW / 2
+        if (recap.driving.topCity) {
+          ctx.font = `400 12px ${fontSans}`
+          ctx.fillStyle = inkMuted
+          ctx.fillText(t('recap.topCity'), padX, y)
+          ctx.font = `600 15px ${fontSans}`
+          ctx.fillStyle = inkPrimary
+          ctx.fillText(
+            truncateText(
+              ctx,
+              `${recap.driving.topCity.name} (${recap.driving.topCity.count})`,
+              halfW - 10
+            ),
+            padX,
+            y + 21
+          )
+        }
+        if (recap.charging.topPlace) {
+          const maskedChargerLabel =
+            recap.charging.topPlace.category === 'home'
+              ? t('recap.homeChargerLabel')
+              : recap.charging.topPlace.category === 'fast'
+                ? t('recap.fastChargerLabel')
+                : t('recap.acChargerLabel')
+          const chargePlaceName =
+            placePrivacy === 'full' ? recap.charging.topPlace.name : maskedChargerLabel
+          ctx.font = `400 12px ${fontSans}`
+          ctx.fillStyle = inkMuted
+          ctx.fillText(t('recap.topChargePlace'), padX + halfW, y)
+          ctx.font = `600 15px ${fontSans}`
+          ctx.fillStyle = inkPrimary
+          ctx.fillText(
+            truncateText(
+              ctx,
+              `${chargePlaceName} (${recap.charging.topPlace.count})`,
+              halfW - 4
+            ),
+            padX + halfW,
+            y + 21
+          )
+        }
+        y += 32
+      }
+
+      // 区块 2：补能与费用
+      y += 18
+      drawDivider(y)
+      y += 24
+
+      const chargeCols = [
+        {
+          label: t('charges.pricedCost'),
+          value:
+            recap.charging.pricedCount > 0 ? formatCurrency(recap.charging.pricedCost) : '—',
+        },
+        {
+          label: t('charges.totalEnergy'),
+          value: `${recap.charging.totalKwh.toFixed(1).replace(/\.0$/, '')} kWh`,
+        },
+        {
+          label: t('charges.avgCostPerKwh'),
+          value:
+            recap.charging.avgCostPerKwh != null
+              ? `${formatCurrency(recap.charging.avgCostPerKwh, 2)}/kWh`
+              : '—',
+        },
+      ]
+      chargeCols.forEach((item, idx) => {
+        const cx = padX + idx * col3W
+        ctx.font = `400 12px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.fillText(item.label, cx, y)
+        ctx.font = `600 16px ${fontSans}`
+        ctx.fillStyle = inkPrimary
+        ctx.fillText(truncateText(ctx, item.value, col3W - 6), cx, y + 22)
+      })
+
+      y += 40
+      // AC/DC 占比条
       ctx.font = `400 12px ${fontSans}`
-      ctx.fillStyle = inkMuted
+      ctx.fillStyle = inkSecondary
       ctx.fillText(
-        truncateText(
-          ctx,
-          t('charges.unpricedNote', {
-            count: recap.charging.unpricedCount,
-            kwh: recap.charging.unpricedEnergyKwh.toFixed(1),
-          }),
-          contentW
-        ),
+        `${t('charges.acSlow')} ${recap.charging.acPct}%`,
         padX,
         y
       )
-      y += 6
-    }
+      ctx.textAlign = 'right'
+      ctx.fillText(
+        `${t('charges.dcFast')} ${recap.charging.dcPct}%`,
+        padX + contentW,
+        y
+      )
+      ctx.textAlign = 'left'
 
-    // 区块 3：能耗与四季温度
-    y += 18
-    drawDivider(y)
-    y += 26
+      y += 8
+      drawRoundedRect(ctx, padX, y, contentW, 6, 3)
+      ctx.fillStyle = barTrack
+      ctx.fill()
+      if (recap.charging.acPct > 0) {
+        drawRoundedRect(ctx, padX, y, (contentW * recap.charging.acPct) / 100, 6, 3)
+        ctx.fillStyle = green
+        ctx.fill()
+      }
+      if (recap.charging.dcPct > 0) {
+        const acW = (contentW * recap.charging.acPct) / 100
+        drawRoundedRect(ctx, padX + acW, y, contentW - acW, 6, 3)
+        ctx.fillStyle = amber
+        ctx.fill()
+      }
+      y += 14
 
-    const avgEff = formatEfficiency(recap.driving.avgWhPerKm)
-    const halfW = contentW / 2
-    ctx.font = `400 12px ${fontSans}`
-    ctx.fillStyle = inkMuted
-    ctx.fillText(t('recap.avgEfficiency'), padX, y)
-    ctx.font = `600 18px ${fontSans}`
-    ctx.fillStyle = inkPrimary
-    ctx.fillText(
-      avgEff != null ? `${avgEff} ${efficiencyUnit}` : '—',
-      padX,
-      y + 23
-    )
+      if (hasUnpriced) {
+        y += 14
+        ctx.font = `400 12px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.fillText(
+          truncateText(
+            ctx,
+            t('charges.unpricedNote', {
+              count: recap.charging.unpricedCount,
+              kwh: recap.charging.unpricedEnergyKwh.toFixed(1),
+            }),
+            contentW
+          ),
+          padX,
+          y
+        )
+        y += 6
+      }
 
-    if (hasTemp) {
+      // 区块 3：能耗与四季温度
+      y += 18
+      drawDivider(y)
+      y += 24
+
+      const avgEff = formatEfficiency(recap.driving.avgWhPerKm)
+      const halfW = contentW / 2
       ctx.font = `400 12px ${fontSans}`
       ctx.fillStyle = inkMuted
-      ctx.fillText(t('recap.tempRange'), padX + halfW, y)
+      ctx.fillText(t('recap.avgEfficiency'), padX, y)
       ctx.font = `600 18px ${fontSans}`
       ctx.fillStyle = inkPrimary
       ctx.fillText(
-        `${formatTempWithUnit(recap.driving.minOutsideTemp, 0)} ~ ${formatTempWithUnit(
-          recap.driving.maxOutsideTemp,
-          0
-        )}`,
-        padX + halfW,
+        avgEff != null ? `${avgEff} ${efficiencyUnit}` : '—',
+        padX,
         y + 23
       )
+
+      if (hasTemp) {
+        ctx.font = `400 12px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.fillText(t('recap.tempRange'), padX + halfW, y)
+        ctx.font = `600 18px ${fontSans}`
+        ctx.fillStyle = inkPrimary
+        ctx.fillText(
+          `${formatTempWithUnit(recap.driving.minOutsideTemp, 0)} ~ ${formatTempWithUnit(
+            recap.driving.maxOutsideTemp,
+            0
+          )}`,
+          padX + halfW,
+          y + 23
+        )
+      }
+
+      // 底部极简水印（仅右对齐 MateDrive，不印模板名称）
+      const footerY = cardH - 22
+      drawDivider(footerY - 18)
+      ctx.font = `600 12px ${fontSans}`
+      ctx.fillStyle = inkMuted
+      ctx.textAlign = 'right'
+      ctx.fillText('MateDrive', padX + contentW, footerY)
+
+      if (cancelled) return
+      canvasRef.current = canvas
+      try {
+        setPreviewUrl(canvas.toDataURL('image/png'))
+      } catch {
+        setPreviewUrl('')
+      }
     }
 
-    // 底部极简水印
-    const footerY = cardH - 22
-    drawDivider(footerY - 18)
-    ctx.font = `600 12px ${fontSans}`
-    ctx.fillStyle = inkSecondary
-    ctx.textAlign = 'left'
-    ctx.fillText('MateDrive', padX, footerY)
-
-    ctx.font = `400 11.5px ${fontSans}`
-    ctx.fillStyle = inkMuted
-    ctx.textAlign = 'right'
-    ctx.fillText(t('recap.watermarkTag'), padX + contentW, footerY)
-
-    canvasRef.current = canvas
-    let nextUrl = ''
-    try {
-      nextUrl = canvas.toDataURL('image/png')
-    } catch {
-      nextUrl = ''
+    void renderRecapPoster()
+    return () => {
+      cancelled = true
     }
-    const rafId = requestAnimationFrame(() => {
-      setPreviewUrl(nextUrl)
-    })
-    return () => cancelAnimationFrame(rafId)
   }, [
     open,
+    template,
     placePrivacy,
     recap,
     periodTitle,
     carTitle,
     carSubtitle,
+    modelId,
+    exteriorColor,
     t,
     distanceUnit,
     efficiencyUnit,
@@ -549,7 +784,54 @@ export default function RecapShareModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-5 pb-5 pt-4">
+        <div className="no-scrollbar overflow-y-auto px-4 pb-5 pt-3.5 sm:px-5">
+          {/* 4 套风格模板平滑切换器（左右边距对称居中） */}
+          <div
+            className="relative mb-3.5 grid w-full grid-cols-4 rounded-xl p-1"
+            style={{ background: 'var(--surface-tint)' }}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-[8px] shadow-sm transition-transform duration-200"
+              style={{
+                width: 'calc((100% - 8px) / 4)',
+                background: 'var(--canvas-bg)',
+                transform: `translateX(${
+                  template === 'flight'
+                    ? 0
+                    : template === 'gallery'
+                      ? 100
+                      : template === 'telemetry'
+                        ? 200
+                        : 300
+                }%)`,
+                transitionTimingFunction: 'var(--ease-out-expo)',
+              }}
+            />
+            {(
+              [
+                ['flight', 'shareTemplate.flight'],
+                ['gallery', 'shareTemplate.gallery'],
+                ['telemetry', 'shareTemplate.telemetry'],
+                ['journal', 'shareTemplate.journal'],
+              ] as const
+            ).map(([key, labelKey]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={(e) => {
+                  if (e.detail > 0) e.currentTarget.blur()
+                  setTemplate(key)
+                }}
+                className={`relative z-10 min-h-[32px] whitespace-nowrap rounded-[8px] px-1.5 text-center text-[12px] leading-none transition-colors focus:outline-none ${
+                  template === key ? 'font-medium ink-primary' : 'ink-muted'
+                }`}
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+
           <div className="mx-auto w-full max-w-[300px]">
             <div
               className="overflow-hidden rounded-2xl"
@@ -576,45 +858,81 @@ export default function RecapShareModal({
             </p>
           </div>
 
-          {/* 地点脱敏隐私开关 */}
-          <div className="mt-4 py-3 hairline-t hairline-b">
-            <label className="flex cursor-pointer items-center justify-between gap-3">
+          {/* 地点脱敏隐私开关（与标题行精准对齐）+ 平滑滑动分段器 */}
+          <div className="mt-4 hairline-t hairline-b">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={addressMasked}
+              onClick={() => setPlacePrivacy(addressMasked ? 'full' : 'city')}
+              className="flex w-full items-start justify-between gap-4 py-3 text-left transition-opacity focus:outline-none active:opacity-80"
+            >
               <div className="min-w-0">
-                <div className="text-[15px] font-medium ink-primary">
+                <div className="text-[15px] font-medium leading-[22px] ink-primary">
                   {t('recap.maskPlaces')}
                 </div>
                 <div className="mt-0.5 text-[13px] ink-muted">
                   {t('recap.maskPlacesDesc')}
                 </div>
               </div>
-              <input
-                type="checkbox"
-                checked={addressMasked}
-                onChange={(e) => setPlacePrivacy(e.target.checked ? 'city' : 'full')}
-                className="h-5 w-5 shrink-0 accent-[var(--ink-primary)]"
-              />
-            </label>
+              <span
+                aria-hidden="true"
+                className="relative mt-[1px] inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200"
+                style={{
+                  background: addressMasked ? 'var(--accent-green)' : 'var(--surface-tint)',
+                }}
+              >
+                <span
+                  className="block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform duration-200"
+                  style={{
+                    transform: addressMasked ? 'translateX(16px)' : 'translateX(0px)',
+                  }}
+                />
+              </span>
+            </button>
 
             {addressMasked ? (
-              <div className="mt-2.5 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPlacePrivacy('city')}
-                  className={`min-h-[34px] rounded-full px-3 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                    placePrivacy === 'city' ? 'btn-primary' : 'btn-secondary'
-                  }`}
+              <div className="pb-3">
+                <div
+                  className="relative grid w-full grid-cols-2 rounded-xl p-[3px]"
+                  style={{ background: 'var(--surface-tint)' }}
                 >
-                  {t('tripShare.addressCityOnly')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlacePrivacy('hidden')}
-                  className={`min-h-[34px] rounded-full px-3 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                    placePrivacy === 'hidden' ? 'btn-primary' : 'btn-secondary'
-                  }`}
-                >
-                  {t('tripShare.addressHideAll')}
-                </button>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-[3px] left-[3px] top-[3px] rounded-[9px] shadow-sm transition-transform duration-200"
+                    style={{
+                      width: 'calc(50% - 3px)',
+                      background: 'var(--accent-green)',
+                      transform:
+                        placePrivacy === 'hidden' ? 'translateX(100%)' : 'translateX(0%)',
+                      transitionTimingFunction: 'var(--ease-out-expo)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      if (e.detail > 0) e.currentTarget.blur()
+                      setPlacePrivacy('city')
+                    }}
+                    className={`relative z-10 min-h-[30px] rounded-[9px] px-3 text-[13px] transition-colors focus:outline-none ${
+                      placePrivacy === 'city' ? 'font-medium text-white' : 'ink-secondary'
+                    }`}
+                  >
+                    {t('tripShare.addressCityOnly')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      if (e.detail > 0) e.currentTarget.blur()
+                      setPlacePrivacy('hidden')
+                    }}
+                    className={`relative z-10 min-h-[30px] rounded-[9px] px-3 text-[13px] transition-colors focus:outline-none ${
+                      placePrivacy === 'hidden' ? 'font-medium text-white' : 'ink-secondary'
+                    }`}
+                  >
+                    {t('tripShare.addressHideAll')}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

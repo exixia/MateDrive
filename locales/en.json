@@ -345,6 +345,11 @@
   "tripShare.shareAction": "Share Card",
   "tripShare.saveAction": "Save PNG",
   "tripShare.savedHint": "HD PNG download started",
+  "shareTemplate.gallery": "Pure Gallery",
+  "shareTemplate.telemetry": "Dark Telemetry",
+  "shareTemplate.journal": "Minimal Journal",
+  "shareTemplate.flight": "Flight Poster",
+  "tripShare.profileLabel": "Trip Profile",
 
   "recap.entryLabel": "Recap",
   "recap.title": "Driving Recap",

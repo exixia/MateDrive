@@ -404,6 +404,8 @@ export default function RecapPage() {
               periodTitle={periodTitle}
               carTitle={carTitle}
               carSubtitle={carSubtitle}
+              modelId={modelId}
+              exteriorColor={car?.exterior_color ?? null}
             />
           </>
         )}

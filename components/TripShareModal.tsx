@@ -24,15 +24,131 @@ interface TripShareModalProps {
 }
 
 type AddressPrivacyMode = 'city' | 'hidden' | 'full'
+type ShareCardTemplate = 'gallery' | 'telemetry' | 'journal' | 'flight'
+
+interface TemplatePalette {
+  bg: string
+  inkPrimary: string
+  inkSecondary: string
+  inkMuted: string
+  hairline: string
+  routeColor: string
+  routeGlow: string
+  accentGreen: string
+  accentRed: string
+  pinHalo: string
+  isDark: boolean
+  dashedDivider: boolean
+}
+
+function getTripTemplatePalette(template: ShareCardTemplate): TemplatePalette {
+  if (template === 'telemetry') {
+    return {
+      bg: '#0B0E14',
+      inkPrimary: '#F3F6FA',
+      inkSecondary: '#9CA7B8',
+      inkMuted: '#647084',
+      hairline: 'rgba(255,255,255,0.10)',
+      routeColor: '#38BDF8',
+      routeGlow: 'rgba(56,189,248,0.28)',
+      accentGreen: '#34D399',
+      accentRed: '#F87171',
+      pinHalo: '#0B0E14',
+      isDark: true,
+      dashedDivider: false,
+    }
+  }
+  if (template === 'journal') {
+    return {
+      bg: '#F6F3EC',
+      inkPrimary: '#1C1917',
+      inkSecondary: '#57534E',
+      inkMuted: '#8C857B',
+      hairline: 'rgba(28,25,23,0.14)',
+      routeColor: '#D97706',
+      routeGlow: 'rgba(217,119,6,0.18)',
+      accentGreen: '#16A34A',
+      accentRed: '#DC2626',
+      pinHalo: '#F6F3EC',
+      isDark: false,
+      dashedDivider: true,
+    }
+  }
+  return {
+    bg: '#F9FAFB',
+    inkPrimary: '#111318',
+    inkSecondary: '#586070',
+    inkMuted: '#8A93A2',
+    hairline: 'rgba(17,19,24,0.08)',
+    routeColor: '#2563EB',
+    routeGlow: 'rgba(37,99,235,0.18)',
+    accentGreen: '#10B981',
+    accentRed: '#EF4444',
+    pinHalo: '#FFFFFF',
+    isDark: false,
+    dashedDivider: false,
+  }
+}
 
 interface GeoPoint {
   lat: number
   lng: number
 }
 
+function smoothSeries(arr: number[]): number[] {
+  if (arr.length < 3) return arr
+  return arr.map((v, i) => {
+    if (i === 0 || i === arr.length - 1) return v
+    return (arr[i - 1] + v * 2 + arr[i + 1]) / 4
+  })
+}
+
+function extractProfileValues(
+  positions: Position[]
+): { mode: 'elevation' | 'speed' | 'battery'; values: number[] } | null {
+  const pick = (fn: (p: Position) => unknown): number[] => {
+    const out: number[] = []
+    for (const p of positions) {
+      const v = Number(fn(p))
+      if (Number.isFinite(v)) out.push(v)
+    }
+    return out
+  }
+
+  const downsample = (arr: number[], maxPts = 48): number[] => {
+    if (arr.length <= maxPts) return arr
+    const res: number[] = []
+    const step = (arr.length - 1) / (maxPts - 1)
+    for (let i = 0; i < maxPts; i += 1) {
+      res.push(arr[Math.round(i * step)])
+    }
+    return res
+  }
+
+  // 若海拔起伏明显（>= 15m）则展示平滑海拔剖面；平原路段自动切换为平滑速度走势，避免整段平直
+  const elev = pick((p) => p.elevation)
+  if (elev.length >= 2) {
+    const elevSpan = Math.max(...elev) - Math.min(...elev)
+    if (elevSpan >= 15) {
+      return { mode: 'elevation', values: smoothSeries(downsample(elev)) }
+    }
+  }
+  const spd = pick((p) => p.speed)
+  if (spd.length >= 2 && Math.max(...spd) - Math.min(...spd) >= 3) {
+    return { mode: 'speed', values: smoothSeries(downsample(spd)) }
+  }
+  if (elev.length >= 2) {
+    return { mode: 'elevation', values: smoothSeries(downsample(elev)) }
+  }
+  const soc = pick((p) => p.battery_level)
+  if (soc.length >= 2) return { mode: 'battery', values: downsample(soc) }
+  return null
+}
+
 const CARD_W = 360
-const CARD_H = 468
-const SCALE = 3 // 3x Retina (1080 × 1404)
+const CARD_H = 480
+const FLIGHT_CARD_H = 508
+const SCALE = 3 // 3x Retina (1080px wide)
 
 function extractGeoPoints(positions: Position[], trip: Trip): GeoPoint[] {
   const pts: GeoPoint[] = []
@@ -191,6 +307,103 @@ async function drawMapBasemap(
   return drewAny
 }
 
+function PrivacyToggle({
+  checked,
+  onChange,
+  label,
+  description,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  label: string
+  description: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-start justify-between gap-4 py-3 text-left transition-opacity focus:outline-none active:opacity-80"
+    >
+      <div className="min-w-0">
+        <div className="text-[15px] font-medium leading-[22px] ink-primary">{label}</div>
+        <div className="mt-0.5 text-[13px] ink-muted">{description}</div>
+      </div>
+      <span
+        aria-hidden="true"
+        className="relative mt-[1px] inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200"
+        style={{
+          background: checked ? 'var(--accent-green)' : 'var(--surface-tint)',
+        }}
+      >
+        <span
+          className="block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform duration-200"
+          style={{
+            transform: checked ? 'translateX(16px)' : 'translateX(0px)',
+          }}
+        />
+      </span>
+    </button>
+  )
+}
+
+function SlidingSegment({
+  leftLabel,
+  rightLabel,
+  isRight,
+  onSelectLeft,
+  onSelectRight,
+}: {
+  leftLabel: string
+  rightLabel: string
+  isRight: boolean
+  onSelectLeft: () => void
+  onSelectRight: () => void
+}) {
+  return (
+    <div
+      className="relative grid w-full grid-cols-2 rounded-xl p-[3px]"
+      style={{ background: 'var(--surface-tint)' }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-[3px] left-[3px] top-[3px] rounded-[9px] shadow-sm transition-transform duration-200"
+        style={{
+          width: 'calc(50% - 3px)',
+          background: 'var(--accent-green)',
+          transform: isRight ? 'translateX(100%)' : 'translateX(0%)',
+          transitionTimingFunction: 'var(--ease-out-expo)',
+        }}
+      />
+      <button
+        type="button"
+        onClick={(e) => {
+          if (e.detail > 0) e.currentTarget.blur()
+          onSelectLeft()
+        }}
+        className={`relative z-10 min-h-[30px] rounded-[9px] px-3 text-[13px] transition-colors focus:outline-none ${
+          !isRight ? 'font-medium text-white' : 'ink-secondary'
+        }`}
+      >
+        {leftLabel}
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          if (e.detail > 0) e.currentTarget.blur()
+          onSelectRight()
+        }}
+        className={`relative z-10 min-h-[30px] rounded-[9px] px-3 text-[13px] transition-colors focus:outline-none ${
+          isRight ? 'font-medium text-white' : 'ink-secondary'
+        }`}
+      >
+        {rightLabel}
+      </button>
+    </div>
+  )
+}
+
 export default function TripShareModal({
   open,
   onClose,
@@ -207,6 +420,7 @@ export default function TripShareModal({
 }: TripShareModalProps) {
   const { t, units } = usePreferences()
   const tileProvider: 'amap' | 'osm' = units.mapProvider === 'amap' ? 'amap' : 'osm'
+  const [template, setTemplate] = useState<ShareCardTemplate>('flight')
   const [hideBasemap, setHideBasemap] = useState(true)
   const [addressPrivacy, setAddressPrivacy] = useState<AddressPrivacyMode>('city')
   const [hideDateTime, setHideDateTime] = useState(false)
@@ -243,43 +457,426 @@ export default function TripShareModal({
 
     async function renderCard() {
       setRendering(true)
+      const cardHeight = template === 'flight' ? FLIGHT_CARD_H : CARD_H
       const canvas = document.createElement('canvas')
       canvas.width = CARD_W * SCALE
-      canvas.height = CARD_H * SCALE
+      canvas.height = cardHeight * SCALE
       const ctx = canvas.getContext('2d')
       if (!ctx) return
 
       ctx.scale(SCALE, SCALE)
 
-      const isDark = document.documentElement.classList.contains('dark')
-      const bg = isDark ? '#111318' : '#F7F8FA'
-      const mapBg = isDark ? '#181B22' : '#ECEFF4'
-      const inkPrimary = isDark ? '#F5F6F8' : '#111318'
-      const inkSecondary = isDark ? '#A6AEBC' : '#586070'
-      const inkMuted = isDark ? '#707887' : '#8A93A2'
-      const hairline = isDark ? 'rgba(255,255,255,0.09)' : 'rgba(17,19,24,0.08)'
-      const routeColor = isDark ? '#60A5FA' : '#2563EB'
-      const routeGlow = isDark ? 'rgba(96,165,250,0.28)' : 'rgba(37,99,235,0.22)'
       const fontSans =
         '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif'
+      const fontMono =
+        '"SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+
+      // 第 4 套专属模板：航旅海报（去壳留魂 — 纯净航空级双列起止 + 绿蓝渐变航线轨迹 + 轻量走势剖面）
+      if (template === 'flight') {
+        const bg = '#FFFFFF'
+        const inkPrimary = '#0F172A'
+        const inkSecondary = '#475569'
+        const inkMuted = '#94A3B8'
+        const hairline = 'rgba(15,23,42,0.08)'
+        const sky = '#2563EB'
+        const emerald = '#10B981'
+
+        ctx.fillStyle = bg
+        ctx.fillRect(0, 0, CARD_W, cardHeight)
+
+        const padX = 26
+        const contentW = CARD_W - padX * 2
+
+        const drawHairline = (ry: number) => {
+          ctx.strokeStyle = hairline
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.moveTo(padX, ry)
+          ctx.lineTo(padX + contentW, ry)
+          ctx.stroke()
+        }
+
+        // 1. 顶部轻量眉标（仅在未隐藏时间时显示日期，右侧显示时长，不印模板名）+ 双列起止对齐
+        ctx.font = `600 11px ${fontMono}`
+        ctx.fillStyle = inkMuted
+        ctx.textAlign = 'left'
+        if (!hideDateTime) {
+          ctx.fillText(startDay, padX, 28)
+        }
+        ctx.textAlign = 'right'
+        ctx.fillStyle = sky
+        ctx.fillText(durationText, padX + contentW, 28)
+
+        let headerBottomY = 48
+        if (addressPrivacy !== 'hidden') {
+          const startLabel =
+            addressPrivacy === 'full'
+              ? trip.start_address || t('common.origin')
+              : desensitizeCityLabel(trip.start_city, trip.start_address, t('tripShare.cityOrigin'))
+          const endLabel =
+            addressPrivacy === 'full'
+              ? trip.end_address || t('common.destination')
+              : desensitizeCityLabel(
+                  trip.end_city,
+                  trip.end_address,
+                  t('tripShare.cityDestination')
+                )
+
+          const colW = (contentW - 44) / 2
+          ctx.font = `700 18px ${fontSans}`
+          ctx.fillStyle = inkPrimary
+          ctx.textAlign = 'left'
+          ctx.fillText(truncateText(ctx, startLabel, colW), padX, 58)
+
+          ctx.textAlign = 'right'
+          ctx.fillText(truncateText(ctx, endLabel, colW), padX + contentW, 58)
+
+          // 中央轻量航向线 + 箭头
+          const lineY = 53
+          const lineStart = padX + colW + 8
+          const lineEnd = padX + contentW - colW - 8
+          ctx.strokeStyle = 'rgba(37,99,235,0.35)'
+          ctx.lineWidth = 1.4
+          ctx.beginPath()
+          ctx.moveTo(lineStart, lineY)
+          ctx.lineTo(lineEnd, lineY)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(lineEnd - 4, lineY - 3)
+          ctx.lineTo(lineEnd, lineY)
+          ctx.lineTo(lineEnd - 4, lineY + 3)
+          ctx.stroke()
+
+          if (!hideDateTime) {
+            ctx.font = `500 12.5px ${fontMono}`
+            ctx.fillStyle = inkSecondary
+            ctx.textAlign = 'left'
+            ctx.fillText(startClock, padX, 76)
+            ctx.textAlign = 'right'
+            ctx.fillText(endTimeText, padX + contentW, 76)
+            headerBottomY = 90
+          } else {
+            headerBottomY = 74
+          }
+        } else {
+          // 完全隐藏地点时，顶部突出主里程与（未隐藏时）起止时刻
+          ctx.font = `700 26px ${fontSans}`
+          ctx.fillStyle = inkPrimary
+          ctx.textAlign = 'left'
+          ctx.fillText(distanceDisplay, padX, 64)
+          if (!hideDateTime) {
+            ctx.font = `500 12.5px ${fontMono}`
+            ctx.fillStyle = inkSecondary
+            ctx.fillText(`${startClock} – ${endTimeText}`, padX, 82)
+            headerBottomY = 94
+          } else {
+            headerBottomY = 78
+          }
+        }
+
+        // 2. 中段纯净轨迹图（绿→蓝航空渐变航线）
+        const mapX = hideBasemap ? 24 : 20
+        const mapY = headerBottomY + 4
+        const mapW = hideBasemap ? CARD_W - 48 : CARD_W - 40
+        const mapH = 166
+
+        ctx.save()
+        if (!hideBasemap) {
+          drawRoundedRect(ctx, mapX, mapY, mapW, mapH, 16)
+          ctx.clip()
+        }
+
+        if (geoPoints.length >= 2) {
+          const projectedGeo =
+            !hideBasemap && tileProvider === 'amap'
+              ? geoPoints.map((p) => {
+                  const [gcjLng, gcjLat] = wgs84ToGcj02(p.lat, p.lng)
+                  return { lat: gcjLat, lng: gcjLng }
+                })
+              : geoPoints
+
+          const mercPts = projectedGeo.map((p) => ({
+            x: lngToMercatorX(p.lng),
+            y: latToMercatorY(p.lat),
+          }))
+          const minX = Math.min(...mercPts.map((p) => p.x))
+          const maxX = Math.max(...mercPts.map((p) => p.x))
+          const minY = Math.min(...mercPts.map((p) => p.y))
+          const maxY = Math.max(...mercPts.map((p) => p.y))
+          const centerX = (minX + maxX) / 2
+          const centerY = (minY + maxY) / 2
+          const spanX = Math.max(maxX - minX, 1e-6)
+          const spanY = Math.max(maxY - minY, 1e-6)
+          const innerW = mapW - 52
+          const innerH = mapH - 44
+
+          let projectPoint: (pt: { x: number; y: number }) => { px: number; py: number }
+          if (!hideBasemap) {
+            const rawZoomX = Math.log2(innerW / (spanX * 256))
+            const rawZoomY = Math.log2(innerH / (spanY * 256))
+            const zoom = Math.max(3, Math.min(16, Math.floor(Math.min(rawZoomX, rawZoomY))))
+            const worldSize = 256 * Math.pow(2, zoom)
+
+            await drawMapBasemap(
+              ctx,
+              mapX,
+              mapY,
+              mapW,
+              mapH,
+              centerX,
+              centerY,
+              zoom,
+              tileProvider,
+              false
+            )
+            if (cancelled) return
+
+            ctx.fillStyle = 'rgba(255,255,255,0.18)'
+            ctx.fillRect(mapX, mapY, mapW, mapH)
+
+            projectPoint = (pt) => ({
+              px: mapX + mapW / 2 + (pt.x - centerX) * worldSize,
+              py: mapY + mapH / 2 + (pt.y - centerY) * worldSize,
+            })
+          } else {
+            const scale = Math.min(innerW / spanX, innerH / spanY)
+            projectPoint = (pt) => ({
+              px: mapX + mapW / 2 + (pt.x - centerX) * scale,
+              py: mapY + mapH / 2 + (pt.y - centerY) * scale,
+            })
+          }
+
+          const screenPts = mercPts.map(projectPoint)
+          const first = screenPts[0]
+          const last = screenPts[screenPts.length - 1]
+          const grad = ctx.createLinearGradient(first.px, first.py, last.px, last.py)
+          grad.addColorStop(0, emerald)
+          grad.addColorStop(1, sky)
+
+          ctx.beginPath()
+          screenPts.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.px, p.py)
+            else ctx.lineTo(p.px, p.py)
+          })
+          ctx.strokeStyle = 'rgba(37,99,235,0.16)'
+          ctx.lineWidth = 7
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+          ctx.stroke()
+
+          ctx.beginPath()
+          screenPts.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.px, p.py)
+            else ctx.lineTo(p.px, p.py)
+          })
+          ctx.strokeStyle = grad
+          ctx.lineWidth = 2.6
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+          ctx.stroke()
+
+          const drawPin = (x: number, y: number, color: string) => {
+            ctx.beginPath()
+            ctx.arc(x, y, 5.5, 0, Math.PI * 2)
+            ctx.fillStyle = '#FFFFFF'
+            ctx.fill()
+            ctx.beginPath()
+            ctx.arc(x, y, 3.6, 0, Math.PI * 2)
+            ctx.fillStyle = color
+            ctx.fill()
+          }
+          drawPin(first.px, first.py, emerald)
+          drawPin(last.px, last.py, sky)
+        }
+        ctx.restore()
+
+        // 3. 轻量走势剖面（类似 Flight Profile：海拔优先，回退速度或电量）
+        const profileTop = mapY + mapH + 14
+        drawHairline(profileTop)
+
+        const profile = extractProfileValues(positions)
+        const profileLabelY = profileTop + 18
+        ctx.font = `500 11.5px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.textAlign = 'left'
+        ctx.fillText(t('tripShare.profileLabel'), padX, profileLabelY)
+
+        if (profile && profile.values.length >= 2) {
+          // 区间自适应缩放：取 5%–95% 分位做上下界参考，避免单点极端毛刺压扁整条走势
+          const sorted = [...profile.values].sort((a, b) => a - b)
+          const qLo = sorted[Math.floor((sorted.length - 1) * 0.03)]
+          const qHi = sorted[Math.ceil((sorted.length - 1) * 0.97)]
+          const rawSpan = Math.max(qHi - qLo, 0.5)
+          const minV = qLo - rawSpan * 0.08
+          const maxV = qHi + rawSpan * 0.08
+          const spanV = Math.max(maxV - minV, 0.5)
+
+          const pLeft = padX + 4
+          const pRight = padX + contentW - 4
+          const pTop = profileLabelY + 9
+          const pBot = profileLabelY + 45
+
+          const pts = profile.values.map((v, i) => {
+            const clamped = Math.max(minV, Math.min(maxV, v))
+            return {
+              x: pLeft + (i / (profile.values.length - 1)) * (pRight - pLeft),
+              y: pBot - ((clamped - minV) / spanV) * (pBot - pTop),
+            }
+          })
+
+          // 柔和填充
+          const areaGrad = ctx.createLinearGradient(0, pTop, 0, pBot)
+          areaGrad.addColorStop(0, 'rgba(37,99,235,0.14)')
+          areaGrad.addColorStop(1, 'rgba(37,99,235,0.01)')
+          ctx.beginPath()
+          pts.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.x, p.y)
+            else ctx.lineTo(p.x, p.y)
+          })
+          ctx.lineTo(pts[pts.length - 1].x, pBot)
+          ctx.lineTo(pts[0].x, pBot)
+          ctx.closePath()
+          ctx.fillStyle = areaGrad
+          ctx.fill()
+
+          // 剖面折线
+          const lineGrad = ctx.createLinearGradient(pLeft, 0, pRight, 0)
+          lineGrad.addColorStop(0, emerald)
+          lineGrad.addColorStop(1, sky)
+          ctx.beginPath()
+          pts.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.x, p.y)
+            else ctx.lineTo(p.x, p.y)
+          })
+          ctx.strokeStyle = lineGrad
+          ctx.lineWidth = 1.8
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+          ctx.stroke()
+
+          // 首尾微圆点
+          ctx.beginPath()
+          ctx.arc(pts[0].x, pts[0].y, 2.8, 0, Math.PI * 2)
+          ctx.fillStyle = emerald
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(pts[pts.length - 1].x, pts[pts.length - 1].y, 2.8, 0, Math.PI * 2)
+          ctx.fillStyle = sky
+          ctx.fill()
+        }
+
+        // 4. 底部核心四项数据栏 + MateDrive 轻量标识
+        const statsTop = profileTop + 74
+        drawHairline(statsTop)
+
+        const metrics: Array<{ label: string; value: string }> = [
+          { label: t('tripDetail.distance'), value: distanceDisplay },
+          { label: t('tripDetail.duration'), value: durationText },
+          { label: t('tripDetail.avgEfficiency'), value: efficiencyDisplay },
+          { label: t('tripShare.socLabel'), value: socText },
+        ]
+        const colW = contentW / 2
+        metrics.forEach((metric, idx) => {
+          const col = idx % 2
+          const row = Math.floor(idx / 2)
+          const mx = padX + col * colW
+          const my = statsTop + 22 + row * 46
+
+          ctx.font = `400 11.5px ${fontSans}`
+          ctx.fillStyle = inkMuted
+          ctx.textAlign = 'left'
+          ctx.fillText(metric.label, mx, my)
+
+          ctx.font = `600 17.5px ${fontSans}`
+          ctx.fillStyle = inkPrimary
+          ctx.fillText(truncateText(ctx, metric.value, colW - 8), mx, my + 21)
+        })
+
+        const footerY = cardHeight - 22
+        drawHairline(footerY - 18)
+        ctx.font = `600 11.5px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.textAlign = 'right'
+        ctx.fillText('MateDrive', padX + contentW, footerY)
+
+        if (cancelled) return
+        canvasRef.current = canvas
+        try {
+          setPreviewUrl(canvas.toDataURL('image/png'))
+        } catch {
+          setPreviewUrl('')
+        }
+        setRendering(false)
+        return
+      }
+
+      const pal = getTripTemplatePalette(template)
+      const {
+        bg,
+        inkPrimary,
+        inkSecondary,
+        inkMuted,
+        hairline,
+        routeColor,
+        routeGlow,
+        accentGreen,
+        accentRed,
+        pinHalo,
+        isDark,
+        dashedDivider,
+      } = pal
+
+      const drawRule = (rx: number, ry: number, rw: number) => {
+        ctx.save()
+        ctx.strokeStyle = hairline
+        ctx.lineWidth = 1
+        if (dashedDivider) ctx.setLineDash([4, 3])
+        ctx.beginPath()
+        ctx.moveTo(rx, ry)
+        ctx.lineTo(rx + rw, ry)
+        ctx.stroke()
+        ctx.restore()
+      }
 
       // 卡片纯色画布背景
       ctx.fillStyle = bg
       ctx.fillRect(0, 0, CARD_W, CARD_H)
 
-      // 1. 轨迹图区域
-      const mapX = 20
-      const mapY = 20
-      const mapW = CARD_W - 40
-      const mapH = 204
-      const mapRadius = 18
+      // 暗夜遥测顶部极淡微光 / 极简纪事顶部编号栏
+      if (template === 'telemetry') {
+        const glow = ctx.createRadialGradient(CARD_W * 0.5, 40, 10, CARD_W * 0.5, 40, 220)
+        glow.addColorStop(0, 'rgba(56,189,248,0.10)')
+        glow.addColorStop(1, 'rgba(11,14,20,0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, CARD_W, 240)
+      }
+
+      const contentX = 26
+      const contentW = CARD_W - 52
+
+      // 极简纪事顶部票据编号（不印模板名）
+      let topOffset = 18
+      if (template === 'journal') {
+        ctx.font = `500 11px ${fontMono}`
+        ctx.fillStyle = inkMuted
+        ctx.textAlign = 'left'
+        ctx.fillText(`#${tripId}`, contentX, 28)
+        drawRule(contentX, 38, contentW)
+        topOffset = 48
+      }
+
+      // 1. 轨迹图区域（隐藏底图时完全无框融入画布留白；显示底图时柔和裁切瓦片）
+      const mapX = hideBasemap ? 24 : 20
+      const mapY = topOffset
+      const mapW = hideBasemap ? CARD_W - 48 : CARD_W - 40
+      const mapH = template === 'journal' ? 174 : 196
+      const mapRadius = 16
 
       ctx.save()
-      drawRoundedRect(ctx, mapX, mapY, mapW, mapH, mapRadius)
-      ctx.clip()
-
-      ctx.fillStyle = mapBg
-      ctx.fillRect(mapX, mapY, mapW, mapH)
+      if (!hideBasemap) {
+        drawRoundedRect(ctx, mapX, mapY, mapW, mapH, mapRadius)
+        ctx.clip()
+      }
 
       if (geoPoints.length >= 2) {
         // 跟随用户所选地图引擎：使用高德底图时转换至 GCJ-02 坐标系，保证轨迹与路网 0 漂移贴合
@@ -304,8 +901,8 @@ export default function TripShareModal({
         const spanX = Math.max(maxX - minX, 1e-6)
         const spanY = Math.max(maxY - minY, 1e-6)
 
-        const padX = 32
-        const padY = 28
+        const padX = 28
+        const padY = 26
         const innerW = mapW - padX * 2
         const innerH = mapH - padY * 2
 
@@ -332,8 +929,8 @@ export default function TripShareModal({
           )
           if (cancelled) return
 
-          // 轻微边缘柔光，让底图与极简画廊风融合
-          ctx.fillStyle = isDark ? 'rgba(17,19,24,0.16)' : 'rgba(247,248,250,0.12)'
+          // 轻微柔和罩层，让底图与极简模板色调统一
+          ctx.fillStyle = isDark ? 'rgba(11,14,20,0.18)' : 'rgba(249,250,251,0.12)'
           ctx.fillRect(mapX, mapY, mapW, mapH)
 
           projectPoint = (pt) => ({
@@ -357,7 +954,7 @@ export default function TripShareModal({
           else ctx.lineTo(p.px, p.py)
         })
         ctx.strokeStyle = routeGlow
-        ctx.lineWidth = 8
+        ctx.lineWidth = template === 'telemetry' ? 9 : 7
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.stroke()
@@ -369,7 +966,7 @@ export default function TripShareModal({
           else ctx.lineTo(p.px, p.py)
         })
         ctx.strokeStyle = routeColor
-        ctx.lineWidth = 3
+        ctx.lineWidth = 2.8
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.stroke()
@@ -380,23 +977,21 @@ export default function TripShareModal({
         const drawPin = (x: number, y: number, color: string) => {
           ctx.beginPath()
           ctx.arc(x, y, 5.5, 0, Math.PI * 2)
-          ctx.fillStyle = isDark ? '#111318' : '#FFFFFF'
+          ctx.fillStyle = pinHalo
           ctx.fill()
           ctx.beginPath()
-          ctx.arc(x, y, 3.8, 0, Math.PI * 2)
+          ctx.arc(x, y, 3.7, 0, Math.PI * 2)
           ctx.fillStyle = color
           ctx.fill()
         }
-        drawPin(first.px, first.py, '#22C55E')
-        drawPin(last.px, last.py, '#EF4444')
+        drawPin(first.px, first.py, accentGreen)
+        drawPin(last.px, last.py, accentRed)
       }
 
       ctx.restore()
 
-      // 2. 起止地点 & 时间行
-      let cursorY = mapY + mapH + 26
-      const contentX = 24
-      const contentW = CARD_W - 48
+      // 2. 起止地点 & 时间行（隐藏日期时间时不再重复显示时长，保持留白干净）
+      let cursorY = mapY + mapH + 24
 
       if (addressPrivacy !== 'hidden') {
         const startLabel =
@@ -417,7 +1012,7 @@ export default function TripShareModal({
         // 起点
         ctx.beginPath()
         ctx.arc(contentX + 4, cursorY - 5, 3.2, 0, Math.PI * 2)
-        ctx.fillStyle = '#22C55E'
+        ctx.fillStyle = accentGreen
         ctx.fill()
 
         ctx.fillStyle = inkPrimary
@@ -437,33 +1032,25 @@ export default function TripShareModal({
           endTextStart,
           cursorY
         )
-
-        cursorY += 20
       } else {
         ctx.font = `600 16px ${fontSans}`
         ctx.fillStyle = inkPrimary
         ctx.textAlign = 'left'
         ctx.fillText(t('tripShare.privateTitle'), contentX, cursorY)
-        cursorY += 20
       }
 
-      // 日期时间行（开启隐私隐藏时仅展示行驶时长）
-      ctx.font = `400 12.5px ${fontSans}`
-      ctx.fillStyle = inkMuted
-      ctx.textAlign = 'left'
-      const timeLine = hideDateTime
-        ? t('tripShare.durationOnly', { duration: durationText })
-        : `${startDay} · ${startClock} – ${endTimeText}`
-      ctx.fillText(truncateText(ctx, timeLine, contentW), contentX, cursorY)
+      if (!hideDateTime) {
+        cursorY += 20
+        ctx.font = template === 'telemetry' ? `400 12px ${fontMono}` : `400 12.5px ${fontSans}`
+        ctx.fillStyle = inkMuted
+        ctx.textAlign = 'left'
+        const timeLine = `${startDay} · ${startClock} – ${endTimeText}`
+        ctx.fillText(truncateText(ctx, timeLine, contentW), contentX, cursorY)
+      }
 
       // 细分割线
       cursorY += 18
-      ctx.strokeStyle = hairline
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(contentX, cursorY)
-      ctx.lineTo(contentX + contentW, cursorY)
-      ctx.stroke()
+      drawRule(contentX, cursorY, contentW)
 
       // 3. 四项核心指标（2x2 极简网格）
       const metrics: Array<{ label: string; value: string }> = [
@@ -473,41 +1060,33 @@ export default function TripShareModal({
         { label: t('tripShare.socLabel'), value: socText },
       ]
 
-      const gridTop = cursorY + 22
+      const gridTop = cursorY + 24
       const colW = contentW / 2
       metrics.forEach((metric, idx) => {
         const col = idx % 2
         const row = Math.floor(idx / 2)
         const mx = contentX + col * colW
-        const my = gridTop + row * 54
+        const my = gridTop + row * 56
 
         ctx.font = `400 12px ${fontSans}`
         ctx.fillStyle = inkMuted
         ctx.textAlign = 'left'
         ctx.fillText(metric.label, mx, my)
 
-        ctx.font = `600 19px ${fontSans}`
+        ctx.font =
+          template === 'telemetry' ? `600 18.5px ${fontMono}` : `600 20px ${fontSans}`
         ctx.fillStyle = inkPrimary
-        ctx.fillText(truncateText(ctx, metric.value, colW - 10), mx, my + 24)
+        ctx.fillText(truncateText(ctx, metric.value, colW - 10), mx, my + 25)
       })
 
-      // 4. 底部极简水印
-      const footerY = CARD_H - 22
-      ctx.strokeStyle = hairline
-      ctx.beginPath()
-      ctx.moveTo(contentX, footerY - 18)
-      ctx.lineTo(contentX + contentW, footerY - 18)
-      ctx.stroke()
+      // 4. 底部极简水印（仅右对齐 MateDrive，不冗余展示模板名称）
+      const footerY = CARD_H - 26
+      drawRule(contentX, footerY - 22, contentW)
 
       ctx.font = `600 12px ${fontSans}`
-      ctx.fillStyle = inkSecondary
-      ctx.textAlign = 'left'
-      ctx.fillText('MateDrive', contentX, footerY)
-
-      ctx.font = `400 11.5px ${fontSans}`
       ctx.fillStyle = inkMuted
       ctx.textAlign = 'right'
-      ctx.fillText(t('tripShare.watermarkTag'), contentX + contentW, footerY)
+      ctx.fillText('MateDrive', contentX + contentW, footerY)
 
       if (cancelled) return
       canvasRef.current = canvas
@@ -525,6 +1104,9 @@ export default function TripShareModal({
     }
   }, [
     open,
+    template,
+    tripId,
+    positions,
     hideBasemap,
     tileProvider,
     addressPrivacy,
@@ -638,14 +1220,61 @@ export default function TripShareModal({
           </button>
         </div>
 
-        {/* 可滚动内容区：高清卡片预览 + 3 项隐私开关 */}
-        <div className="overflow-y-auto px-5 pb-5 pt-4">
+        {/* 可滚动内容区：4 套模板切换 + 高清卡片预览 + 3 项隐私开关 */}
+        <div className="no-scrollbar overflow-y-auto px-4 pb-5 pt-3.5 sm:px-5">
+          {/* 4 套风格模板平滑切换器（左右边距对称居中） */}
+          <div
+            className="relative mb-3.5 grid w-full grid-cols-4 rounded-xl p-1"
+            style={{ background: 'var(--surface-tint)' }}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-[8px] shadow-sm transition-transform duration-200"
+              style={{
+                width: 'calc((100% - 8px) / 4)',
+                background: 'var(--canvas-bg)',
+                transform: `translateX(${
+                  template === 'flight'
+                    ? 0
+                    : template === 'gallery'
+                      ? 100
+                      : template === 'telemetry'
+                        ? 200
+                        : 300
+                }%)`,
+                transitionTimingFunction: 'var(--ease-out-expo)',
+              }}
+            />
+            {(
+              [
+                ['flight', 'shareTemplate.flight'],
+                ['gallery', 'shareTemplate.gallery'],
+                ['telemetry', 'shareTemplate.telemetry'],
+                ['journal', 'shareTemplate.journal'],
+              ] as const
+            ).map(([key, labelKey]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={(e) => {
+                  if (e.detail > 0) e.currentTarget.blur()
+                  setTemplate(key)
+                }}
+                className={`relative z-10 min-h-[32px] whitespace-nowrap rounded-[8px] px-1.5 text-center text-[12px] leading-none transition-colors focus:outline-none ${
+                  template === key ? 'font-medium ink-primary' : 'ink-muted'
+                }`}
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+
           {/* 实时预览图（iOS PWA 支持直接长按保存） */}
           <div className="mx-auto w-full max-w-[300px]">
             <div
               className="relative overflow-hidden rounded-2xl"
               style={{
-                aspectRatio: `${CARD_W} / ${CARD_H}`,
+                aspectRatio: `${CARD_W} / ${template === 'flight' ? FLIGHT_CARD_H : CARD_H}`,
                 background: 'var(--surface-tint)',
                 boxShadow: '0 10px 30px rgba(0, 0, 0, 0.12)',
               }}
@@ -671,92 +1300,49 @@ export default function TripShareModal({
             </p>
           </div>
 
-          {/* 3 项实时隐私控制开关 */}
+          {/* 3 项实时隐私控制开关（iOS 绿色滑动胶囊 + 分段子选项） */}
           <div className="mt-4 divide-y" style={{ borderColor: 'var(--hairline)' }}>
             {/* 1. 隐藏地图底图 */}
-            <label
-              className="flex cursor-pointer items-center justify-between gap-3 py-3"
-              style={{ borderColor: 'var(--hairline)' }}
-            >
-              <div className="min-w-0">
-                <div className="text-[15px] font-medium ink-primary">
-                  {t('tripShare.hideBasemap')}
-                </div>
-                <div className="mt-0.5 text-[13px] ink-muted">
-                  {t('tripShare.hideBasemapDesc')}
-                </div>
-              </div>
-              <input
-                type="checkbox"
+            <div style={{ borderColor: 'var(--hairline)' }}>
+              <PrivacyToggle
                 checked={hideBasemap}
-                onChange={(e) => setHideBasemap(e.target.checked)}
-                className="h-5 w-5 shrink-0 accent-[var(--ink-primary)]"
+                onChange={setHideBasemap}
+                label={t('tripShare.hideBasemap')}
+                description={t('tripShare.hideBasemapDesc')}
               />
-            </label>
+            </div>
 
-            {/* 2. 起止地址脱敏（含「完全隐藏地点」子选项） */}
-            <div className="py-3" style={{ borderColor: 'var(--hairline)' }}>
-              <label className="flex cursor-pointer items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[15px] font-medium ink-primary">
-                    {t('tripShare.maskAddress')}
-                  </div>
-                  <div className="mt-0.5 text-[13px] ink-muted">
-                    {t('tripShare.maskAddressDesc')}
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={addressMasked}
-                  onChange={(e) => setAddressPrivacy(e.target.checked ? 'city' : 'full')}
-                  className="h-5 w-5 shrink-0 accent-[var(--ink-primary)]"
-                />
-              </label>
+            {/* 2. 起止地址脱敏 + 子开关「完全隐藏地点」（统一绿色滑动开关，无胶囊嵌套） */}
+            <div style={{ borderColor: 'var(--hairline)' }}>
+              <PrivacyToggle
+                checked={addressMasked}
+                onChange={(next) => setAddressPrivacy(next ? 'city' : 'full')}
+                label={t('tripShare.maskAddress')}
+                description={t('tripShare.maskAddressDesc')}
+              />
 
               {addressMasked ? (
-                <div className="mt-2.5 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAddressPrivacy('city')}
-                    className={`min-h-[34px] rounded-full px-3 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                      addressPrivacy === 'city' ? 'btn-primary' : 'btn-secondary'
-                    }`}
-                  >
-                    {t('tripShare.addressCityOnly')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAddressPrivacy('hidden')}
-                    className={`min-h-[34px] rounded-full px-3 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                      addressPrivacy === 'hidden' ? 'btn-primary' : 'btn-secondary'
-                    }`}
-                  >
-                    {t('tripShare.addressHideAll')}
-                  </button>
+                <div className="pb-3">
+                  <SlidingSegment
+                    leftLabel={t('tripShare.addressCityOnly')}
+                    rightLabel={t('tripShare.addressHideAll')}
+                    isRight={addressPrivacy === 'hidden'}
+                    onSelectLeft={() => setAddressPrivacy('city')}
+                    onSelectRight={() => setAddressPrivacy('hidden')}
+                  />
                 </div>
               ) : null}
             </div>
 
             {/* 3. 隐藏出行日期时间 */}
-            <label
-              className="flex cursor-pointer items-center justify-between gap-3 py-3"
-              style={{ borderColor: 'var(--hairline)' }}
-            >
-              <div className="min-w-0">
-                <div className="text-[15px] font-medium ink-primary">
-                  {t('tripShare.hideDateTime')}
-                </div>
-                <div className="mt-0.5 text-[13px] ink-muted">
-                  {t('tripShare.hideDateTimeDesc')}
-                </div>
-              </div>
-              <input
-                type="checkbox"
+            <div style={{ borderColor: 'var(--hairline)' }}>
+              <PrivacyToggle
                 checked={hideDateTime}
-                onChange={(e) => setHideDateTime(e.target.checked)}
-                className="h-5 w-5 shrink-0 accent-[var(--ink-primary)]"
+                onChange={setHideDateTime}
+                label={t('tripShare.hideDateTime')}
+                description={t('tripShare.hideDateTimeDesc')}
               />
-            </label>
+            </div>
           </div>
 
           {feedback ? (
