@@ -109,6 +109,9 @@
   "setup.footer": "MateDrive · Local config persisted in /app/data",
 
   "home.syncing": "Syncing vehicle status…",
+  "home.syncingLive": "Syncing",
+  "home.syncingVehicleData": "Syncing vehicle data…",
+  "home.syncTimeout": "Connection is slow, unable to reach server",
   "home.loadingCar": "Loading vehicle info",
   "home.toggleTheme": "Toggle light/dark theme",
   "home.openSettings": "Open settings",
@@ -165,6 +168,7 @@
   "charges.emptyPeriod": "No charging sessions in this period",
   "charges.loadingData": "Loading charging data…",
   "charges.loadingRecords": "Loading charging sessions…",
+  "charges.loadMore": "Load more ({count} remaining)",
   "charges.periodSelectAria": "Select charging period",
   "charges.periodMonth": "This Month",
   "charges.period3m": "Last 3 Months",

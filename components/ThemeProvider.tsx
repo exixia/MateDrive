@@ -61,6 +61,11 @@ function applyThemeDom(mode: ThemeMode) {
   root.setAttribute('data-theme', mode)
   root.classList.toggle('dark', mode === 'dark')
   syncThemeColorMeta(mode)
+  try {
+    document.cookie = `md_theme=${mode};path=/;max-age=31536000;samesite=lax`
+  } catch {
+    // 忽略 Cookie 写入受限场景
+  }
 }
 
 function subscribeTheme(callback: () => void) {

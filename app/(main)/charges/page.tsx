@@ -129,6 +129,10 @@ function ChargesPageInner() {
     }
   }
 
+  const [listPage, setListPage] = useState<{ key: string; count: number }>({
+    key: '',
+    count: 40,
+  })
   const records = useMemo(() => chargesData?.records ?? [], [chargesData?.records])
   const sortedRecords = useMemo(() => {
     if (sortOrder === 'newest') return records
@@ -144,6 +148,13 @@ function ChargesPageInner() {
     }
     return copy
   }, [records, sortOrder])
+  const listPageKey = `${chargesKey ?? ''}:${sortOrder}`
+  const visibleCount = listPage.key === listPageKey ? listPage.count : 40
+  const visibleRecords = useMemo(
+    () => sortedRecords.slice(0, visibleCount),
+    [sortedRecords, visibleCount]
+  )
+  const remainingCount = Math.max(0, sortedRecords.length - visibleRecords.length)
 
   if (subTab === 'health') {
     const points = healthData?.points ?? []
@@ -772,45 +783,61 @@ function ChargesPageInner() {
             {isLoaded ? t('charges.emptyPeriod') : t('charges.loadingRecords')}
           </p>
         ) : (
-          sortedRecords.map((record) => {
-            const isAc = record.chargeType === 'AC'
-            return (
-              <Link
-                key={record.id}
-                href={`/charges/${record.id}`}
-                className="flex items-center justify-between gap-3 py-3.5 transition-opacity active:opacity-60"
-                style={{ borderColor: 'var(--hairline)' }}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[15px] font-medium ink-primary">
-                      {record.place || t('common.unknownPlace')}
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] tracking-[0.02em] ink-secondary">
-                      <i
-                        className="inline-block h-1.5 w-1.5 rounded-full"
-                        style={{ background: isAc ? 'var(--accent-green)' : 'var(--accent-amber)' }}
-                        aria-hidden="true"
-                      />
-                      {record.chargeType}
-                    </span>
+          <>
+            {visibleRecords.map((record) => {
+              const isAc = record.chargeType === 'AC'
+              return (
+                <Link
+                  key={record.id}
+                  href={`/charges/${record.id}`}
+                  className="flex items-center justify-between gap-3 py-3.5 transition-opacity active:opacity-60"
+                  style={{ borderColor: 'var(--hairline)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[15px] font-medium ink-primary">
+                        {record.place || t('common.unknownPlace')}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[13px] tracking-[0.02em] ink-secondary">
+                        <i
+                          className="inline-block h-1.5 w-1.5 rounded-full"
+                          style={{ background: isAc ? 'var(--accent-green)' : 'var(--accent-amber)' }}
+                          aria-hidden="true"
+                        />
+                        {record.chargeType}
+                      </span>
+                    </div>
+                    <div className="mt-1 truncate text-[13px] tabular-nums ink-muted">
+                      {formatDateTime(record.startDate, { includeYear: true })} · {record.startBattery ?? '—'}% → {record.endBattery ?? '—'}% ·{' '}
+                      {formatDuration(record.durationMin)}
+                    </div>
                   </div>
-                  <div className="mt-1 truncate text-[13px] tabular-nums ink-muted">
-                    {formatDateTime(record.startDate, { includeYear: true })} · {record.startBattery ?? '—'}% → {record.endBattery ?? '—'}% ·{' '}
-                    {formatDuration(record.durationMin)}
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="text-[15px] font-medium ink-primary">
+                      +{record.energyKwh != null ? record.energyKwh.toFixed(1) : '—'} kWh
+                    </div>
+                    <div className="mt-1 text-[13px] ink-muted">
+                      {record.cost != null ? formatCurrency(record.cost) : t('charges.unpriced')}
+                    </div>
                   </div>
-                </div>
-                <div className="shrink-0 text-right tabular-nums">
-                  <div className="text-[15px] font-medium ink-primary">
-                    +{record.energyKwh != null ? record.energyKwh.toFixed(1) : '—'} kWh
-                  </div>
-                  <div className="mt-1 text-[13px] ink-muted">
-                    {record.cost != null ? formatCurrency(record.cost) : t('charges.unpriced')}
-                  </div>
-                </div>
-              </Link>
-            )
-          })
+                </Link>
+              )
+            })}
+            {remainingCount > 0 ? (
+              <div className="py-4 text-center" style={{ borderColor: 'var(--hairline)' }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setListPage({ key: listPageKey, count: visibleCount + 40 })
+                  }
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-full px-4 text-[13px] font-medium ink-secondary transition-opacity active:opacity-60"
+                  style={{ background: 'var(--surface-tint)' }}
+                >
+                  {t('charges.loadMore', { count: remainingCount })}
+                </button>
+              </div>
+            ) : null}
+          </>
         )}
       </div>
     </div>

@@ -4,6 +4,7 @@ import { getTripById, getTripPositions } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
 import { isDemoModeServer } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
+import { simplifyTrajectory } from '@/lib/trajectory'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,9 +17,13 @@ export default async function TripDetailPage({ params }: { params: Promise<{ id:
   const trip = demo ? getDemoTripById(tripId) : await getTripById(tripId)
   if (!trip) notFound()
 
-  const positions = demo
+  const rawPositions = demo
     ? getDemoTripPositions(tripId)
     : await getTripPositions(tripId, Boolean(trip.end_date))
+  const positions = simplifyTrajectory(rawPositions, 600, (p) => ({
+    lat: Number(p.latitude),
+    lng: Number(p.longitude),
+  }))
 
   return <TripDetailView tripId={tripId} trip={trip} positions={positions} />
 }

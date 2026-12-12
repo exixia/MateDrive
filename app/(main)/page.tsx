@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import BatteryBar from '@/components/BatteryBar'
 import CarIllustration from '@/components/CarIllustration'
+import { HomeSkeleton } from '@/components/PageSkeletons'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
@@ -11,6 +12,7 @@ import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
 import { withBasePath } from '@/lib/base-path'
 import { carModelLabel, inferCarModel } from '@/lib/car-models'
+import { readStatusSnapshot, writeStatusSnapshot } from '@/lib/home-snapshot'
 import { colorTitle, trimTitle } from '@/lib/tesla-image'
 import type { VehicleStatus } from '@/lib/vehicle-data'
 import type { VersionInfo } from '@/lib/version'
@@ -61,7 +63,7 @@ function getLowTireAlert(
 }
 
 export default function HomePage() {
-  const { cars, car, carId, selectCar } = useSelectedCar()
+  const { cars, car, carId, loading: carsLoading, selectCar, refreshCars } = useSelectedCar()
   const { toggleTheme } = useTheme()
   const {
     t,
@@ -78,18 +80,50 @@ export default function HomePage() {
   const [batteryAnimKey, setBatteryAnimKey] = useState(0)
   const [tireStripOpenCarId, setTireStripOpenCarId] = useState<number | null>(null)
   const [toast, setToast] = useState('')
+  const [bootPhase, setBootPhase] = useState<'normal' | 'slow' | 'timeout'>('normal')
+  const [bootRetryTick, setBootRetryTick] = useState(0)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const refreshAbortRef = useRef<AbortController | null>(null)
+
+  const persistedSnapshot = useMemo(() => readStatusSnapshot(carId), [carId])
+  const handleStatusSuccess = useCallback(
+    (fresh: VehicleStatus) => {
+      writeStatusSnapshot(carId, fresh)
+    },
+    [carId]
+  )
 
   const statusKey = carId != null ? `status:${carId}` : null
   const statusUrl = carId != null ? `/api/status?carId=${carId}` : null
   const {
     data: status,
     error: statusError,
+    isRevalidating,
+    isSlow: statusIsSlow,
+    isTimedOut: statusIsTimedOut,
     retry: retryStatus,
     setData: setStatusData,
-  } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 8_000)
+  } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 8_000, {
+    initialData: persistedSnapshot,
+    slowThresholdMs: 1_200,
+    timeoutMs: 10_000,
+    onSuccess: handleStatusSuccess,
+  })
+
+  // 首次无车辆列表缓存时的慢网(1.2s)与超时(10s)阶段计时
+  const waitingForCarList = !car && carsLoading
+  useEffect(() => {
+    if (!waitingForCarList) return
+    const resetTimer = setTimeout(() => setBootPhase('normal'), 0)
+    const slowTimer = setTimeout(() => setBootPhase('slow'), 1_200)
+    const timeoutTimer = setTimeout(() => setBootPhase('timeout'), 10_000)
+    return () => {
+      clearTimeout(resetTimer)
+      clearTimeout(slowTimer)
+      clearTimeout(timeoutTimer)
+    }
+  }, [waitingForCarList, bootRetryTick])
 
   // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 30s；切后台自动暂停
   const isActiveTelemetryState = status?.state === 'driving' || status?.state === 'charging'
@@ -121,6 +155,7 @@ export default function HomePage() {
         if (!response.ok) return
         const fresh = (await response.json()) as VehicleStatus
         if (!disposed && !nextController.signal.aborted) {
+          writeStatusSnapshot(carId, fresh)
           setStatusData(fresh)
         }
       } catch {
@@ -223,6 +258,7 @@ export default function HomePage() {
       if (!response.ok) throw new Error('同步失败')
       const data = (await response.json()) as VehicleStatus
       if (controller.signal.aborted) return
+      writeStatusSnapshot(carId, data)
       setStatusData(data)
       showToast(t('home.syncedJustNow'))
     } catch (error) {
@@ -306,6 +342,40 @@ export default function HomePage() {
     .filter(Boolean)
     .join(' · ')
 
+  const isFirstBootSkeleton = !car || (!status && !statusError)
+  if (isFirstBootSkeleton && (carsLoading || (!status && !statusError))) {
+    const timedOut = (waitingForCarList && bootPhase === 'timeout') || statusIsTimedOut
+    const slow = (waitingForCarList && bootPhase === 'slow') || statusIsSlow
+    const handleSkeletonRetry = () => {
+      if (!car) {
+        setBootPhase('normal')
+        setBootRetryTick((n) => n + 1)
+        void refreshCars()
+      }
+      if (carId != null) {
+        retryStatus()
+      }
+    }
+
+    const statusHint = timedOut ? (
+      <div className="flex flex-col items-center gap-1.5 text-center">
+        <p className="text-[13px] ink-muted">{t('home.syncTimeout')}</p>
+        <button
+          type="button"
+          onClick={handleSkeletonRetry}
+          className="inline-flex min-h-[36px] items-center px-3 text-[13px] font-medium active:opacity-60"
+          style={{ color: 'var(--accent-sky)' }}
+        >
+          {t('common.tapToRetry')}
+        </button>
+      </div>
+    ) : slow ? (
+      <p className="text-[13px] ink-muted">{t('home.syncingVehicleData')}</p>
+    ) : null
+
+    return <HomeSkeleton statusHint={statusHint} />
+  }
+
   return (
     <div className="page-enter relative flex min-h-[calc(100dvh-7.5rem)] flex-col pt-5">
       {/* 顶部轻提示 Toast */}
@@ -323,7 +393,7 @@ export default function HomePage() {
       {/* 顶部栏：左侧车名 + 副标题，右侧 44px 触控热区的主题切换与设置 */}
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {cars.length > 1 ? (
               <VehicleSelector cars={cars} selectedCarId={carId} onSelect={handleSelectCar} />
             ) : (
@@ -331,6 +401,19 @@ export default function HomePage() {
                 {car?.name || 'MateDrive'}
               </h1>
             )}
+            {status && isRevalidating ? (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 text-[12px] ink-muted"
+                role="status"
+                aria-live="polite"
+              >
+                <span
+                  className="h-1.5 w-1.5 animate-pulse rounded-full"
+                  style={{ background: 'var(--accent-sky)' }}
+                />
+                <span>{t('home.syncingLive')}</span>
+              </span>
+            ) : null}
           </div>
           <p className="mt-0.5 truncate text-[13px] ink-muted">
             {subtitleParts.length > 0 ? subtitleParts.join(' · ') : t('home.loadingCar')}

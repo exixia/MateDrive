@@ -198,8 +198,35 @@ export function decryptConfigValue(stored: string): string {
   return plain.toString('utf8')
 }
 
+function parseEnvDatabaseUrl(): {
+  host: string
+  port: number
+  database: string
+  user: string
+  password: string
+} | null {
+  const raw = process.env.DATABASE_URL?.trim()
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+      return null
+    }
+    const host = parsed.hostname.trim()
+    if (!host) return null
+    const port = parsed.port ? parseInt(parsed.port, 10) || 5432 : 5432
+    const database = parsed.pathname.replace(/^\/+/, '').trim() || 'teslamate'
+    const user = decodeURIComponent(parsed.username || 'teslamate')
+    const password = decodeURIComponent(parsed.password || '')
+    return { host, port, database, user, password }
+  } catch {
+    console.error('[MateDrive] DATABASE_URL 格式无效，请使用 postgresql://user:pass@host:5432/teslamate 格式')
+    return null
+  }
+}
+
 export function hasEnvDbConfig(): boolean {
-  return Boolean(process.env.DB_HOST?.trim())
+  return Boolean(process.env.DB_HOST?.trim() || parseEnvDatabaseUrl())
 }
 
 export function readLocalConfigFile(): LocalAppConfig | null {
@@ -352,6 +379,13 @@ export function getResolvedDbConfig(): ResolvedDbConfig | null {
   }
 
   if (hasEnvDbConfig()) {
+    const fromUrl = parseEnvDatabaseUrl()
+    if (fromUrl && !process.env.DB_HOST?.trim()) {
+      return {
+        ...fromUrl,
+        source: 'env',
+      }
+    }
     return {
       host: process.env.DB_HOST!.trim(),
       port: parseInt(process.env.DB_PORT || '5432', 10) || 5432,

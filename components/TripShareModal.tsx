@@ -6,6 +6,7 @@ import { usePreferences } from '@/components/PreferencesProvider'
 import { withBasePath } from '@/lib/base-path'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
 import type { Position, Trip } from '@/lib/database'
+import { simplifyTrajectory } from '@/lib/trajectory'
 import { formatDuration } from '@/lib/utils'
 
 interface TripShareModalProps {
@@ -167,7 +168,7 @@ function extractGeoPoints(positions: Position[], trip: Trip): GeoPoint[] {
     if (Number.isFinite(sLat) && Number.isFinite(sLng)) pts.push({ lat: sLat, lng: sLng })
     if (Number.isFinite(eLat) && Number.isFinite(eLng)) pts.push({ lat: eLat, lng: eLng })
   }
-  return pts
+  return simplifyTrajectory(pts, 400, (p) => p)
 }
 
 function latToMercatorY(lat: number): number {
@@ -1260,7 +1261,7 @@ export default function TripShareModal({
                   if (e.detail > 0) e.currentTarget.blur()
                   setTemplate(key)
                 }}
-                className={`relative z-10 min-h-[32px] whitespace-nowrap rounded-[8px] px-1.5 text-center text-[12px] leading-none transition-colors focus:outline-none ${
+                className={`relative z-10 min-h-[34px] min-w-0 truncate rounded-[8px] px-1 text-center text-[11.5px] leading-none tracking-[-0.01em] transition-colors focus:outline-none sm:px-2 sm:text-[12px] ${
                   template === key ? 'font-medium ink-primary' : 'ink-muted'
                 }`}
               >

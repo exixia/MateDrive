@@ -13,6 +13,8 @@ const PUBLIC_FILES = new Set([
   '/icon-192.png',
   '/icon-512.png',
   '/manifest.json',
+  '/api/manifest',
+  '/api/health',
   '/sw.js',
   '/offline.html',
 ])

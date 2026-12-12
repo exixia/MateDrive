@@ -823,7 +823,7 @@ export default function RecapShareModal({
                   if (e.detail > 0) e.currentTarget.blur()
                   setTemplate(key)
                 }}
-                className={`relative z-10 min-h-[32px] whitespace-nowrap rounded-[8px] px-1.5 text-center text-[12px] leading-none transition-colors focus:outline-none ${
+                className={`relative z-10 min-h-[34px] min-w-0 truncate rounded-[8px] px-1 text-center text-[11.5px] leading-none tracking-[-0.01em] transition-colors focus:outline-none sm:px-2 sm:text-[12px] ${
                   template === key ? 'font-medium ink-primary' : 'ink-muted'
                 }`}
               >

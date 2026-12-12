@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react'
 import { fetchSharedVehicles } from '@/lib/client-cache'
+import { readVehiclesSnapshot, writeVehiclesSnapshot } from '@/lib/home-snapshot'
 
 export interface SelectedCar {
   id: number
@@ -80,6 +81,7 @@ export function SelectedCarProvider({ children }: { children: React.ReactNode })
     try {
       const data = await fetchSharedVehicles<SelectedCar>()
       if (!Array.isArray(data)) return
+      writeVehiclesSnapshot(data)
       applyVehicles(data)
     } catch {
       // 保持已有状态，交由页面级错误态处理
@@ -90,9 +92,19 @@ export function SelectedCarProvider({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     let cancelled = false
+    const snapshot = readVehiclesSnapshot<SelectedCar>()
+    if (snapshot && snapshot.length > 0) {
+      Promise.resolve().then(() => {
+        if (cancelled) return
+        applyVehicles(snapshot)
+        setLoading(false)
+      })
+    }
+
     fetchSharedVehicles<SelectedCar>()
       .then((data) => {
         if (cancelled || !Array.isArray(data)) return
+        writeVehiclesSnapshot(data)
         applyVehicles(data)
       })
       .catch(() => undefined)

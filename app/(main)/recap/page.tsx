@@ -10,12 +10,13 @@ import Stat, { DurationValue } from '@/components/Stat'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
 import { carModelLabel, inferCarModel } from '@/lib/car-models'
-import { trimTitle } from '@/lib/tesla-image'
+import { colorTitle, trimTitle } from '@/lib/tesla-image'
 
 export default function RecapPage() {
   const { carId, car } = useSelectedCar()
   const {
     t,
+    isHKRegion,
     distanceUnit,
     efficiencyUnit,
     formatDistance,
@@ -64,6 +65,7 @@ export default function RecapPage() {
   const carTitle = car?.name?.trim() || 'MateDrive'
   const carSubtitle = [
     carModelLabel(modelId, t),
+    car?.exterior_color ? colorTitle(car.exterior_color, t, { isHKRegion }) : null,
     car ? trimTitle(car.marketing_name, car.trim_badging, t) : null,
   ]
     .filter((part): part is string => Boolean(part && part !== '—'))

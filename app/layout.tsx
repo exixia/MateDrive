@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   title: 'MateDrive',
   description: '轻量级本地化 TeslaMate 移动端面板',
   applicationName: 'MateDrive',
-  manifest: withBasePath('/manifest.json'),
+  manifest: withBasePath('/api/manifest'),
   appleWebApp: {
     capable: true,
     title: 'MateDrive',
@@ -41,7 +41,7 @@ export const viewport: Viewport = {
   ],
 }
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('matedrive_theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}var c=t==='dark'?'#111318':'#F7F8FA';var ms=document.querySelectorAll('meta[name="theme-color"]');if(ms.length){for(var i=0;i<ms.length;i++){ms[i].removeAttribute('media');ms[i].setAttribute('content',c);}}else{var m=document.createElement('meta');m.name='theme-color';m.content=c;document.head.appendChild(m);}}catch(e){}})();`
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('matedrive_theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}document.cookie='md_theme='+t+';path=/;max-age=31536000;samesite=lax';var c=t==='dark'?'#111318':'#F7F8FA';var ms=document.querySelectorAll('meta[name="theme-color"]');if(ms.length){for(var i=0;i<ms.length;i++){ms[i].removeAttribute('media');ms[i].setAttribute('content',c);}}else{var m=document.createElement('meta');m.name='theme-color';m.content=c;document.head.appendChild(m);}}catch(e){}})();`
 
 export default async function RootLayout({
   children,

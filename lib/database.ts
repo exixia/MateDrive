@@ -65,7 +65,9 @@ export function getPool(): Pool {
     statement_timeout: 15_000,
   })
   createdPool.on('error', (err) => {
-    console.error('PostgreSQL pool idle client error:', err)
+    console.error(
+      `[MateDrive DB] 连接池异常 (${cfg.host}:${cfg.port}/${cfg.database}): ${translatePgConnectionError(err)}`
+    )
   })
   globalForPg.__matedrivePgPoolState = { pool: createdPool, signature }
   return createdPool
@@ -104,16 +106,19 @@ export function translatePgConnectionError(error: any): string {
   const message = String(error?.message || '')
 
   if (code === 'ECONNREFUSED') {
-    return '无法连接到数据库主机与端口（连接被拒绝），请检查主机地址、端口或 Docker 网络'
+    return '无法连接到数据库主机与端口（连接被拒绝），请检查主机地址、端口、网络可达性或 Docker 网络'
   }
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
-    return '找不到该数据库主机名；若与 TeslaMate 不在同一 Docker Compose，请填写宿主机/NAS 局域网 IP'
+    return '找不到该数据库主机名；请检查连接串/主机格式，若与 TeslaMate 不在同一 Docker Compose，请填写宿主机/NAS 局域网 IP'
+  }
+  if (code === 'ENETUNREACH' || code === 'EHOSTUNREACH') {
+    return '数据库网络不可达，请检查容器网络、宿主机防火墙或 Tailscale/VPN 路由连通性'
   }
   if (code === 'ETIMEDOUT' || message.includes('timeout')) {
-    return '数据库连接超时，请检查主机 IP、防火墙或 5432 端口是否已放行'
+    return '数据库连接超时，请检查主机 IP、网络可达性或 5432 端口是否已放行'
   }
   if (code === '28P01' || code === '28000') {
-    return '数据库用户名或密码不正确'
+    return '数据库用户名或密码不正确，请核对账号密码或 DATABASE_URL 连接串格式'
   }
   if (code === '3D000') {
     return '指定的数据库名不存在（TeslaMate 默认数据库名为 teslamate）'
@@ -122,12 +127,15 @@ export function translatePgConnectionError(error: any): string {
     return '已连上 PostgreSQL，但未找到 cars 表，请确认所填数据库为 TeslaMate 库'
   }
   if (code === '42501') {
-    return '数据库账号权限不足，请确认该账号至少对 TeslaMate 表拥有只读（SELECT）权限'
+    return '数据库账号权限不足，请确认该 PostgreSQL 账号至少对 TeslaMate 表拥有只读（SELECT）权限'
   }
   if (code === '53300') {
     return '数据库连接数已达上限，请稍后重试或调大 PostgreSQL max_connections'
   }
-  return '数据库连接失败，请检查地址、端口、库名与账号密码'
+  if (/ssl|tls/i.test(message)) {
+    return '数据库 SSL/TLS 握手失败，请检查 PostgreSQL 的 SSL 配置与连接串参数'
+  }
+  return '数据库连接失败，请检查只读 PostgreSQL 权限、连接串/地址端口格式与网络可达性'
 }
 
 export async function testDbConnection(input: {

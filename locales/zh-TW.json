@@ -109,6 +109,9 @@
   "setup.footer": "MateDrive · 本地設定持久化於 /app/data",
 
   "home.syncing": "正在同步車況…",
+  "home.syncingLive": "同步中",
+  "home.syncingVehicleData": "正在同步車輛資料…",
+  "home.syncTimeout": "網路連線較慢，暫未取得最新資料",
   "home.loadingCar": "正在載入車輛資訊",
   "home.toggleTheme": "切換明暗主題",
   "home.openSettings": "開啟設定",
@@ -165,6 +168,7 @@
   "charges.emptyPeriod": "該時間段尚無充電紀錄",
   "charges.loadingData": "正在載入充電資料…",
   "charges.loadingRecords": "正在載入充電紀錄…",
+  "charges.loadMore": "載入更多（剩餘 {count} 筆）",
   "charges.periodSelectAria": "選擇充電統計週期",
   "charges.periodMonth": "本月",
   "charges.period3m": "近 3 個月",

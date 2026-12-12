@@ -49,6 +49,10 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 # Expose port 3333
 EXPOSE 3333
 
+# Lightweight container healthcheck using built-in Node (no curl/wget needed)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3333) + (process.env.BASE_PATH || process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/+$/, '') + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
 # Set environment variables (using proper key=value format)
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production

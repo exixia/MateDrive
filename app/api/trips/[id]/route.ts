@@ -3,6 +3,7 @@ import { getTripById, getTripPositions, type Position } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
 import { isDemoRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
+import { downsampleTelemetryEnvelope } from '@/lib/trajectory'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,13 +35,9 @@ function downsamplePositions(positions: Position[], maxPoints = 160): TripTeleme
     return positions.map(toSample)
   }
 
-  const sampled: TripTelemetrySample[] = []
-  const step = (positions.length - 1) / (maxPoints - 1)
-  for (let i = 0; i < maxPoints; i += 1) {
-    const idx = Math.round(i * step)
-    sampled.push(toSample(positions[idx]))
-  }
-  return sampled
+  return downsampleTelemetryEnvelope(positions, maxPoints, (p) => numOrNull(p.speed)).map(
+    toSample
+  )
 }
 
 export async function GET(

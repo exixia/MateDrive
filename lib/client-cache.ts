@@ -1,6 +1,7 @@
 'use client'
 
 import { withBasePath } from './base-path'
+import { clearHomeSnapshots } from './home-snapshot'
 
 interface SwrEntry<T> {
   data: T
@@ -79,6 +80,7 @@ export function clearClientCaches(): void {
   vehiclesState.data = null
   vehiclesState.expiresAt = 0
   vehiclesState.inflight = null
+  clearHomeSnapshots()
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('matedrive-cache-cleared'))
   }

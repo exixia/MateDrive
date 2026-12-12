@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v6'
+const CACHE_VERSION = 'v7'
 const CACHE_NAME = `matedrive-${CACHE_VERSION}`
 
 function getBasePath() {
@@ -16,9 +16,31 @@ function stripBasePath(pathname, basePath) {
   return pathname
 }
 
+function isCacheableStaticAsset(localPath) {
+  if (localPath.startsWith('/_next/static/') || localPath.startsWith('/cars/')) {
+    return true
+  }
+  if (
+    localPath === '/logo.svg' ||
+    localPath === '/apple-touch-icon.png' ||
+    localPath === '/icon-192.png' ||
+    localPath === '/icon-512.png' ||
+    localPath === '/manifest.json' ||
+    localPath === '/offline.html'
+  ) {
+    return true
+  }
+  return /\.(?:woff2?|ttf|otf|png|webp|svg|ico)$/i.test(localPath)
+}
+
 self.addEventListener('install', (event) => {
   const basePath = getBasePath()
-  const precache = [`${basePath}/offline.html`, `${basePath}/manifest.json`]
+  const precache = [
+    `${basePath}/offline.html`,
+    `${basePath}/manifest.json`,
+    `${basePath}/logo.svg`,
+    `${basePath}/icon-192.png`,
+  ]
   event.waitUntil(
     caches
       .open(CACHE_NAME)
@@ -34,12 +56,22 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => (key.startsWith('matedrive-') || key.startsWith('tesla-dashboard-')) && key !== CACHE_NAME)
+            .filter(
+              (key) =>
+                (key.startsWith('matedrive-') || key.startsWith('tesla-dashboard-')) &&
+                key !== CACHE_NAME
+            )
             .map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
   )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('fetch', (event) => {
@@ -52,7 +84,7 @@ self.addEventListener('fetch', (event) => {
   const basePath = getBasePath()
   const localPath = stripBasePath(url.pathname, basePath)
 
-  // 接口、高德代理、认证页及 Next.js RSC 动态请求绝不缓存
+  // 所有数据接口、高德代理、认证/设置页及 Next.js RSC 动态请求严格走网络、绝不缓存
   if (
     localPath.startsWith('/api/') ||
     localPath.startsWith('/_AMapService') ||
@@ -74,16 +106,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 仅对不可变构建产物与公开静态资源使用 Cache-First
-  if (
-    localPath.startsWith('/_next/static/') ||
-    localPath.startsWith('/cars/') ||
-    localPath === '/logo.svg' ||
-    localPath === '/apple-touch-icon.png' ||
-    localPath === '/icon-192.png' ||
-    localPath === '/icon-512.png' ||
-    localPath === '/manifest.json'
-  ) {
+  // 仅对不可变构建产物、字体、本地车漆图与图标采用 Cache-First
+  if (isCacheableStaticAsset(localPath)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached
