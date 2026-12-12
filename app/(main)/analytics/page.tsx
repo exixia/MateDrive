@@ -153,9 +153,21 @@ export default function AnalyticsPage() {
 
   return (
     <div className="page-enter pt-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-[22px] font-semibold ink-primary">{t('analytics.title')}</h1>
-        <DateFilterSheet onSelect={() => setSelectedTempState({ key: '', idx: null })} />
+        <div className="flex items-center gap-2">
+          <Link
+            href="/recap"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-full px-3.5 py-1.5 text-[13px] font-medium ink-primary transition-opacity active:opacity-70"
+            style={{ background: 'var(--surface-tint)' }}
+          >
+            <span>{t('recap.entryLabel')}</span>
+            <span className="text-[12px] ink-muted" aria-hidden="true">
+              ›
+            </span>
+          </Link>
+          <DateFilterSheet onSelect={() => setSelectedTempState({ key: '', idx: null })} />
+        </div>
       </div>
 
       {/* 100% 原生准确四项摘要（无卡片包裹，纯细线分隔） */}

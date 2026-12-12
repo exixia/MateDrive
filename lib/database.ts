@@ -206,7 +206,7 @@ export function normalizedCitySql(addrAlias: string, geoAlias?: string): string 
   )`
 }
 
-function addressDisplaySql(addrAlias: string, geoAlias: string): string {
+export function addressDisplaySql(addrAlias: string, geoAlias: string): string {
   return `COALESCE(
     NULLIF(BTRIM(${geoAlias}.name), ''),
     NULLIF(CONCAT_WS(', ',
