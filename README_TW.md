@@ -224,6 +224,9 @@ npm run build
 
 更多模組與快取/安全邊界說明見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
-## 開源授權
+## 開源授權與致謝
 
-本專案基於 [MIT License](LICENSE) 開源。
+- **開源授權**：本專案基於 [MIT License](LICENSE) 開源，版權歸屬於 **MateDrive Contributors (mima)**，完整歸屬與署名說明見 [NOTICE](NOTICE)。
+- **品牌提示**：**MateDrive** 名稱與客製化視覺識別歸官方專案所有。第三方基於本專案修改並二次散佈時，建議更換獨立的專案名稱與圖示，避免與官方版本混淆。
+- **致謝**：早期部分基礎資料模組受 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）啟發，特此致謝。
+

@@ -1,11 +1,11 @@
 MateDrive
-Copyright (c) 2026 MateDrive Contributors (exixia)
+Copyright (c) 2026 MateDrive Contributors (mima)
 
 1. Authorship & Independent Development
 The core architecture, mobile-first UI/UX design, internationalization, dual map
 engines, charging/analytics/recap modules, encrypted configuration, Demo Mode,
 and PWA implementation of MateDrive are independently developed and maintained
-by the MateDrive project author (exixia) and contributors.
+by the MateDrive project author (mima) and contributors.
 
 2. Upstream Attribution (MIT License)
 Certain early foundational database and utility modules were derived from

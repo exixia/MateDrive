@@ -39,13 +39,15 @@ export interface InitialPreferencesPayload extends PreferencesSnapshot {
 }
 
 export async function resolveEffectiveMapProvider(
-  stored: StoredPreferencesConfig
+  stored: StoredPreferencesConfig,
+  options?: { skipDb?: boolean }
 ): Promise<MapProvider> {
   if (stored.mapProvider === 'osm' || stored.mapProvider === 'amap') {
     return stored.mapProvider
   }
   const localAmap = getLocalAmapConfig()
   if (localAmap.jsKey) return 'amap'
+  if (options?.skipDb) return 'osm'
   const dbAmapKey = await getSetting('amap_js_key').catch(() => null)
   if (dbAmapKey) return 'amap'
   return 'osm'
@@ -54,6 +56,7 @@ export async function resolveEffectiveMapProvider(
 export async function getServerPreferencesSnapshot(options?: {
   forceRefreshUnits?: boolean
   ignoreCookieLocale?: boolean
+  skipDb?: boolean
 }): Promise<PreferencesSnapshot> {
   const [cookieStore, headerStore, demo] = await Promise.all([
     cookies(),
@@ -91,21 +94,23 @@ export async function getServerPreferencesSnapshot(options?: {
     acceptLanguage,
   })
 
-  const [teslamateDefaults, mapProvider, teslamateHKRegion] = demo
-    ? [
-        {
-          unitOfLength: 'km' as const,
-          unitOfTemperature: 'C' as const,
-          unitOfPressure: 'bar' as const,
-        },
-        (stored.mapProvider === 'amap' ? 'amap' : 'osm') as MapProvider,
-        false,
-      ]
-    : await Promise.all([
-        getTeslaMateNativeUnits(Boolean(options?.forceRefreshUnits)),
-        resolveEffectiveMapProvider(stored),
-        detectTeslaMateHKRegion(Boolean(options?.forceRefreshUnits)),
-      ])
+  const skipDb = Boolean(options?.skipDb)
+  const [teslamateDefaults, mapProvider, teslamateHKRegion] =
+    demo || skipDb
+      ? [
+          {
+            unitOfLength: 'km' as const,
+            unitOfTemperature: 'C' as const,
+            unitOfPressure: null,
+          },
+          await resolveEffectiveMapProvider(stored, { skipDb: true }),
+          false,
+        ]
+      : await Promise.all([
+          getTeslaMateNativeUnits(Boolean(options?.forceRefreshUnits)),
+          resolveEffectiveMapProvider(stored),
+          detectTeslaMateHKRegion(Boolean(options?.forceRefreshUnits)),
+        ])
   const isHKRegion = acceptLanguageHasHKMO(acceptLanguage) || teslamateHKRegion
 
   const preferences: Required<StoredPreferencesConfig> = {
@@ -137,7 +142,8 @@ export async function getServerPreferencesSnapshot(options?: {
 }
 
 export async function getInitialPreferencesPayload(): Promise<InitialPreferencesPayload> {
-  const snapshot = await getServerPreferencesSnapshot()
+  // 首屏 SSR 绝不阻塞在 PostgreSQL 查询上；TeslaMate 单位与地区信号由客户端挂载后后台静默同步
+  const snapshot = await getServerPreferencesSnapshot({ skipDb: true })
   const messages = await loadLocaleMessages(snapshot.locale)
   return {
     ...snapshot,

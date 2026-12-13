@@ -231,13 +231,47 @@ export function PreferencesProvider({
   }, [])
 
   const refreshPreferences = useCallback(async () => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 6_000)
     try {
-      const response = await fetch(withBasePath('/api/preferences'), { cache: 'no-store' })
+      const response = await fetch(withBasePath('/api/preferences'), {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
       if (!response.ok) return
       const data = (await response.json()) as PreferencesSnapshot
       await applyPreferencesSnapshot(data)
     } catch {
-      // ignore network error
+      // ignore network or timeout error; keep local preferences
+    } finally {
+      clearTimeout(timer)
+    }
+  }, [applyPreferencesSnapshot])
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 6_000)
+
+    fetch(withBasePath('/api/preferences'), {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? (response.json() as Promise<PreferencesSnapshot>) : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          return applyPreferencesSnapshot(data)
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(timer)
+      })
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      controller.abort()
     }
   }, [applyPreferencesSnapshot])
 

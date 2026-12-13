@@ -79,7 +79,7 @@ export function SelectedCarProvider({ children }: { children: React.ReactNode })
 
   const syncVehicles = useCallback(async () => {
     try {
-      const data = await fetchSharedVehicles<SelectedCar>()
+      const data = await fetchSharedVehicles<SelectedCar>({ force: true })
       if (!Array.isArray(data)) return
       writeVehiclesSnapshot(data)
       applyVehicles(data)
@@ -112,6 +112,18 @@ export function SelectedCarProvider({ children }: { children: React.ReactNode })
         if (!cancelled) setLoading(false)
       })
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchSharedVehicles<SelectedCar>()
+          .then((data) => {
+            if (cancelled || !Array.isArray(data)) return
+            writeVehiclesSnapshot(data)
+            applyVehicles(data)
+          })
+          .catch(() => undefined)
+      }
+    }
+
     const onVehicleChanged = (event: Event) => {
       const id = (event as CustomEvent<number>).detail
       if (typeof id === 'number' && Number.isInteger(id) && id > 0) {
@@ -129,11 +141,13 @@ export function SelectedCarProvider({ children }: { children: React.ReactNode })
       void syncVehicles()
     }
 
+    document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('vehicleChanged', onVehicleChanged)
     window.addEventListener('storage', onStorage)
     window.addEventListener('matedrive-cache-cleared', onCacheCleared)
     return () => {
       cancelled = true
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('vehicleChanged', onVehicleChanged)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('matedrive-cache-cleared', onCacheCleared)

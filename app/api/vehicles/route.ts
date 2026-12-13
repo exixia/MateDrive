@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { extractVinLast4, getAllCars } from '@/lib/car-info'
+import { isPgTimeoutError } from '@/lib/database'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { getDemoCars } from '@/lib/demo-data'
 import { isDemoRequest } from '@/lib/demo-mode'
@@ -35,9 +36,10 @@ export async function GET(request: Request) {
     })
   } catch (error: any) {
     console.error('获取车辆列表失败:', error)
+    const timedOut = isPgTimeoutError(error)
     return NextResponse.json(
-      { error: '获取车辆列表失败' },
-      { status: 500 }
+      { error: timedOut ? '数据库响应超时' : '获取车辆列表失败', timedOut },
+      { status: timedOut ? 504 : 500 }
     )
   }
 }

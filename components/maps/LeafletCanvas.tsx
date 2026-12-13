@@ -74,6 +74,7 @@ function getHeatBrush(): HTMLCanvasElement {
 export default function LeafletCanvas({
   positions,
   cities,
+  connections = [],
   viewMode,
   selectedCity,
   onSelectCity,
@@ -153,7 +154,10 @@ export default function LeafletCanvas({
     }
   }, [])
 
-  // 自定义 Canvas 叠加层：1:1 复刻「城市足迹流动飞线 + 枢纽呼吸光环」与「轨迹热力光晕 + 琥珀橙发光走廊」
+  // 自定义 Canvas 叠加层：
+  // - 「城市足迹」默认全局态仅干净展示城市圆点与标签（不画从主场城市辐射全国的虚拟长飞线）；
+  //   选中特定城市时，在选中城市渲染呼吸光环，并仅渲染真实以该城市为起点或终点的跨城行程连线
+  // - 「轨迹热力」渲染真实跨城走廊线与城市对数热力光晕
   useEffect(() => {
     const map = mapRef.current
     const canvas = canvasRef.current
@@ -177,8 +181,16 @@ export default function LeafletCanvas({
     const validCities = cities.filter(
       (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
     )
-    const hubCity = findHubCity(validCities)
-    if (!hubCity) {
+    if (validCities.length === 0) {
+      clearCanvas()
+      return
+    }
+
+    const cityByName = new Map(validCities.map((c) => [c.city, c]))
+    const selectedCityItem = selectedCity ? (cityByName.get(selectedCity) ?? null) : null
+
+    // 全局默认态（未选中任何城市）在「城市足迹」模式下不渲染任何飞线，保持底图干净且零动画开销
+    if (viewMode === 'cities' && !selectedCityItem) {
       clearCanvas()
       return
     }
@@ -188,33 +200,54 @@ export default function LeafletCanvas({
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    const flyTargets = validCities.slice(0, 30).filter((c) => c.city !== hubCity.city)
-    if (
-      selectedCity &&
-      selectedCity !== hubCity.city &&
-      !flyTargets.some((c) => c.city === selectedCity)
-    ) {
-      const extra = validCities.find((c) => c.city === selectedCity)
-      if (extra) flyTargets.push(extra)
-    }
+    // 仅保留两端坐标均有效的真实跨城连接
+    const validConnections = connections
+      .map((conn) => {
+        const fromCity = cityByName.get(conn.from)
+        const toCity = cityByName.get(conn.to)
+        if (!fromCity || !toCity || fromCity.city === toCity.city) return null
+        return { ...conn, fromCity, toCity }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
 
-    const topCorridors = validCities.slice(0, 26).filter((c) => c.city !== hubCity.city)
+    // 选中城市时，仅提取真实以该城市为起点或终点的跨城连接（以选中城市为出发端点便于流向动画）
+    const selectedArcs = selectedCityItem
+      ? validConnections
+          .filter(
+            (conn) =>
+              conn.fromCity.city === selectedCityItem.city ||
+              conn.toCity.city === selectedCityItem.city
+          )
+          .map((conn) => ({
+            peer:
+              conn.fromCity.city === selectedCityItem.city ? conn.toCity : conn.fromCity,
+            trip_count: conn.trip_count,
+          }))
+      : []
+
+    const heatCorridors = (
+      selectedCityItem
+        ? validConnections.filter(
+            (conn) =>
+              conn.fromCity.city === selectedCityItem.city ||
+              conn.toCity.city === selectedCityItem.city
+          )
+        : validConnections
+    ).slice(0, 40)
+
     const maxCorridorLog = Math.max(
       1,
-      ...topCorridors.map((c) => Math.log1p(Math.max(1, c.visit_count)))
+      ...heatCorridors.map((c) => Math.log1p(Math.max(1, c.trip_count)))
     )
     const maxHeatLog = Math.max(
       1,
       ...validCities.map((c) => Math.log1p(Math.max(1, c.visit_count)))
     )
 
-    const hasSelection = Boolean(selectedCity)
-    const hubSelected = selectedCity === hubCity.city
     let dashPhase = 0
-    let startTs = performance.now()
-    let lastTs = startTs
+    let lastTs = performance.now()
 
-    const drawFrame = (now: number) => {
+    const drawFrame = () => {
       if (!mapRef.current) return
       const size = map.getSize()
       const cssW = Math.max(1, Math.round(size.x || containerRef.current?.clientWidth || 1))
@@ -237,132 +270,98 @@ export default function LeafletCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, cssW, cssH)
 
-      const hubPt = map.latLngToContainerPoint([hubCity.latitude, hubCity.longitude])
+      if (viewMode === 'cities' && selectedCityItem) {
+        const originPt = map.latLngToContainerPoint([
+          selectedCityItem.latitude,
+          selectedCityItem.longitude,
+        ])
+        if (Number.isFinite(originPt.x) && Number.isFinite(originPt.y) && selectedArcs.length > 0) {
+          // 仅渲染真实以选中城市为起点或终点的跨城行程连线：
+          // 极细 1px 清晰轮廓描边 + 锐利克制主虚线，无模糊光晕与宽幅白底
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+          const outlineColor = isDark ? 'rgba(17, 19, 24, 0.85)' : 'rgba(255, 255, 255, 0.92)'
+          const lineColor = isDark ? '#38BDF8' : '#0284C7'
 
-      if (viewMode === 'cities') {
-        if (Number.isFinite(hubPt.x) && Number.isFinite(hubPt.y)) {
-          const elapsedSec = (now - startTs) / 1000
-          const pulse = reducedMotion ? 0.45 : 0.5 + 0.5 * Math.sin(elapsedSec * 2.2)
+          for (const arc of selectedArcs) {
+            const endPt = map.latLngToContainerPoint([arc.peer.latitude, arc.peer.longitude])
+            if (!Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
+            const dist = Math.hypot(endPt.x - originPt.x, endPt.y - originPt.y)
+            if (dist < 4) continue
 
-          // 1. 中心枢纽呼吸光环
-          const haloRadius = 15 + pulse * 11
-          const haloGrad = ctx.createRadialGradient(
-            hubPt.x,
-            hubPt.y,
-            2,
-            hubPt.x,
-            hubPt.y,
-            haloRadius
-          )
-          if (isDark) {
-            haloGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.34 - pulse * 0.08).toFixed(3)})`)
-            haloGrad.addColorStop(0.55, `rgba(56, 189, 248, ${(0.14 - pulse * 0.05).toFixed(3)})`)
-            haloGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
-          } else {
-            haloGrad.addColorStop(0, `rgba(2, 132, 199, ${(0.28 - pulse * 0.07).toFixed(3)})`)
-            haloGrad.addColorStop(0.55, `rgba(2, 132, 199, ${(0.11 - pulse * 0.04).toFixed(3)})`)
-            haloGrad.addColorStop(1, 'rgba(2, 132, 199, 0)')
-          }
-          ctx.beginPath()
-          ctx.arc(hubPt.x, hubPt.y, haloRadius, 0, Math.PI * 2)
-          ctx.fillStyle = haloGrad
-          ctx.fill()
+            const [cx, cy] = computeScreenArcControlPoint(
+              originPt.x,
+              originPt.y,
+              endPt.x,
+              endPt.y
+            )
 
-          ctx.beginPath()
-          ctx.arc(hubPt.x, hubPt.y, 9 + pulse * 5, 0, Math.PI * 2)
-          ctx.strokeStyle = isDark
-            ? `rgba(56, 189, 248, ${(0.42 - pulse * 0.22).toFixed(3)})`
-            : `rgba(2, 132, 199, ${(0.34 - pulse * 0.18).toFixed(3)})`
-          ctx.lineWidth = 1.2
-          ctx.stroke()
+            ctx.beginPath()
+            ctx.setLineDash([6, 5])
+            ctx.lineDashOffset = -dashPhase
+            ctx.moveTo(originPt.x, originPt.y)
+            ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
+            ctx.strokeStyle = outlineColor
+            ctx.lineWidth = 3.5
+            ctx.stroke()
 
-          // 2. 流动二次贝塞尔飞线
-          if (flyTargets.length > 0) {
-            ctx.lineCap = 'round'
-            ctx.lineJoin = 'round'
-
-            for (const target of flyTargets) {
-              const endPt = map.latLngToContainerPoint([target.latitude, target.longitude])
-              if (!Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
-              const dist = Math.hypot(endPt.x - hubPt.x, endPt.y - hubPt.y)
-              if (dist < 4) continue
-
-              const [cx, cy] = computeScreenArcControlPoint(hubPt.x, hubPt.y, endPt.x, endPt.y)
-              const isHighlighted = selectedCity === target.city
-              let strokeColor: string
-              let lineWidth = isDark ? 1.85 : 2.0
-              let useSolidHighlight = false
-
-              if (hasSelection) {
-                if (isHighlighted) {
-                  strokeColor = isDark ? 'rgba(56, 189, 248, 0.96)' : 'rgba(3, 105, 161, 0.96)'
-                  lineWidth = 2.5
-                  useSolidHighlight = true
-                } else if (hubSelected) {
-                  strokeColor = isDark ? 'rgba(56, 189, 248, 0.78)' : 'rgba(2, 132, 199, 0.82)'
-                  lineWidth = 2.0
-                } else {
-                  strokeColor = isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.24)'
-                  lineWidth = 1.2
-                }
-              } else {
-                strokeColor = isDark ? 'rgba(56, 189, 248, 0.72)' : 'rgba(2, 132, 199, 0.78)'
-              }
-
-              ctx.lineCap = 'round'
-              if (useSolidHighlight) {
-                ctx.beginPath()
-                ctx.setLineDash([])
-                ctx.moveTo(hubPt.x, hubPt.y)
-                ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-                ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.2)'
-                ctx.lineWidth = 4.5
-                ctx.stroke()
-              }
-
-              ctx.beginPath()
-              ctx.setLineDash([7, 5])
-              ctx.lineDashOffset = -dashPhase
-              ctx.moveTo(hubPt.x, hubPt.y)
-              ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-              ctx.strokeStyle = strokeColor
-              ctx.lineWidth = lineWidth
-              ctx.stroke()
-            }
+            ctx.beginPath()
+            ctx.setLineDash([6, 5])
+            ctx.lineDashOffset = -dashPhase
+            ctx.moveTo(originPt.x, originPt.y)
+            ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
+            ctx.strokeStyle = lineColor
+            ctx.lineWidth = 1.6
+            ctx.stroke()
           }
         }
       } else {
-        // 「轨迹热力」模式：1. 跨城双层发光琥珀橙走廊线 + 2. 城市对数热力光晕
+        // 「轨迹热力」模式：1. 干净克制的真实跨城走廊线（极细描边 + 清晰主线） + 2. 城市对数热力光晕
         ctx.lineCap = 'round'
         ctx.lineJoin = 'round'
         ctx.setLineDash([])
 
-        if (Number.isFinite(hubPt.x) && Number.isFinite(hubPt.y) && topCorridors.length > 0) {
-          for (const target of topCorridors) {
-            const endPt = map.latLngToContainerPoint([target.latitude, target.longitude])
-            if (!Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
-            const dist = Math.hypot(endPt.x - hubPt.x, endPt.y - hubPt.y)
+        if (heatCorridors.length > 0) {
+          const outlineColor = isDark ? 'rgba(17, 19, 24, 0.72)' : 'rgba(255, 255, 255, 0.86)'
+          for (const corridor of heatCorridors) {
+            const startPt = map.latLngToContainerPoint([
+              corridor.fromCity.latitude,
+              corridor.fromCity.longitude,
+            ])
+            const endPt = map.latLngToContainerPoint([
+              corridor.toCity.latitude,
+              corridor.toCity.longitude,
+            ])
+            if (
+              !Number.isFinite(startPt.x) ||
+              !Number.isFinite(startPt.y) ||
+              !Number.isFinite(endPt.x) ||
+              !Number.isFinite(endPt.y)
+            ) {
+              continue
+            }
+            const dist = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y)
             if (dist < 4) continue
 
-            const [cx, cy] = computeScreenArcControlPoint(hubPt.x, hubPt.y, endPt.x, endPt.y)
-            const freqRatio = Math.log1p(Math.max(1, target.visit_count)) / maxCorridorLog
-            const coreOpacity = Number((0.45 + freqRatio * 0.45).toFixed(2))
+            const [cx, cy] = computeScreenArcControlPoint(startPt.x, startPt.y, endPt.x, endPt.y)
+            const freqRatio = Math.log1p(Math.max(1, corridor.trip_count)) / maxCorridorLog
+            const coreOpacity = Number((0.55 + freqRatio * 0.4).toFixed(2))
 
             ctx.beginPath()
-            ctx.moveTo(hubPt.x, hubPt.y)
+            ctx.moveTo(startPt.x, startPt.y)
             ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-            ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)'
-            ctx.lineWidth = 6
+            ctx.strokeStyle = outlineColor
+            ctx.lineWidth = 3.2
             ctx.stroke()
 
             ctx.beginPath()
-            ctx.moveTo(hubPt.x, hubPt.y)
+            ctx.moveTo(startPt.x, startPt.y)
             ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
             ctx.strokeStyle =
               freqRatio > 0.55
-                ? `rgba(245, 158, 11, ${coreOpacity})`
-                : `rgba(251, 146, 60, ${coreOpacity})`
-            ctx.lineWidth = 2.5
+                ? `rgba(217, 119, 6, ${coreOpacity})`
+                : `rgba(234, 88, 12, ${coreOpacity})`
+            ctx.lineWidth = 1.6
             ctx.stroke()
           }
         }
@@ -427,7 +426,7 @@ export default function LeafletCanvas({
       ctx.restore()
     }
 
-    const onSync = () => drawFrame(performance.now())
+    const onSync = () => drawFrame()
     map.on('move', onSync)
     map.on('zoom', onSync)
     map.on('zoomend', onSync)
@@ -435,20 +434,19 @@ export default function LeafletCanvas({
     map.on('resize', onSync)
     map.on('viewreset', onSync)
 
-    drawFrame(performance.now())
+    drawFrame()
 
-    if (viewMode === 'cities' && !reducedMotion) {
+    if (viewMode === 'cities' && selectedCityItem && selectedArcs.length > 0 && !reducedMotion) {
       const tick = (now: number) => {
         const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000))
         lastTs = now
         if (!document.hidden) {
-          dashPhase = (dashPhase + dt * 18) % 10
-          drawFrame(now)
+          dashPhase = (dashPhase + dt * 18) % 11
+          drawFrame()
         }
         rafRef.current = requestAnimationFrame(tick)
       }
-      startTs = performance.now()
-      lastTs = startTs
+      lastTs = performance.now()
       rafRef.current = requestAnimationFrame(tick)
     }
 
@@ -464,7 +462,7 @@ export default function LeafletCanvas({
         rafRef.current = null
       }
     }
-  }, [mapReady, loaded, cities, viewMode, selectedCity, themeTick])
+  }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick])
 
   // 城市坐标钉（直接使用 WGS-84 经纬度，无 GCJ-02 偏移）
   useEffect(() => {
@@ -481,13 +479,34 @@ export default function LeafletCanvas({
     const hubCity = findHubCity(validCities)
     const isDark = isDarkThemeActive()
 
-    // 屏幕空间标签防碰撞：优先保证选中城市与枢纽城市标签显示，邻近重叠城市自动隐藏文字仅留圆点，缩放放大后自动展开
+    // 屏幕空间标签防碰撞：优先保证选中城市、其真实直连城市与枢纽城市标签显示
+    const connectedPeers = new Set<string>()
+    if (selectedCity) {
+      for (const conn of connections) {
+        if (conn.from === selectedCity) connectedPeers.add(conn.to)
+        else if (conn.to === selectedCity) connectedPeers.add(conn.from)
+      }
+    }
     const maxLabels = viewMode === 'heat' ? 10 : 14
     const placedLabels: Array<{ x: number; y: number; w: number; h: number }> = []
     const labelAllowed = new Set<string>()
     const priorityOrder = [...validCities].sort((a, b) => {
-      const pa = a.city === selectedCity ? 2 : a.city === hubCity?.city ? 1 : 0
-      const pb = b.city === selectedCity ? 2 : b.city === hubCity?.city ? 1 : 0
+      const pa =
+        a.city === selectedCity
+          ? 3
+          : connectedPeers.has(a.city)
+            ? 2
+            : a.city === hubCity?.city
+              ? 1
+              : 0
+      const pb =
+        b.city === selectedCity
+          ? 3
+          : connectedPeers.has(b.city)
+            ? 2
+            : b.city === hubCity?.city
+              ? 1
+              : 0
       if (pa !== pb) return pb - pa
       return b.visit_count - a.visit_count
     })
@@ -513,6 +532,7 @@ export default function LeafletCanvas({
       }
     }
 
+    const maxVisitCount = Math.max(1, ...validCities.map((c) => Math.max(1, c.visit_count)))
     for (let i = 0; i < validCities.length; i += 1) {
       const city = validCities[i]
       const isSel = selectedCity === city.city
@@ -521,7 +541,16 @@ export default function LeafletCanvas({
       const el =
         viewMode === 'heat'
           ? createHeatCityDotElement(city.city, i, isSel, isHub, showLabel)
-          : createCityPinElement(city.city, i, isSel, isDark, isHub, showLabel)
+          : createCityPinElement(
+              city.city,
+              i,
+              isSel,
+              isDark,
+              isHub,
+              showLabel,
+              city.visit_count,
+              maxVisitCount
+            )
 
       const icon = L.divIcon({
         className: 'md-leaflet-pin',
@@ -536,7 +565,7 @@ export default function LeafletCanvas({
       marker.on('click', () => onSelectCityRef.current(city.city))
       marker.addTo(layer)
     }
-  }, [mapReady, loaded, cities, viewMode, selectedCity, themeTick, zoomTick])
+  }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick, zoomTick])
 
   // 视角自适应：首次加载、切换车辆/时间范围或清除城市筛选时重算视野
   useEffect(() => {
@@ -575,7 +604,7 @@ export default function LeafletCanvas({
     if (!mapReady || !map || !selectedCity) return
     const target = cities.find((c) => c.city === selectedCity)
     if (!target || !Number.isFinite(target.latitude) || !Number.isFinite(target.longitude)) return
-    map.flyTo([target.latitude, target.longitude], 10, { duration: 0.35 })
+    map.flyTo([target.latitude, target.longitude], 9, { duration: 0.35 })
   }, [mapReady, selectedCity, cities])
 
   return (

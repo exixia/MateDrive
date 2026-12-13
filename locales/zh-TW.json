@@ -112,6 +112,7 @@
   "home.syncingLive": "同步中",
   "home.syncingVehicleData": "正在同步車輛資料…",
   "home.syncTimeout": "網路連線較慢，暫未取得最新資料",
+  "home.cachedOfflineHint": "更新逾時，目前顯示上次快取",
   "home.loadingCar": "正在載入車輛資訊",
   "home.toggleTheme": "切換明暗主題",
   "home.openSettings": "開啟設定",

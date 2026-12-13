@@ -24,6 +24,63 @@ interface CityFootprint {
   last_visit: Date
 }
 
+interface CityConnection {
+  from: string
+  to: string
+  trip_count: number
+  total_km: number
+}
+
+async function queryCityConnections(
+  carId: number | null,
+  range: TimeRange
+): Promise<CityConnection[]> {
+  let connQuery = `
+    WITH drive_cities AS (
+      SELECT
+        ${normalizedCitySql('sa', 'sg')} AS start_city,
+        ${normalizedCitySql('ea', 'eg')} AS end_city,
+        d.distance
+      FROM drives d
+      LEFT JOIN addresses sa ON d.start_address_id = sa.id
+      LEFT JOIN geofences sg ON d.start_geofence_id = sg.id
+      LEFT JOIN addresses ea ON d.end_address_id = ea.id
+      LEFT JOIN geofences eg ON d.end_geofence_id = eg.id
+      WHERE d.end_date IS NOT NULL
+  `
+
+  const connParams: unknown[] = []
+  if (carId != null) {
+    connQuery += ` AND d.car_id = $${connParams.length + 1}`
+    connParams.push(carId)
+  }
+  connQuery = appendTimeRange(connQuery, connParams, range, 'd.start_date')
+
+  connQuery += `
+    )
+    SELECT
+      LEAST(start_city, end_city) AS from_city,
+      GREATEST(start_city, end_city) AS to_city,
+      COUNT(*) AS trip_count,
+      COALESCE(SUM(distance), 0) AS total_km
+    FROM drive_cities
+    WHERE start_city IS NOT NULL AND start_city != ''
+      AND end_city IS NOT NULL AND end_city != ''
+      AND start_city != end_city
+    GROUP BY LEAST(start_city, end_city), GREATEST(start_city, end_city)
+    ORDER BY trip_count DESC, total_km DESC
+    LIMIT 200
+  `
+
+  const result = await pool.query(connQuery, connParams)
+  return result.rows.map((row) => ({
+    from: String(row.from_city).trim(),
+    to: String(row.to_city).trim(),
+    trip_count: parseInt(row.trip_count, 10),
+    total_km: Number(Number(row.total_km || 0).toFixed(1)),
+  }))
+}
+
 async function queryCityFootprints(
   carId: number | null,
   range: TimeRange
@@ -112,7 +169,9 @@ export async function GET(request: Request) {
 
     if (process.env.SKIP_DB_CONNECTION === 'true') {
       return NextResponse.json(
-        type === 'cities' ? [] : { cities: [], positions: [], totalCount: 0, hasNextPage: false }
+        type === 'cities'
+          ? []
+          : { cities: [], connections: [], positions: [], totalCount: 0, hasNextPage: false }
       )
     }
 
@@ -120,11 +179,13 @@ export async function GET(request: Request) {
     const carId = await resolveCarId(rawCarId, { forceRefresh })
     if (carId == null) {
       return NextResponse.json(
-        type === 'cities' ? [] : { cities: [], positions: [], totalCount: 0, hasNextPage: false }
+        type === 'cities'
+          ? []
+          : { cities: [], connections: [], positions: [], totalCount: 0, hasNextPage: false }
       )
     }
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `footprint-v4:${type}:${carId}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
+    const cacheKey = `footprint-v5:${type}:${carId}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
 
     const { value: payload, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
@@ -168,9 +229,10 @@ export async function GET(request: Request) {
         positionsQuery += ` ORDER BY p.date DESC LIMIT $${positionsParams.length + 1} OFFSET $${positionsParams.length + 2}`
         positionsParams.push(limit + 1, offset)
 
-        const [positionsResult, cities] = await Promise.all([
+        const [positionsResult, cities, connections] = await Promise.all([
           pool.query(positionsQuery, positionsParams),
           page === 1 ? queryCityFootprints(carId, range) : Promise.resolve<CityFootprint[]>([]),
+          page === 1 ? queryCityConnections(carId, range) : Promise.resolve<CityConnection[]>([]),
         ])
 
         const hasNextPage = positionsResult.rows.length > limit
@@ -197,6 +259,7 @@ export async function GET(request: Request) {
         if (page > 1) {
           return {
             cities: [],
+            connections: [],
             positions,
             totalCount,
             hasNextPage,
@@ -210,6 +273,7 @@ export async function GET(request: Request) {
 
         return {
           cities,
+          connections,
           positions,
           totalCount,
           hasNextPage,

@@ -105,6 +105,11 @@ export function useCachedFetch<T>(
 
     fetch(withBasePath(url), { signal: controller.signal })
       .then((res) => {
+        if (res.status === 504) {
+          const timeoutErr = new Error('请求超时') as Error & { isTimeout?: boolean }
+          timeoutErr.isTimeout = true
+          throw timeoutErr
+        }
         if (!res.ok) throw new Error('加载失败')
         return res.json() as Promise<T>
       })
@@ -128,13 +133,14 @@ export function useCachedFetch<T>(
         if (slowTimer) clearTimeout(slowTimer)
         if (timeoutTimer) clearTimeout(timeoutTimer)
         if (err instanceof DOMException && err.name === 'AbortError') return
+        const isTimeout = Boolean((err as { isTimeout?: boolean } | null)?.isTimeout)
         setPhaseState({ key, attempt: retryCount, pending: false, slow: false })
         setFetchState({
           key,
           data: cached?.data ?? null,
-          error: '加载失败',
+          error: isTimeout ? '请求超时' : '加载失败',
           attempt: retryCount,
-          timedOut: false,
+          timedOut: isTimeout,
         })
       })
 

@@ -112,6 +112,7 @@
   "home.syncingLive": "Sync…",
   "home.syncingVehicleData": "Fahrzeugdaten werden synchronisiert…",
   "home.syncTimeout": "Verbindung langsam, Server nicht erreichbar",
+  "home.cachedOfflineHint": "Zeitüberschreitung, zeige Cache-Daten",
   "home.loadingCar": "Lade Fahrzeugdaten",
   "home.toggleTheme": "Design wechseln",
   "home.openSettings": "Einstellungen öffnen",

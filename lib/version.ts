@@ -30,7 +30,7 @@ export interface VersionInfo {
   checkedAt: string
 }
 
-function parseSemver(raw: string): [number, number, number] | null {
+export function parseSemver(raw: string): [number, number, number] | null {
   const cleaned = raw.trim().replace(/^[vV]/, '').split(/[-+]/)[0]
   if (!cleaned) return null
   const parts = cleaned.split('.')
@@ -40,18 +40,24 @@ function parseSemver(raw: string): [number, number, number] | null {
   return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0]
 }
 
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a)
+  const pb = parseSemver(b)
+  if (!pa && !pb) return 0
+  if (!pa) return -1
+  if (!pb) return 1
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] !== pb[i]) return pa[i] - pb[i]
+  }
+  return 0
+}
+
 export function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^[vV]/, '')
 }
 
 export function isNewerVersion(remote: string | null | undefined, local: string): boolean {
   if (!remote) return false
-  const r = parseSemver(remote)
-  const l = parseSemver(local)
-  if (!r || !l) return false
-  for (let i = 0; i < 3; i += 1) {
-    if (r[i] > l[i]) return true
-    if (r[i] < l[i]) return false
-  }
-  return false
+  if (!parseSemver(remote) || !parseSemver(local)) return false
+  return compareSemver(remote, local) > 0
 }

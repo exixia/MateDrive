@@ -112,6 +112,7 @@
   "home.syncingLive": "Syncing",
   "home.syncingVehicleData": "Syncing vehicle data…",
   "home.syncTimeout": "Connection is slow, unable to reach server",
+  "home.cachedOfflineHint": "Refresh timed out, showing cached data",
   "home.loadingCar": "Loading vehicle info",
   "home.toggleTheme": "Toggle light/dark theme",
   "home.openSettings": "Open settings",

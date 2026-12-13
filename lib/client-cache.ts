@@ -48,14 +48,26 @@ const vehiclesState: SharedVehiclesState<unknown> = {
   inflight: null,
 }
 
-export async function fetchSharedVehicles<T>(): Promise<T[]> {
-  if (vehiclesState.data && vehiclesState.expiresAt > Date.now()) {
+const VEHICLES_FETCH_TIMEOUT_MS = 6_000
+
+export async function fetchSharedVehicles<T>(options?: {
+  force?: boolean
+  timeoutMs?: number
+}): Promise<T[]> {
+  const force = Boolean(options?.force)
+  const timeoutMs = options?.timeoutMs ?? VEHICLES_FETCH_TIMEOUT_MS
+  if (!force && vehiclesState.data && vehiclesState.expiresAt > Date.now()) {
     return vehiclesState.data as T[]
   }
-  if (vehiclesState.inflight) {
+  if (!force && vehiclesState.inflight) {
     return vehiclesState.inflight as Promise<T[]>
   }
-  const promise = fetch(withBasePath('/api/vehicles'))
+  const controller = new AbortController()
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null
+  const promise = fetch(withBasePath('/api/vehicles'), {
+    cache: 'no-store',
+    signal: controller.signal,
+  })
     .then((response) => {
       if (!response.ok) throw new Error('Failed to load vehicles')
       return response.json()
@@ -67,6 +79,7 @@ export async function fetchSharedVehicles<T>(): Promise<T[]> {
       return list as T[]
     })
     .finally(() => {
+      if (timer) clearTimeout(timer)
       if (vehiclesState.inflight === promise) {
         vehiclesState.inflight = null
       }

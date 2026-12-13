@@ -10,12 +10,12 @@ import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import { useVersionCheck } from '@/hooks/use-version-check'
 import { withBasePath } from '@/lib/base-path'
 import { carModelLabel, inferCarModel } from '@/lib/car-models'
 import { readStatusSnapshot, writeStatusSnapshot } from '@/lib/home-snapshot'
 import { colorTitle, trimTitle } from '@/lib/tesla-image'
 import type { VehicleStatus } from '@/lib/vehicle-data'
-import type { VersionInfo } from '@/lib/version'
 
 const LOW_TIRE_THRESHOLD_BAR = 2.4
 const DISMISSED_VERSION_KEY = 'matedrive_dismissed_version'
@@ -82,6 +82,7 @@ export default function HomePage() {
   const [toast, setToast] = useState('')
   const [bootPhase, setBootPhase] = useState<'normal' | 'slow' | 'timeout'>('normal')
   const [bootRetryTick, setBootRetryTick] = useState(0)
+  const [backgroundSyncFailed, setBackgroundSyncFailed] = useState(false)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const refreshAbortRef = useRef<AbortController | null>(null)
@@ -90,6 +91,7 @@ export default function HomePage() {
   const handleStatusSuccess = useCallback(
     (fresh: VehicleStatus) => {
       writeStatusSnapshot(carId, fresh)
+      setBackgroundSyncFailed(false)
     },
     [carId]
   )
@@ -107,17 +109,17 @@ export default function HomePage() {
   } = useCachedFetch<VehicleStatus>(statusKey, statusUrl, 8_000, {
     initialData: persistedSnapshot,
     slowThresholdMs: 1_200,
-    timeoutMs: 10_000,
+    timeoutMs: 6_500,
     onSuccess: handleStatusSuccess,
   })
 
-  // 首次无车辆列表缓存时的慢网(1.2s)与超时(10s)阶段计时
+  // 首次无车辆列表缓存时的慢网(1.2s)与超时(6.5s)阶段计时
   const waitingForCarList = !car && carsLoading
   useEffect(() => {
     if (!waitingForCarList) return
     const resetTimer = setTimeout(() => setBootPhase('normal'), 0)
     const slowTimer = setTimeout(() => setBootPhase('slow'), 1_200)
-    const timeoutTimer = setTimeout(() => setBootPhase('timeout'), 10_000)
+    const timeoutTimer = setTimeout(() => setBootPhase('timeout'), 6_500)
     return () => {
       clearTimeout(resetTimer)
       clearTimeout(slowTimer)
@@ -125,10 +127,18 @@ export default function HomePage() {
     }
   }, [waitingForCarList, bootRetryTick])
 
-  // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 30s；切后台自动暂停
+  // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 30s；切后台自动暂停，切回前台立即静默刷新
   const isActiveTelemetryState = status?.state === 'driving' || status?.state === 'charging'
   useEffect(() => {
-    if (carId == null) return
+    if (carId == null) {
+      const onVisibleNoCar = () => {
+        if (document.visibilityState === 'visible') {
+          void refreshCars()
+        }
+      }
+      document.addEventListener('visibilitychange', onVisibleNoCar)
+      return () => document.removeEventListener('visibilitychange', onVisibleNoCar)
+    }
     const pollIntervalMs = isActiveTelemetryState ? 8_000 : 30_000
     let timerId: ReturnType<typeof setTimeout> | null = null
     let controller: AbortController | null = null
@@ -138,29 +148,40 @@ export default function HomePage() {
       if (disposed || document.visibilityState !== 'visible') return
       if (timerId) clearTimeout(timerId)
       timerId = setTimeout(() => {
-        void pollOnce()
+        void pollOnce(false)
       }, pollIntervalMs)
     }
 
-    const pollOnce = async () => {
+    const pollOnce = async (fromForegroundResume: boolean) => {
       if (disposed || document.visibilityState !== 'visible') return
       controller?.abort()
       const nextController = new AbortController()
       controller = nextController
+      const timeoutTimer = setTimeout(() => nextController.abort(), 6_500)
       try {
         const response = await fetch(withBasePath(`/api/status?carId=${carId}`), {
           cache: 'no-store',
           signal: nextController.signal,
         })
-        if (!response.ok) return
+        if (!response.ok) {
+          if (fromForegroundResume && !disposed) {
+            setBackgroundSyncFailed(true)
+          }
+          return
+        }
         const fresh = (await response.json()) as VehicleStatus
         if (!disposed && !nextController.signal.aborted) {
           writeStatusSnapshot(carId, fresh)
           setStatusData(fresh)
+          setBackgroundSyncFailed(false)
         }
       } catch {
-        // 后台静默轮询失败不打断用户当前展示
+        // 后台静默刷新超时或网络波动时保留上次缓存快照，切回前台触发失败时给出轻量非阻塞提示
+        if (fromForegroundResume && !disposed) {
+          setBackgroundSyncFailed(true)
+        }
       } finally {
+        clearTimeout(timeoutTimer)
         if (!disposed && document.visibilityState === 'visible') {
           scheduleNext()
         }
@@ -169,7 +190,7 @@ export default function HomePage() {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void pollOnce()
+        void pollOnce(true)
       } else {
         if (timerId) clearTimeout(timerId)
         timerId = null
@@ -185,13 +206,9 @@ export default function HomePage() {
       controller?.abort()
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [carId, isActiveTelemetryState, setStatusData])
+  }, [carId, isActiveTelemetryState, refreshCars, setStatusData])
 
-  const { data: versionInfo } = useCachedFetch<VersionInfo>(
-    'app-version',
-    '/api/version',
-    30 * 60_000
-  )
+  const versionInfo = useVersionCheck()
   const dismissedVersion = useSyncExternalStore(
     subscribeDismissedVersion,
     getDismissedVersionSnapshot,
@@ -250,9 +267,11 @@ export default function HomePage() {
     refreshAbortRef.current?.abort()
     const controller = new AbortController()
     refreshAbortRef.current = controller
+    const timeoutTimer = setTimeout(() => controller.abort(), 6_500)
 
     try {
       const response = await fetch(withBasePath(`/api/status?carId=${carId}&refresh=1`), {
+        cache: 'no-store',
         signal: controller.signal,
       })
       if (!response.ok) throw new Error('同步失败')
@@ -260,10 +279,21 @@ export default function HomePage() {
       if (controller.signal.aborted) return
       writeStatusSnapshot(carId, data)
       setStatusData(data)
+      setBackgroundSyncFailed(false)
       showToast(t('home.syncedJustNow'))
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        // 仅当不是被新请求替换而是超时触发时提示
+        if (refreshAbortRef.current === controller) {
+          setBackgroundSyncFailed(true)
+          showToast(t('home.syncFailed'))
+        }
+        return
+      }
+      setBackgroundSyncFailed(true)
       showToast(t('home.syncFailed'))
+    } finally {
+      clearTimeout(timeoutTimer)
     }
   }
 
@@ -600,6 +630,28 @@ export default function HomePage() {
                 ✕
               </button>
             </div>
+          </div>
+        ) : null}
+        {status && !isRevalidating && (statusError || statusIsTimedOut || backgroundSyncFailed) ? (
+          <div className="mb-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setBackgroundSyncFailed(false)
+                void handleRefreshStatus()
+              }}
+              className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full px-3 py-1 text-[12px] ink-secondary transition-opacity active:opacity-60"
+              style={{ background: 'var(--surface-tint)' }}
+              role="status"
+              aria-live="polite"
+            >
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: '#F59E0B' }}
+              />
+              <span>{t('home.cachedOfflineHint')}</span>
+              <span style={{ color: 'var(--accent-sky)' }}>{t('common.tapToRetry')}</span>
+            </button>
           </div>
         ) : null}
         <p className="mb-2.5 text-center text-[13px] tabular-nums ink-muted opacity-80">

@@ -124,7 +124,10 @@ export async function getSessionVersion(): Promise<string | null> {
   if (cached && cached.expiresAt > now) {
     return cached.value
   }
-  const value = await getSetting('session_version').catch(() => null)
+  const value = await Promise.race<string | null>([
+    getSetting('session_version').catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_500)),
+  ])
   globalForSessionVer.__matedriveSessionVer = {
     value: value || null,
     expiresAt: now + SESSION_VER_TTL_MS,

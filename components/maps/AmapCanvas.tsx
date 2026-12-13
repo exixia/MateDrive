@@ -24,6 +24,7 @@ declare global {
 export default function AmapCanvas({
   positions,
   cities,
+  connections = [],
   viewMode,
   selectedCity,
   onSelectCity,
@@ -138,33 +139,35 @@ export default function AmapCanvas({
     if (!mapReady || !map || !window.AMap) return
 
     destroyFlyLayer(map)
-    if (!loaded || viewMode !== 'cities' || !window.AMap.CustomLayer) return
+    // 全局默认态（未选中任何城市）不绘制辐射飞线，仅干净展示所有点亮城市的圆点与标签
+    if (!loaded || viewMode !== 'cities' || !selectedCity || !window.AMap.CustomLayer) return
 
     const validCities = cities.filter(
       (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
     )
-    const hubCity = findHubCity(validCities)
-    if (!hubCity) return
+    const cityByName = new Map(validCities.map((c) => [c.city, c]))
+    const originCity = cityByName.get(selectedCity)
+    if (!originCity) return
 
-    const targets = validCities.slice(0, 30).filter((c) => c.city !== hubCity.city)
-    if (
-      selectedCity &&
-      selectedCity !== hubCity.city &&
-      !targets.some((c) => c.city === selectedCity)
-    ) {
-      const extra = validCities.find((c) => c.city === selectedCity)
-      if (extra) targets.push(extra)
-    }
+    // 仅提取真实以选中城市为起点或终点的跨城行程连线
+    const targetCities = connections
+      .filter((conn) => conn.from === originCity.city || conn.to === originCity.city)
+      .map((conn) => {
+        const peerName = conn.from === originCity.city ? conn.to : conn.from
+        return cityByName.get(peerName) ?? null
+      })
+      .filter((peer): peer is NonNullable<typeof peer> => peer !== null && peer.city !== originCity.city)
 
-    const hubCoord = wgs84ToGcj02(hubCity.latitude, hubCity.longitude)
-    const hubLngLat = new window.AMap.LngLat(hubCoord[0], hubCoord[1])
-    const targetItems = targets.map((city) => {
+    const originCoord = wgs84ToGcj02(originCity.latitude, originCity.longitude)
+    const originLngLat = new window.AMap.LngLat(originCoord[0], originCoord[1])
+    const targetItems = targetCities.map((city) => {
       const coord = wgs84ToGcj02(city.latitude, city.longitude)
       return {
         city: city.city,
         lngLat: new window.AMap.LngLat(coord[0], coord[1]),
       }
     })
+    if (targetItems.length === 0) return
 
     const canvas = document.createElement('canvas')
     canvas.style.pointerEvents = 'none'
@@ -178,14 +181,11 @@ export default function AmapCanvas({
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const hasSelection = Boolean(selectedCity)
-    const hubSelected = selectedCity === hubCity.city
 
     let dashPhase = 0
-    let startTs = performance.now()
-    let lastTs = startTs
+    let lastTs = performance.now()
 
-    const drawFrame = (now: number) => {
+    const drawFrame = () => {
       if (!mapInstance.current) return
       const size = map.getSize()
       const cssW = Math.max(1, Math.round(size?.width || mapRef.current?.clientWidth || 1))
@@ -208,126 +208,71 @@ export default function AmapCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, cssW, cssH)
 
-      const hubPt = map.lngLatToContainer(hubLngLat)
-      if (!hubPt || !Number.isFinite(hubPt.x) || !Number.isFinite(hubPt.y)) {
+      const originPt = map.lngLatToContainer(originLngLat)
+      if (!originPt || !Number.isFinite(originPt.x) || !Number.isFinite(originPt.y)) {
         ctx.restore()
         return
       }
 
-      const elapsedSec = (now - startTs) / 1000
-      const pulse = reducedMotion ? 0.45 : 0.5 + 0.5 * Math.sin(elapsedSec * 2.2)
+      // 干净利落的真实跨城飞线：极细 1px 清晰轮廓描边 + 锐利主虚线，无发光/白光底衬
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      const outlineColor = isDark ? 'rgba(17, 19, 24, 0.85)' : 'rgba(255, 255, 255, 0.92)'
+      const lineColor = isDark ? '#38BDF8' : '#0284C7'
 
-      const haloRadius = 15 + pulse * 11
-      const haloGrad = ctx.createRadialGradient(
-        hubPt.x,
-        hubPt.y,
-        2,
-        hubPt.x,
-        hubPt.y,
-        haloRadius
-      )
-      if (isDark) {
-        haloGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.34 - pulse * 0.08).toFixed(3)})`)
-        haloGrad.addColorStop(0.55, `rgba(56, 189, 248, ${(0.14 - pulse * 0.05).toFixed(3)})`)
-        haloGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
-      } else {
-        haloGrad.addColorStop(0, `rgba(2, 132, 199, ${(0.28 - pulse * 0.07).toFixed(3)})`)
-        haloGrad.addColorStop(0.55, `rgba(2, 132, 199, ${(0.11 - pulse * 0.04).toFixed(3)})`)
-        haloGrad.addColorStop(1, 'rgba(2, 132, 199, 0)')
-      }
-      ctx.beginPath()
-      ctx.arc(hubPt.x, hubPt.y, haloRadius, 0, Math.PI * 2)
-      ctx.fillStyle = haloGrad
-      ctx.fill()
+      for (const item of targetItems) {
+        const endPt = map.lngLatToContainer(item.lngLat)
+        if (!endPt || !Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
 
-      ctx.beginPath()
-      ctx.arc(hubPt.x, hubPt.y, 9 + pulse * 5, 0, Math.PI * 2)
-      ctx.strokeStyle = isDark
-        ? `rgba(56, 189, 248, ${(0.42 - pulse * 0.22).toFixed(3)})`
-        : `rgba(2, 132, 199, ${(0.34 - pulse * 0.18).toFixed(3)})`
-      ctx.lineWidth = 1.2
-      ctx.stroke()
+        const dist = Math.hypot(endPt.x - originPt.x, endPt.y - originPt.y)
+        if (dist < 4) continue
 
-      if (targetItems.length > 0) {
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
+        const [cx, cy] = computeScreenArcControlPoint(originPt.x, originPt.y, endPt.x, endPt.y)
 
-        for (const item of targetItems) {
-          const endPt = map.lngLatToContainer(item.lngLat)
-          if (!endPt || !Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
+        ctx.beginPath()
+        ctx.setLineDash([6, 5])
+        ctx.lineDashOffset = -dashPhase
+        ctx.moveTo(originPt.x, originPt.y)
+        ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
+        ctx.strokeStyle = outlineColor
+        ctx.lineWidth = 3.5
+        ctx.stroke()
 
-          const dist = Math.hypot(endPt.x - hubPt.x, endPt.y - hubPt.y)
-          if (dist < 4) continue
-
-          const [cx, cy] = computeScreenArcControlPoint(hubPt.x, hubPt.y, endPt.x, endPt.y)
-          const isHighlighted = selectedCity === item.city
-          let strokeColor: string
-          let lineWidth = 1.25
-          let useSolidHighlight = false
-
-          if (hasSelection) {
-            if (isHighlighted) {
-              strokeColor = isDark ? 'rgba(56, 189, 248, 0.92)' : 'rgba(2, 132, 199, 0.9)'
-              lineWidth = 2.1
-              useSolidHighlight = true
-            } else if (hubSelected) {
-              strokeColor = isDark ? 'rgba(56, 189, 248, 0.52)' : 'rgba(2, 132, 199, 0.48)'
-              lineWidth = 1.5
-            } else {
-              strokeColor = isDark ? 'rgba(56, 189, 248, 0.13)' : 'rgba(2, 132, 199, 0.11)'
-              lineWidth = 1
-            }
-          } else {
-            strokeColor = isDark ? 'rgba(56, 189, 248, 0.34)' : 'rgba(2, 132, 199, 0.32)'
-          }
-
-          if (useSolidHighlight) {
-            ctx.beginPath()
-            ctx.setLineDash([])
-            ctx.moveTo(hubPt.x, hubPt.y)
-            ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-            ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.22)'
-            ctx.lineWidth = 4.5
-            ctx.stroke()
-          }
-
-          ctx.beginPath()
-          ctx.setLineDash([5, 5])
-          ctx.lineDashOffset = -dashPhase
-          ctx.moveTo(hubPt.x, hubPt.y)
-          ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
-          ctx.strokeStyle = strokeColor
-          ctx.lineWidth = lineWidth
-          ctx.stroke()
-        }
+        ctx.beginPath()
+        ctx.setLineDash([6, 5])
+        ctx.lineDashOffset = -dashPhase
+        ctx.moveTo(originPt.x, originPt.y)
+        ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
+        ctx.strokeStyle = lineColor
+        ctx.lineWidth = 1.6
+        ctx.stroke()
       }
 
       ctx.restore()
     }
 
-    customLayer.render = () => drawFrame(performance.now())
+    customLayer.render = () => drawFrame()
     customLayer.setMap(map)
     flyLayerRef.current = customLayer
 
-    const onMapSync = () => drawFrame(performance.now())
+    const onMapSync = () => drawFrame()
     map.on('mapmove', onMapSync)
     map.on('zoomchange', onMapSync)
     map.on('resize', onMapSync)
 
-    drawFrame(performance.now())
+    drawFrame()
 
     if (!reducedMotion) {
       const tick = (now: number) => {
         const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000))
         lastTs = now
         if (!document.hidden) {
-          dashPhase = (dashPhase + dt * 18) % 10
-          drawFrame(now)
+          dashPhase = (dashPhase + dt * 18) % 11
+          drawFrame()
         }
         flyRafRef.current = requestAnimationFrame(tick)
       }
-      startTs = performance.now()
-      lastTs = startTs
+      lastTs = performance.now()
       flyRafRef.current = requestAnimationFrame(tick)
     }
 
@@ -337,7 +282,7 @@ export default function AmapCanvas({
       map.off('resize', onMapSync)
       destroyFlyLayer(map)
     }
-  }, [mapReady, loaded, cities, viewMode, selectedCity, themeTick, destroyFlyLayer])
+  }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick, destroyFlyLayer])
 
   useEffect(() => {
     const map = mapInstance.current
@@ -350,34 +295,42 @@ export default function AmapCanvas({
     const validCities = cities.filter(
       (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
     )
-    const hubCity = findHubCity(validCities)
-    if (hubCity && validCities.length >= 2 && window.AMap.BezierCurve) {
-      const hubCoord = wgs84ToGcj02(hubCity.latitude, hubCity.longitude)
-      const topCorridors = validCities.slice(0, 26).filter((c) => c.city !== hubCity.city)
+    const cityByName = new Map(validCities.map((c) => [c.city, c]))
+    const activeConnections = connections
+      .filter((conn) => !selectedCity || conn.from === selectedCity || conn.to === selectedCity)
+      .slice(0, 40)
+
+    if (activeConnections.length > 0 && window.AMap.BezierCurve) {
       const maxLog = Math.max(
         1,
-        ...topCorridors.map((c) => Math.log1p(Math.max(1, c.visit_count)))
+        ...activeConnections.map((c) => Math.log1p(Math.max(1, c.trip_count)))
       )
 
-      for (const target of topCorridors) {
-        const targetCoord = wgs84ToGcj02(target.latitude, target.longitude)
-        const dist = Math.hypot(targetCoord[0] - hubCoord[0], targetCoord[1] - hubCoord[1])
+      for (const conn of activeConnections) {
+        const fromCity = cityByName.get(conn.from)
+        const toCity = cityByName.get(conn.to)
+        if (!fromCity || !toCity || fromCity.city === toCity.city) continue
+
+        const fromCoord = wgs84ToGcj02(fromCity.latitude, fromCity.longitude)
+        const toCoord = wgs84ToGcj02(toCity.latitude, toCity.longitude)
+        const dist = Math.hypot(toCoord[0] - fromCoord[0], toCoord[1] - fromCoord[1])
         if (dist < 0.01) continue
 
-        const ctrl = computeGeoArcControlPoint(hubCoord, targetCoord)
-        const freqRatio = Math.log1p(Math.max(1, target.visit_count)) / maxLog
+        const ctrl = computeGeoArcControlPoint(fromCoord, toCoord)
+        const freqRatio = Math.log1p(Math.max(1, conn.trip_count)) / maxLog
         const coreOpacity = Number((0.45 + freqRatio * 0.45).toFixed(2))
         const curvePath = [
-          [hubCoord[0], hubCoord[1]],
-          [ctrl[0], ctrl[1], targetCoord[0], targetCoord[1]],
+          [fromCoord[0], fromCoord[1]],
+          [ctrl[0], ctrl[1], toCoord[0], toCoord[1]],
         ]
 
+        const isDarkHeat = isDarkThemeActive()
         const outerCurve = new window.AMap.BezierCurve({
           path: curvePath,
           isOutline: false,
-          strokeColor: '#0EA5E9',
-          strokeWeight: 6,
-          strokeOpacity: 0.25,
+          strokeColor: isDarkHeat ? '#111318' : '#FFFFFF',
+          strokeWeight: 3.2,
+          strokeOpacity: isDarkHeat ? 0.72 : 0.86,
           lineJoin: 'round',
           lineCap: 'round',
           zIndex: 45,
@@ -386,9 +339,9 @@ export default function AmapCanvas({
         const innerCurve = new window.AMap.BezierCurve({
           path: curvePath,
           isOutline: false,
-          strokeColor: freqRatio > 0.55 ? '#F59E0B' : '#FB923C',
-          strokeWeight: 2.5,
-          strokeOpacity: coreOpacity,
+          strokeColor: freqRatio > 0.55 ? '#D97706' : '#EA580C',
+          strokeWeight: 1.6,
+          strokeOpacity: Number((0.55 + freqRatio * 0.4).toFixed(2)),
           lineJoin: 'round',
           lineCap: 'round',
           zIndex: 55,
@@ -402,7 +355,7 @@ export default function AmapCanvas({
       map.add(created)
       heatLinesRef.current = created
     }
-  }, [mapReady, loaded, cities, viewMode, removeOverlays])
+  }, [mapReady, loaded, cities, connections, selectedCity, viewMode, removeOverlays])
 
   useEffect(() => {
     const map = mapInstance.current
@@ -474,6 +427,7 @@ export default function AmapCanvas({
     const hubCity = findHubCity(validCities)
     const isDark = isDarkThemeActive()
 
+    const maxVisitCount = Math.max(1, ...validCities.map((c) => Math.max(1, c.visit_count)))
     const created: any[] = []
     for (let i = 0; i < validCities.length; i += 1) {
       const city = validCities[i]
@@ -483,7 +437,16 @@ export default function AmapCanvas({
       const el =
         viewMode === 'heat'
           ? createHeatCityDotElement(city.city, i, isSel, isHub)
-          : createCityPinElement(city.city, i, isSel, isDark, isHub)
+          : createCityPinElement(
+              city.city,
+              i,
+              isSel,
+              isDark,
+              isHub,
+              undefined,
+              city.visit_count,
+              maxVisitCount
+            )
       const marker = new window.AMap.Marker({
         position: [gcjLng, gcjLat],
         content: el,
@@ -521,7 +484,7 @@ export default function AmapCanvas({
     const target = cities.find((c) => c.city === selectedCity)
     if (!target || !Number.isFinite(target.latitude) || !Number.isFinite(target.longitude)) return
     const [gcjLng, gcjLat] = wgs84ToGcj02(target.latitude, target.longitude)
-    mapInstance.current.setZoomAndCenter(10, [gcjLng, gcjLat], false, 300)
+    mapInstance.current.setZoomAndCenter(9, [gcjLng, gcjLat], false, 300)
   }, [mapReady, selectedCity, cities])
 
   return (

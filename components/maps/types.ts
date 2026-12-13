@@ -11,9 +11,17 @@ export interface CityPinItem {
   last_visit: string | Date
 }
 
+export interface CityConnectionItem {
+  from: string
+  to: string
+  trip_count: number
+  total_km: number
+}
+
 export interface FootprintMapCanvasProps {
   positions: Position[]
   cities: CityPinItem[]
+  connections?: CityConnectionItem[]
   viewMode: 'cities' | 'heat'
   selectedCity: string | null
   onSelectCity: (city: string) => void

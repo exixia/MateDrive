@@ -70,8 +70,9 @@ export function getPool(): Pool {
     port: cfg.port,
     max: 20,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
-    statement_timeout: 15_000,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 5_000,
+    query_timeout: 5_000,
   })
   createdPool.on('error', (err) => {
     console.error(
@@ -108,6 +109,20 @@ export async function resetPool(): Promise<void> {
   if (existing?.pool) {
     await existing.pool.end().catch(() => undefined)
   }
+}
+
+export function isPgTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const err = error as { code?: unknown; message?: unknown }
+  const code = String(err.code || '')
+  const message = String(err.message || '').toLowerCase()
+  return (
+    code === 'ETIMEDOUT' ||
+    code === '57014' ||
+    message.includes('timeout') ||
+    message.includes('statement timeout') ||
+    message.includes('query read timeout')
+  )
 }
 
 export function translatePgConnectionError(error: any): string {

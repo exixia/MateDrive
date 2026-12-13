@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation'
 import InstallPrompt from '@/components/InstallPrompt'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
-import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import { useVersionCheck } from '@/hooks/use-version-check'
 import { withBasePath } from '@/lib/base-path'
 import type {
   LengthUnitPref,
@@ -22,7 +22,7 @@ import { getLocaleMeta, SUPPORTED_LOCALES } from '@/lib/i18n/config'
 import type { PreferencesSnapshot } from '@/lib/preferences-server'
 import type { TariffRulesMap, TariffSegment } from '@/lib/tariff'
 import { PRESET_CURRENCIES } from '@/lib/units'
-import { APP_VERSION, getGithubRepoUrl, type VersionInfo } from '@/lib/version'
+import { APP_VERSION, getGithubRepoUrl } from '@/lib/version'
 
 interface GeofenceItem {
   id: number
@@ -57,11 +57,7 @@ export default function SettingsPage() {
     translateApiError,
     applyPreferencesSnapshot,
   } = usePreferences()
-  const { data: versionInfo } = useCachedFetch<VersionInfo>(
-    'app-version',
-    '/api/version',
-    30 * 60_000
-  )
+  const versionInfo = useVersionCheck()
 
   const [amap, setAmap] = useState<AmapState>({
     jsKeyMask: null,

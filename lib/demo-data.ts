@@ -559,6 +559,7 @@ export function getDemoFootprint(carId: number, range: TimeRange, type: string) 
   >()
 
   const allPositions: Position[] = []
+  const connMap = new Map<string, { from: string; to: string; trip_count: number; total_km: number }>()
 
   for (const s of seeds) {
     const startDate = daysAgo(s.daysBack, s.startHour, 15)
@@ -590,6 +591,17 @@ export function getDemoFootprint(carId: number, range: TimeRange, type: string) 
         if (startDate > prev.last) prev.last = startDate
       }
     }
+    if (s.startCity && s.endCity && s.startCity !== s.endCity) {
+      const [from, to] = s.startCity < s.endCity ? [s.startCity, s.endCity] : [s.endCity, s.startCity]
+      const key = `${from}|${to}`
+      const prevConn = connMap.get(key)
+      if (!prevConn) {
+        connMap.set(key, { from, to, trip_count: 1, total_km: Number(s.distanceKm.toFixed(1)) })
+      } else {
+        prevConn.trip_count += 1
+        prevConn.total_km = Number((prevConn.total_km + s.distanceKm).toFixed(1))
+      }
+    }
     allPositions.push(...getDemoTripPositions(s.id))
   }
 
@@ -606,10 +618,15 @@ export function getDemoFootprint(carId: number, range: TimeRange, type: string) 
     }))
     .sort((a, b) => b.visit_count - a.visit_count)
 
+  const connections = Array.from(connMap.values()).sort(
+    (a, b) => b.trip_count - a.trip_count || b.total_km - a.total_km
+  )
+
   if (type === 'cities') return cities
 
   return {
     cities,
+    connections,
     positions: allPositions,
     totalCount: allPositions.length,
     hasNextPage: false,

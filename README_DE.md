@@ -221,6 +221,9 @@ npm run build
 
 Weitere Details zu Architektur, Caching und Sicherheitsgrenzen finden Sie in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Lizenz
+## Lizenz & Danksagungen
 
-Veröffentlicht unter der [MIT-Lizenz](LICENSE).
+- **Lizenz**: Veröffentlicht unter der [MIT-Lizenz](LICENSE). Copyright (c) 2026 **MateDrive Contributors (mima)**. Vollständige Urheberrechts- und Herkunftshinweise finden Sie in [NOTICE](NOTICE).
+- **Markenhinweis**: Der Name **MateDrive** und das benutzerdefinierte Logo sind dem offiziellen Projekt vorbehalten. Wenn Sie eine modifizierte Version forken oder weiterverbreiten, verwenden Sie bitte einen eigenen Projektnamen und ein eigenes Icon, um Verwechslungen mit der offiziellen Version zu vermeiden.
+- **Danksagungen**: Frühe grundlegende Module wurden von [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT-Lizenz) inspiriert.
+

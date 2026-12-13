@@ -2,9 +2,9 @@
 
 import dynamic from 'next/dynamic'
 import { usePreferences } from '@/components/PreferencesProvider'
-import type { CityPinItem, FootprintMapCanvasProps } from './maps/types'
+import type { CityConnectionItem, CityPinItem, FootprintMapCanvasProps } from './maps/types'
 
-export type { CityPinItem, FootprintMapCanvasProps }
+export type { CityConnectionItem, CityPinItem, FootprintMapCanvasProps }
 
 const AmapCanvas = dynamic(() => import('./maps/AmapCanvas'), {
   ssr: false,

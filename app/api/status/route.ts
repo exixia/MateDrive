@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { isPgTimeoutError } from '@/lib/database'
 import { getDemoVehicleStatus, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
@@ -43,9 +44,10 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('获取车辆状态失败:', error)
+    const timedOut = isPgTimeoutError(error)
     return NextResponse.json(
-      { error: '获取车辆状态失败' },
-      { status: 500, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      { error: timedOut ? '数据库响应超时' : '获取车辆状态失败', timedOut },
+      { status: timedOut ? 504 : 500, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     )
   }
 }

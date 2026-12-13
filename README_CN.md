@@ -226,6 +226,6 @@ npm run build
 
 ## 开源协议与致谢
 
-- **开源协议**：本项目基于 [MIT License](LICENSE) 开源，版权归属于 **MateDrive Contributors (exixia)**，完整归属与署名说明见 [NOTICE](NOTICE)。
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源，版权归属于 **MateDrive Contributors (mima)**，完整归属与署名说明见 [NOTICE](NOTICE)。
 - **品牌提示**：**MateDrive** 名称与定制视觉标识归官方项目所有。第三方基于本项目修改并二次分发时，建议更换独立的项目名称与图标，避免与官方版本混淆。
 - **致谢**：早期部分基础数据模块受 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）启发，特此致谢。

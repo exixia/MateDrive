@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import DateFilterSheet from '@/components/DateFilterSheet'
-import FootprintMapCanvas, { type CityPinItem } from '@/components/FootprintMapCanvas'
+import FootprintMapCanvas, {
+  type CityConnectionItem,
+  type CityPinItem,
+} from '@/components/FootprintMapCanvas'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import { withBasePath } from '@/lib/base-path'
@@ -14,6 +17,7 @@ import { formatDuration } from '@/lib/utils'
 
 interface FootprintPayload {
   cities: CityPinItem[]
+  connections: CityConnectionItem[]
   positions: Position[]
   totalCount: number
   hasNextPage: boolean
@@ -36,6 +40,7 @@ const FOOTPRINT_STALE_MS = 30_000
 function emptyFootprint(): FootprintPayload {
   return {
     cities: [],
+    connections: [],
     positions: [],
     totalCount: 0,
     hasNextPage: false,
@@ -131,7 +136,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     }
   }, [sortMenuOpen, updateSortMenuPos])
 
-  const fpKey = `footprint-v4:${scopeKey}`
+  const fpKey = `footprint-v5:${scopeKey}`
   const cachedFp = getClientCache<FootprintPayload>(fpKey)?.data
   const [fpState, setFpState] = useState<{ key: string; data: FootprintPayload; error: string | null }>(() => ({
     key: fpKey,
@@ -177,6 +182,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       .then((data: FootprintPayload) => {
         const next: FootprintPayload = {
           cities: data.cities || [],
+          connections: data.connections || [],
           positions: data.positions || [],
           totalCount: data.totalCount || 0,
           hasNextPage: Boolean(data.hasNextPage),
@@ -395,6 +401,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
         <FootprintMapCanvas
           positions={positions}
           cities={cities}
+          connections={fpData.connections}
           viewMode={viewMode}
           selectedCity={selectedCity}
           onSelectCity={handleSelectCity}
