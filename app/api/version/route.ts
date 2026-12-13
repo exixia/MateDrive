@@ -67,38 +67,57 @@ async function fetchLatestRelease(repo: string): Promise<VersionInfo> {
     let resolvedRawTag = ''
     let resolvedReleaseUrl: string | null = null
 
-    // 1. 优先读取 GitHub /releases/latest
-    const releaseRes = await fetchGithubJson(`https://api.github.com/repos/${repo}/releases/latest`)
+    // 并行查询 GitHub /releases/latest 与 /tags，取语义化版本号更高者
+    // 这样即使仓库已有旧 Release 且仅推送了新 Tag，也能及时识别最新版本
+    const [releaseRes, tagsRes] = await Promise.all([
+      fetchGithubJson(`https://api.github.com/repos/${repo}/releases/latest`).catch(() => ({
+        ok: false,
+        status: 0,
+        data: null,
+      })),
+      fetchGithubJson(`https://api.github.com/repos/${repo}/tags?per_page=30`).catch(() => ({
+        ok: false,
+        status: 0,
+        data: null,
+      })),
+    ])
+
+    let releaseTag = ''
+    let releaseHtmlUrl: string | null = null
     if (releaseRes.ok && releaseRes.data && typeof releaseRes.data === 'object') {
       const data = releaseRes.data as { tag_name?: unknown; html_url?: unknown }
       const rawTag = typeof data.tag_name === 'string' ? data.tag_name.trim() : ''
       if (rawTag && parseSemver(rawTag)) {
-        resolvedRawTag = rawTag
-        resolvedReleaseUrl =
+        releaseTag = rawTag
+        releaseHtmlUrl =
           typeof data.html_url === 'string' && data.html_url.startsWith('https://')
             ? data.html_url
             : `${repoUrl}/releases/latest`
       }
     }
 
-    // 2. 若仅推送了新 Tag 尚未创建正式 Release（或返回 404），自动回退读取 /tags 的最新语义化版本号
-    if (!resolvedRawTag) {
-      const tagsRes = await fetchGithubJson(`https://api.github.com/repos/${repo}/tags?per_page=30`)
-      if (tagsRes.ok && Array.isArray(tagsRes.data)) {
-        const semverTags = tagsRes.data
-          .map((item) =>
-            item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string'
-              ? (item as { name: string }).name.trim()
-              : ''
-          )
-          .filter((name) => Boolean(name && parseSemver(name)))
+    let highestTag = ''
+    if (tagsRes.ok && Array.isArray(tagsRes.data)) {
+      const semverTags = tagsRes.data
+        .map((item) =>
+          item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string'
+            ? (item as { name: string }).name.trim()
+            : ''
+        )
+        .filter((name) => Boolean(name && parseSemver(name)))
 
-        if (semverTags.length > 0) {
-          semverTags.sort((a, b) => compareSemver(b, a))
-          resolvedRawTag = semverTags[0]
-          resolvedReleaseUrl = `${repoUrl}/releases/tag/${encodeURIComponent(resolvedRawTag)}`
-        }
+      if (semverTags.length > 0) {
+        semverTags.sort((a, b) => compareSemver(b, a))
+        highestTag = semverTags[0]
       }
+    }
+
+    if (highestTag && (!releaseTag || compareSemver(highestTag, releaseTag) > 0)) {
+      resolvedRawTag = highestTag
+      resolvedReleaseUrl = `${repoUrl}/releases/tag/${encodeURIComponent(highestTag)}`
+    } else if (releaseTag) {
+      resolvedRawTag = releaseTag
+      resolvedReleaseUrl = releaseHtmlUrl
     }
 
     if (!resolvedRawTag) {

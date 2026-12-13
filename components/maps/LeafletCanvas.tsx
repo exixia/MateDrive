@@ -5,6 +5,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import {
   computeScreenArcControlPoint,
+  computeVisibleCityLabels,
   createCityPinElement,
   createHeatCityDotElement,
   findHubCity,
@@ -126,10 +127,11 @@ export default function LeafletCanvas({
     markersLayerRef.current = markersLayer
     setMapReady(true)
 
-    const onZoomEnd = () => {
+    const onViewportChange = () => {
       setZoomTick((tick) => tick + 1)
     }
-    map.on('zoomend', onZoomEnd)
+    map.on('zoomend', onViewportChange)
+    map.on('moveend', onViewportChange)
 
     const onThemeChange = () => {
       setIsDarkTheme(isDarkThemeActive())
@@ -138,7 +140,8 @@ export default function LeafletCanvas({
     window.addEventListener('matedrive-theme-change', onThemeChange)
 
     return () => {
-      map.off('zoomend', onZoomEnd)
+      map.off('zoomend', onViewportChange)
+      map.off('moveend', onViewportChange)
       window.removeEventListener('matedrive-theme-change', onThemeChange)
       if (rafRef.current != null) {
         cancelAnimationFrame(rafRef.current)
@@ -479,58 +482,19 @@ export default function LeafletCanvas({
     const hubCity = findHubCity(validCities)
     const isDark = isDarkThemeActive()
 
-    // 屏幕空间标签防碰撞：优先保证选中城市、其真实直连城市与枢纽城市标签显示
-    const connectedPeers = new Set<string>()
-    if (selectedCity) {
-      for (const conn of connections) {
-        if (conn.from === selectedCity) connectedPeers.add(conn.to)
-        else if (conn.to === selectedCity) connectedPeers.add(conn.from)
-      }
-    }
-    const maxLabels = viewMode === 'heat' ? 10 : 14
-    const placedLabels: Array<{ x: number; y: number; w: number; h: number }> = []
-    const labelAllowed = new Set<string>()
-    const priorityOrder = [...validCities].sort((a, b) => {
-      const pa =
-        a.city === selectedCity
-          ? 3
-          : connectedPeers.has(a.city)
-            ? 2
-            : a.city === hubCity?.city
-              ? 1
-              : 0
-      const pb =
-        b.city === selectedCity
-          ? 3
-          : connectedPeers.has(b.city)
-            ? 2
-            : b.city === hubCity?.city
-              ? 1
-              : 0
-      if (pa !== pb) return pb - pa
-      return b.visit_count - a.visit_count
+    // 屏幕空间标签防碰撞：优先保证选中城市、其真实直连城市与高权重城市标签显示，缩放放大后自动展开
+    const labelAllowed = computeVisibleCityLabels({
+      cities: validCities,
+      connections,
+      selectedCity,
+      hubCityName: hubCity?.city ?? null,
+      viewMode,
+      zoom: map.getZoom(),
+      project: (city) => {
+        const pt = map.latLngToContainerPoint([city.latitude, city.longitude])
+        return Number.isFinite(pt.x) && Number.isFinite(pt.y) ? { x: pt.x, y: pt.y } : null
+      },
     })
-    for (const city of priorityOrder) {
-      if (labelAllowed.size >= maxLabels && city.city !== selectedCity) continue
-      const pt = map.latLngToContainerPoint([city.latitude, city.longitude])
-      if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue
-      const estW = Math.max(46, Math.min(96, city.city.length * 12 + 16))
-      const estH = 22
-      const box = { x: pt.x - estW / 2, y: pt.y - estH - 6, w: estW, h: estH }
-      const collides =
-        city.city !== selectedCity &&
-        placedLabels.some(
-          (other) =>
-            box.x < other.x + other.w + 4 &&
-            box.x + box.w + 4 > other.x &&
-            box.y < other.y + other.h + 4 &&
-            box.y + box.h + 4 > other.y
-        )
-      if (!collides) {
-        placedLabels.push(box)
-        labelAllowed.add(city.city)
-      }
-    }
 
     const maxVisitCount = Math.max(1, ...validCities.map((c) => Math.max(1, c.visit_count)))
     for (let i = 0; i < validCities.length; i += 1) {

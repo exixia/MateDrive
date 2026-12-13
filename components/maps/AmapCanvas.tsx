@@ -7,6 +7,7 @@ import { usePreferences } from '@/components/PreferencesProvider'
 import {
   computeGeoArcControlPoint,
   computeScreenArcControlPoint,
+  computeVisibleCityLabels,
   createCityPinElement,
   createHeatCityDotElement,
   findHubCity,
@@ -45,6 +46,7 @@ export default function AmapCanvas({
   const [mapReady, setMapReady] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [themeTick, setThemeTick] = useState(0)
+  const [zoomTick, setZoomTick] = useState(0)
 
   useEffect(() => {
     onSelectCityRef.current = onSelectCity
@@ -94,16 +96,23 @@ export default function AmapCanvas({
     }
     window.addEventListener('matedrive-theme-change', onThemeChange)
 
+    const onViewportChange = () => {
+      setZoomTick((tick) => tick + 1)
+    }
+
     loadAmap()
       .then(() => {
         if (cancelled || !mapRef.current || mapInstance.current) return
-        mapInstance.current = new window.AMap.Map(mapRef.current, {
+        const createdMap = new window.AMap.Map(mapRef.current, {
           zoom: 5,
           center: [106.23, 38.48],
           mapStyle: mapStyle(),
           zoomEnable: true,
           dragEnable: true,
         })
+        createdMap.on('zoomend', onViewportChange)
+        createdMap.on('moveend', onViewportChange)
+        mapInstance.current = createdMap
         setLoadFailed(false)
         setMapReady(true)
       })
@@ -115,6 +124,8 @@ export default function AmapCanvas({
       cancelled = true
       window.removeEventListener('matedrive-theme-change', onThemeChange)
       if (mapInstance.current) {
+        mapInstance.current.off('zoomend', onViewportChange)
+        mapInstance.current.off('moveend', onViewportChange)
         removeOverlays(mapInstance.current, heatLinesRef)
         removeOverlays(mapInstance.current, markersRef)
         destroyFlyLayer(mapInstance.current)
@@ -427,31 +438,53 @@ export default function AmapCanvas({
     const hubCity = findHubCity(validCities)
     const isDark = isDarkThemeActive()
 
+    // 屏幕空间标签防碰撞：按行程权重优先展示，避免近距离城市标签互相堆叠，缩放放大后自动展开
+    const gcjCoordMap = new Map<string, [number, number]>()
+    for (const city of validCities) {
+      gcjCoordMap.set(city.city, wgs84ToGcj02(city.latitude, city.longitude))
+    }
+    const labelAllowed = computeVisibleCityLabels({
+      cities: validCities,
+      connections,
+      selectedCity,
+      hubCityName: hubCity?.city ?? null,
+      viewMode,
+      zoom: Number(map.getZoom?.() ?? 5),
+      project: (city) => {
+        const coord = gcjCoordMap.get(city.city)
+        if (!coord) return null
+        const pt = map.lngLatToContainer(new window.AMap.LngLat(coord[0], coord[1]))
+        return pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? { x: pt.x, y: pt.y } : null
+      },
+    })
+
     const maxVisitCount = Math.max(1, ...validCities.map((c) => Math.max(1, c.visit_count)))
     const created: any[] = []
     for (let i = 0; i < validCities.length; i += 1) {
       const city = validCities[i]
-      const [gcjLng, gcjLat] = wgs84ToGcj02(city.latitude, city.longitude)
+      const [gcjLng, gcjLat] = gcjCoordMap.get(city.city) ?? wgs84ToGcj02(city.latitude, city.longitude)
       const isSel = selectedCity === city.city
       const isHub = hubCity?.city === city.city
+      const showLabel = labelAllowed.has(city.city)
       const el =
         viewMode === 'heat'
-          ? createHeatCityDotElement(city.city, i, isSel, isHub)
+          ? createHeatCityDotElement(city.city, i, isSel, isHub, showLabel)
           : createCityPinElement(
               city.city,
               i,
               isSel,
               isDark,
               isHub,
-              undefined,
+              showLabel,
               city.visit_count,
               maxVisitCount
             )
       const marker = new window.AMap.Marker({
         position: [gcjLng, gcjLat],
         content: el,
+        anchor: 'center',
         offset: new window.AMap.Pixel(0, 0),
-        zIndex: isSel ? 200 : isHub ? 160 : 120 - Math.min(i, 50),
+        zIndex: isSel ? 240 : isHub ? 200 : 180 - Math.min(i, 60),
       })
       marker.on('click', () => onSelectCityRef.current(city.city))
       created.push(marker)
@@ -461,7 +494,7 @@ export default function AmapCanvas({
       map.add(created)
       markersRef.current = created
     }
-  }, [mapReady, loaded, cities, viewMode, selectedCity, themeTick, removeOverlays])
+  }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick, zoomTick, removeOverlays])
 
   useEffect(() => {
     const map = mapInstance.current
