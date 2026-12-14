@@ -280,12 +280,17 @@ export default function TripDetailView({
                 />
                 {deltaSocPct > 0 ? (
                   <div
-                    className={`absolute top-0 h-full rounded-r-full ${
-                      isRegenGain ? '' : 'soc-consumed-hatch'
-                    }`}
+                    className={`absolute top-0 h-full ${
+                      baseSocPct > 0 ? 'rounded-r-full' : 'rounded-full'
+                    } ${isRegenGain ? '' : 'soc-consumed-hatch'}`}
                     style={{
-                      left: `${baseSocPct}%`,
+                      left:
+                        baseSocPct > 0
+                          ? `min(${baseSocPct}%, calc(100% - 8px))`
+                          : '0%',
                       width: `${deltaSocPct}%`,
+                      minWidth: baseSocPct > 0 ? '8px' : '6px',
+                      borderLeft: baseSocPct > 0 ? '2px solid var(--panel-bg)' : undefined,
                       backgroundColor: isRegenGain ? 'var(--accent-green)' : undefined,
                       opacity: isRegenGain ? 0.5 : 1,
                     }}

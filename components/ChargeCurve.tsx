@@ -17,6 +17,24 @@ interface TimedSample extends ChargeSample {
   ms: number
 }
 
+function pointsToSmoothPath(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return ''
+  if (pts.length === 1) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`
+  if (pts.length === 2) {
+    return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)} L${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`
+  }
+
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const midX = (pts[i].x + pts[i + 1].x) / 2
+    const midY = (pts[i].y + pts[i + 1].y) / 2
+    d += ` Q${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)} ${midX.toFixed(1)},${midY.toFixed(1)}`
+  }
+  const last = pts[pts.length - 1]
+  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`
+  return d
+}
+
 function buildPowerPaths(
   samples: TimedSample[],
   scaleX: (ms: number) => number,
@@ -41,9 +59,7 @@ function buildPowerPaths(
   const areaParts: string[] = []
   for (const seg of segments) {
     if (seg.length === 0) continue
-    const path = seg
-      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
-      .join(' ')
+    const path = pointsToSmoothPath(seg)
     lineParts.push(path)
     if (seg.length >= 2) {
       const first = seg[0]
@@ -62,7 +78,7 @@ function buildPowerPaths(
 
 /**
  * TeslaMate 的 battery_level 为整数百分比，直接逐点连线会产生细碎阶梯波纹；
- * 仅在电量整数跳变中点与首尾节点取锚点，让虚线平滑反映真实充入趋势。
+ * 仅在电量整数跳变中点与首尾节点取锚点，并用二次贝塞尔平滑连接，柔和反映真实充入趋势。
  */
 function buildSmoothBatteryPath(
   samples: TimedSample[],
@@ -93,9 +109,9 @@ function buildSmoothBatteryPath(
     anchors.push({ ms: last.ms, soc: last.battery! })
   }
 
-  return anchors
-    .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${scaleX(pt.ms).toFixed(1)},${scaleY(pt.soc).toFixed(1)}`)
-    .join(' ')
+  return pointsToSmoothPath(
+    anchors.map((pt) => ({ x: scaleX(pt.ms), y: scaleY(pt.soc) }))
+  )
 }
 
 export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
@@ -162,6 +178,7 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
   const cur = validSamples[safeIdx]
   const crossX = scaleX(cur.ms)
   const crossKwY = cur.powerKw != null ? scalePowerY(cur.powerKw) : null
+  const crossSocY = cur.battery != null ? scaleBatteryY(cur.battery) : null
 
   const t1 = formatTime(startMs + spanMs / 3)
   const t2 = formatTime(startMs + (spanMs * 2) / 3)
@@ -200,7 +217,10 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
             {t('chargeDetail.powerLegend')}
           </span>
           <span className="inline-flex items-center gap-1">
-            <i className="inline-block w-3 border-t border-dashed" style={{ borderColor: 'var(--ink-secondary)' }} />
+            <i
+              className="inline-block h-[1.5px] w-3 rounded-full"
+              style={{ background: 'rgba(245, 158, 11, 0.85)' }}
+            />
             {t('chargeDetail.socLegend')}
           </span>
         </div>
@@ -249,7 +269,7 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
         <line x1={X0} y1={(Y_TOP + Y_BOT) / 2} x2={X1} y2={(Y_TOP + Y_BOT) / 2} stroke="var(--hairline)" strokeDasharray="3 3" />
         <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
 
-        {/* 功率面积与曲线 + 平滑电量虚线（260ms 克制左→右入场绘制） */}
+        {/* 功率面积与平滑曲线 + 暖琥珀色电量细实线（260ms 克制左→右入场绘制） */}
         {areaPath ? (
           <g className="chart-area-reveal">
             <path d={areaPath} fill="var(--accent-green)" opacity="0.12" />
@@ -257,23 +277,57 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
         ) : null}
         <g className="chart-line-reveal">
           {powerPath ? (
-            <path d={powerPath} stroke="var(--accent-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path
+              d={powerPath}
+              stroke="var(--accent-green)"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ) : null}
           {batteryPath ? (
-            <path d={batteryPath} stroke="var(--ink-secondary)" strokeWidth="1.5" strokeDasharray="4 3" strokeLinecap="round" />
+            <path
+              d={batteryPath}
+              stroke="rgba(245, 158, 11, 0.85)"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ) : null}
         </g>
 
-        {/* 拖动标线与高亮节点（150ms follow 平滑跟随） */}
+        {/* 拖动标线与功率/电量双交点高亮（150ms follow 平滑跟随） */}
         <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
-          <line x1={0} y1={Y_TOP} x2={0} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.38" />
+          <line x1={0} y1={Y_TOP} x2={0} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.32" />
         </g>
+        {crossSocY != null ? (
+          <g
+            className="chart-crosshair"
+            style={{ transform: `translate(${crossX}px, ${crossSocY}px)` }}
+          >
+            <circle
+              cx={0}
+              cy={0}
+              r="3.4"
+              fill="#F59E0B"
+              stroke="var(--canvas-bg)"
+              strokeWidth="1.2"
+            />
+          </g>
+        ) : null}
         {crossKwY != null ? (
           <g
             className="chart-crosshair"
             style={{ transform: `translate(${crossX}px, ${crossKwY}px)` }}
           >
-            <circle cx={0} cy={0} r="3.8" fill="var(--accent-green)" />
+            <circle
+              cx={0}
+              cy={0}
+              r="3.8"
+              fill="var(--accent-green)"
+              stroke="var(--canvas-bg)"
+              strokeWidth="1.2"
+            />
           </g>
         ) : null}
 

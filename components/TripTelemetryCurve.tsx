@@ -176,28 +176,28 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
   const scaleSecY = (val: number) =>
     Y_BOT - ((val - secMin) / secSpan) * (Y_BOT - Y_TOP)
 
-  const { linePath: speedPath, areaPath: speedAreaPath } = buildSegmentedPath(
+  const { linePath: speedPath } = buildSegmentedPath(
     samples,
     (pt) => (pt.speedKmh != null ? Math.max(0, convertSpeed(pt.speedKmh)) : null),
     scaleX,
     scaleSpeedY,
-    true
+    false
   )
 
   const secondaryColor =
     secondaryMode === 'elevation' ? 'var(--accent-amber)' : 'var(--accent-green)'
-  const { linePath: secondaryPath } =
+  const { linePath: secondaryPath, areaPath: secondaryAreaPath } =
     secondaryMode === 'elevation'
       ? buildSegmentedPath(
           samples,
           (pt) => (pt.elevationM != null ? toDisplayElev(pt.elevationM) : null),
           scaleX,
           scaleSecY,
-          false
+          true
         )
       : secondaryMode === 'power'
         ? buildSegmentedPath(samples, (pt) => pt.powerKw, scaleX, scaleSecY, false)
-        : { linePath: '' }
+        : { linePath: '', areaPath: '' }
 
   const safeIdx = Math.min(samples.length - 1, Math.max(0, activeIdx))
   const cur = samples[safeIdx]
@@ -267,10 +267,20 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
           </span>
           {secondaryMode !== 'none' ? (
             <span className="inline-flex items-center gap-1.5">
-              <i
-                className="inline-block w-3 border-t-[1.5px] border-dashed"
-                style={{ borderColor: secondaryColor }}
-              />
+              {secondaryMode === 'elevation' ? (
+                <i
+                  className="inline-block h-2.5 w-2.5 rounded-[2px] border"
+                  style={{
+                    background: 'rgba(217, 119, 6, 0.14)',
+                    borderColor: 'rgba(217, 119, 6, 0.42)',
+                  }}
+                />
+              ) : (
+                <i
+                  className="inline-block w-3 border-t-[1.5px] border-dashed"
+                  style={{ borderColor: secondaryColor }}
+                />
+              )}
               {secLegendLabel}
             </span>
           ) : null}
@@ -331,29 +341,40 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         />
         <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
 
-        {/* 速度面积与曲线 + 海拔/功率高对比虚线（260ms 克制左→右入场绘制） */}
-        {speedAreaPath ? (
+        {/* 背景层：淡色暖琥珀地形剪影（海拔面积填充 + 1px 半透明细轮廓） */}
+        {secondaryMode === 'elevation' && secondaryAreaPath ? (
           <g className="chart-area-reveal">
-            <path d={speedAreaPath} fill="var(--accent-sky)" opacity="0.08" />
+            <path d={secondaryAreaPath} fill="rgba(217, 119, 6, 0.08)" />
           </g>
         ) : null}
         <g className="chart-line-reveal">
+          {secondaryPath ? (
+            secondaryMode === 'elevation' ? (
+              <path
+                d={secondaryPath}
+                stroke="rgba(217, 119, 6, 0.38)"
+                strokeWidth="1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : (
+              <path
+                d={secondaryPath}
+                stroke={secondaryColor}
+                strokeWidth="1.35"
+                strokeDasharray="4 2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )
+          ) : null}
+          {/* 前景主角层：高清晰度蓝色速度实线（无多余阴影与深色填充） */}
           {speedPath ? (
             <path
               d={speedPath}
               stroke="var(--accent-sky)"
-              strokeWidth="1.3"
-              strokeOpacity="0.92"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ) : null}
-          {secondaryPath ? (
-            <path
-              d={secondaryPath}
-              stroke={secondaryColor}
-              strokeWidth="1.65"
-              strokeDasharray="4 2.5"
+              strokeWidth="1.8"
+              strokeOpacity="0.96"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -369,23 +390,37 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
             y2={Y_BOT}
             stroke="var(--ink-primary)"
             strokeWidth="1"
-            opacity="0.38"
+            opacity="0.32"
           />
         </g>
-        {crossSpeedY != null ? (
-          <g
-            className="chart-crosshair"
-            style={{ transform: `translate(${crossX}px, ${crossSpeedY}px)` }}
-          >
-            <circle cx={0} cy={0} r="3.6" fill="var(--accent-sky)" />
-          </g>
-        ) : null}
         {crossSecY != null ? (
           <g
             className="chart-crosshair"
             style={{ transform: `translate(${crossX}px, ${crossSecY}px)` }}
           >
-            <circle cx={0} cy={0} r="3" fill={secondaryColor} />
+            <circle
+              cx={0}
+              cy={0}
+              r="3"
+              fill={secondaryColor}
+              stroke="var(--canvas-bg)"
+              strokeWidth="1"
+            />
+          </g>
+        ) : null}
+        {crossSpeedY != null ? (
+          <g
+            className="chart-crosshair"
+            style={{ transform: `translate(${crossX}px, ${crossSpeedY}px)` }}
+          >
+            <circle
+              cx={0}
+              cy={0}
+              r="3.8"
+              fill="var(--accent-sky)"
+              stroke="var(--canvas-bg)"
+              strokeWidth="1.2"
+            />
           </g>
         ) : null}
 

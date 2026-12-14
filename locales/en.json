@@ -332,6 +332,7 @@
   "tripShare.modalTitle": "Share Trip Card",
   "tripShare.previewAlt": "Trip share card preview",
   "tripShare.generating": "Rendering HD card…",
+  "tripShare.exporting": "Exporting…",
   "tripShare.longPressHint": "Long-press the card to save to Photos",
   "tripShare.hideBasemap": "Hide map basemap",
   "tripShare.hideBasemapDesc": "Show only the clean route line without roads or POIs",

@@ -21,64 +21,43 @@ MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Daten
 
 ## Screenshots
 
-<p align="center">
-  <img src="docs/screenshots/showcase-light-en.png" alt="MateDrive Mobile UI Showcase" width="100%" />
-</p>
-
-<details>
-<summary><b>Einzelne Vollbild-Screenshots anzeigen (iPhone 14 Pro Viewport, anonymisiert)</b></summary>
-<br />
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/en/01-home-light.png" alt="Startseite (Hell)" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/en/home.png" alt="Startseite" width="180" />
       <br />
-      <sub><b>Startseite (Hell)</b></sub>
+      <sub><b>Startseite</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/en/07-home-dark.png" alt="Startseite (Dunkel)" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/en/drive-detail.png" alt="Fahrtdetails & Höhenprofil" width="180" />
       <br />
-      <sub><b>Startseite (Dunkel)</b></sub>
+      <sub><b>Fahrtdetails</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/en/02-charges-light.png" alt="Ladeübersicht" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/en/charging.png" alt="Ladekurve" width="180" />
       <br />
-      <sub><b>Ladeübersicht</b></sub>
+      <sub><b>Ladekurve</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/en/03-charge-detail-light.png" alt="Ladedetails & Zeittarif" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/en/analytics.png" alt="Temperatur- & Verbrauchsanalyse" width="180" />
       <br />
-      <sub><b>Ladedetails &amp; Zeittarif</b></sub>
+      <sub><b>Analyse</b></sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/en/footprint.png" alt="Streckenkarte" width="180" />
+      <br />
+      <sub><b>Streckenkarte</b></sub>
     </td>
   </tr>
 </table>
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/en/04-analytics-light.png" alt="Verbrauchs- & Fahrstilanalyse" width="210" />
-      <br />
-      <sub><b>Verbrauch &amp; Analyse</b></sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/en/05-footprint-light.png" alt="Vollbild-Streckenkarte" width="210" />
-      <br />
-      <sub><b>Vollbild-Karte</b></sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/en/06-trip-detail-light.png" alt="Fahrtdetails & Route" width="210" />
-      <br />
-      <sub><b>Fahrtdetails &amp; Route</b></sub>
-    </td>
-  </tr>
-</table>
-</details>
 
 ## Hauptfunktionen
 
 - **Minimalistische Galerie-UI & Dual-Theme-PWA**: Rahmenloses Layout mit feinen Trennlinien sowie WCAG-AA-kalibriertem Hell- und Dunkelmodus. Unterstützt iOS-/Android-Startbildschirm-Installation mit angepasster Statusleistenfarbe und Offline-Fallback-Seite (sensible APIs und Login-Routen werden niemals zwischengespeichert).
 - **Live-Fahrzeugübersicht & dynamische Lackierung**: Ordnet lokale 2D-Fahrzeugillustrationen anhand von TeslaMates `exterior_color` (inkl. neuer & älterer Lackcodes) und Modellinformationen mit mehrschichtiger Metallic-Darstellung zu. Enthält 5-stufige Batterieanzeige, Parkverlust-Anzeige, stille Reifendruck-Warnung (bei Normaldruck ausgeblendet, bei Unterdruck mit allen 4 Reifen ausklappbar) und Mehrfahrzeug-Wechsel.
-- **Laden, Batteriezustand & Zeittarife (TOU)**: Globale Zeitraum-Auswertung für geladene Energie, Anzahl, Dauer und AC/DC-Verhältnis. Interaktive Zwei-Achsen-Kurven (Leistung/SoC), Geofence-basierte Strom-Zeittarife, manuelle Kostenerfassung sowie Degradationsverlauf aus Hoch-SoC-Ladevorgängen.
-- **Temperatur- & Verbrauchsanalyse**: Filtert Kurzstreckenrauschen heraus und analysiert Durchschnittsverbrauch und Reichweitenquote über 6 Temperaturbereiche (`<-10 °C` bis `>30 °C`, automatisch in `°F` umgerechnet), kombiniert mit 4-Achsen-Fahrstil-Score und Zeitraum-Highlights.
+- **Laden, Batteriezustand & Zeittarife (TOU)**: Globale Zeitraum-Auswertung für geladene Energie, Anzahl, Dauer und AC/DC-Verhältnis. Die überarbeitete Ladedetail-Kurve kombiniert eine geglättete grüne Leistungskurve mit einer warm-amberfarbenen SoC-Linie und doppelten Cursor-Punkten. Der Unter-Tab **Batteriezustand** schätzt die 100%-Reichweitenbasis und Degradation rein lesend aus Hoch-SoC-Ladevorgängen (`≥65%`, inkl. `charges`-Fallback, 95.-Perzentil-Basis und 7-Proben-Median).
+- **Fahrtdetails & Temperatur-Verbrauchsanalyse**: Fahrtdetails zeigen einen kontrastreichen, bernsteinfarben schraffierten Verbrauchs-Balken sowie eine Zwei-Achsen-Kurve aus sanfter Höhen-Silhouette und klarer blauer Geschwindigkeitslinie. Die Analyse wertet 6 Temperaturbereiche (`<-10 °C` bis `>30 °C`, automatisch in `°F`) mit sanfter Galerie-Spaltenhervorhebung, 4-Achsen-Fahrstil-Score und Highlights aus.
+- **Datenschutzfreundliche Share-Poster (3x Retina + Native Share)**: Erstellt gestochen scharfe 3x+-Retina-PNG-Karten für Fahrten und Jahresrückblicke (`document.fonts.ready` abgewartet) mit 4 Galerie-Vorlagen und Orts-/Zeit-Anonymisierung. Nutzt auf Mobilgeräten bevorzugt `navigator.share` zum direkten Speichern oder Teilen, mit automatischem Download-Fallback am Desktop.
 - **Dual-Karten-Engine (Kostenlose Weltkarte + AMap)**:
   - **Freie Weltkarte (Standard)**: Basiert auf Leaflet + OpenStreetMap mit automatischer Hell-/Dunkel-Darstellung — **kein API-Key erforderlich**;
   - **AMap / Gaode (optional für Festlandchina)**: Integrierte `WGS-84 → GCJ-02`-Isolierung und serverseitiger Security-Key-Proxy (`/_AMapService/*`);
@@ -87,38 +66,22 @@ MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Daten
 - **Zero-`.env`-Deployment & Sicherheit**:
   - Einfach `/app/data` einbinden und starten — keine `.env`-Datei erforderlich. Erzeugt beim ersten Start automatisch einen `.secret`-Schlüssel, erzwingt den Wechsel des Startpassworts `matedrive` und führt mit integriertem Verbindungstest und Hot-Reload durch die PostgreSQL-Einrichtung (ohne Container-Neustart);
   - Alle sensiblen Zugangsdaten werden mit **AES-256-GCM** verschlüsselt gespeichert;
-  - Dezenter, ausblendbarer Update-Hinweis auf der Startseite bei neuen GitHub-Releases (6h Server-Cache, 3s Timeout mit lautlosem Fallback).
+  - Dezenter, ausblendbarer Update-Hinweis auf der Startseite bei neuen GitHub-Releases (1h Server-Cache mit dreistufigem Fallback: GitHub API → `HEAD /releases/latest`-Redirect → jsDelivr-CDN).
 
 ## Schnellstart
 
-### 1. Docker Compose — Ohne `.env` (Empfohlen)
+### 1. Docker Compose — Zero `.env` oder Read-Only `DATABASE_URL` (Empfohlen)
 
-Fügen Sie den Dienst `matedrive` zu Ihrer bestehenden TeslaMate-`docker-compose.yml` hinzu (oder nutzen Sie die enthaltene [docker-compose.yml](docker-compose.yml)). Multi-Arch-Images (`amd64` / `arm64`) liegen auf GHCR bereit:
-
-```yaml
-services:
-  matedrive:
-    image: ghcr.io/exixia/matedrive:latest
-    container_name: matedrive
-    restart: always
-    ports:
-      - "3333:3333"
-    volumes:
-      # Named Volume oder Bind-Mount (z. B. ./matedrive-data:/app/data)
-      - matedrive-data:/app/data
-    environment:
-      - TZ=Europe/Berlin
-
-volumes:
-  matedrive-data:
-```
-
-Container starten:
+Nutzen Sie die kompakte [docker-compose.example.yml](docker-compose.example.yml) für die direkte Anbindung an Ihr bestehendes `teslamate_default`-Netzwerk (oder ergänzen Sie `matedrive` in Ihrer [docker-compose.yml](docker-compose.yml)). Multi-Arch-Images (`amd64` / `arm64`) liegen auf GHCR bereit:
 
 ```bash
+cp docker-compose.example.yml docker-compose.yml
+# Read-Only DATABASE_URL anpassen (oder auskommentieren, um den Web-Assistenten zu nutzen)
 docker compose up -d
 docker compose logs -f matedrive
 ```
+
+> **Read-Only-Datenbank-Tipp**: MateDrive schreibt niemals in TeslaMate-Originaltabellen. Für zusätzliche Sicherheit empfehlen wir eine eigene PostgreSQL-Nur-Lese-Rolle (`GRANT SELECT ON ALL TABLES IN SCHEMA public TO teslamate_ro;`) über `DATABASE_URL`.
 
 **2-stufige Web-Ersteinrichtung:**
 1. Öffnen Sie `http://<Ihr-Host>:3333` und melden Sie sich mit dem Standardpasswort `matedrive` an.

@@ -21,64 +21,43 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
 
 ## 界面预览
 
-<p align="center">
-  <img src="docs/screenshots/showcase-light-cn.png" alt="MateDrive 移动端界面总览" width="100%" />
-</p>
-
-<details>
-<summary><b>展开查看单屏高清截图（iPhone 14 Pro 实机视口，地点已脱敏）</b></summary>
-<br />
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/01-home-light.png" alt="车况主页（浅色）" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/zh/home.png" alt="极简车况首页" width="180" />
       <br />
-      <sub><b>车况主页（浅色）</b></sub>
+      <sub><b>极简首页</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/07-home-dark.png" alt="车况主页（深色）" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/zh/drive-detail.png" alt="行程详情与海拔地形剪影" width="180" />
       <br />
-      <sub><b>车况主页（深色）</b></sub>
+      <sub><b>行程详情</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/02-charges-light.png" alt="充电汇总与记录" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/zh/charging.png" alt="充电双轴曲线" width="180" />
       <br />
-      <sub><b>充电汇总与记录</b></sub>
+      <sub><b>充电曲线</b></sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/03-charge-detail-light.png" alt="充电详情与峰谷电费" width="210" />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/zh/analytics.png" alt="温度与能耗分析" width="180" />
       <br />
-      <sub><b>充电详情与峰谷电费</b></sub>
+      <sub><b>能耗分析</b></sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/zh/footprint.png" alt="全屏足迹地图" width="180" />
+      <br />
+      <sub><b>足迹地图</b></sub>
     </td>
   </tr>
 </table>
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/04-analytics-light.png" alt="温度与能耗分析" width="210" />
-      <br />
-      <sub><b>温度与能耗分析</b></sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/05-footprint-light.png" alt="全屏行车足迹" width="210" />
-      <br />
-      <sub><b>全屏行车足迹</b></sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/06-trip-detail-light.png" alt="行程详情与轨迹" width="210" />
-      <br />
-      <sub><b>行程详情与轨迹</b></sub>
-    </td>
-  </tr>
-</table>
-</details>
 
 ## 核心特性
 
 - **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
 - **车况主页与动态车漆**：根据 TeslaMate `exterior_color` 与车型字段匹配本地去底 2D 车型图并叠加三段金属漆质感；支持五格分段电池条、驻车掉电感知、胎压异常静默提醒（正常时隐藏，偏低时醒目展开四轮数据）与多车切换。
-- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；详情页提供可拖动双轴功率/电量曲线与时间刻度；支持基于 TeslaMate 地理围栏配置峰谷分时电价、手动补录费用，以及高电量样本反推电池健康衰减趋势。
-- **温度与能耗分析**：过滤短途噪点统计 6 个温区（`<-10°` 至 `>30°`）的平均能耗与续航达成率，汇总四维驾驶评分及周期亮点行程。
+- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；充电详情页升级为平滑绿色功率曲线 + 暖琥珀色电量细实线与双交点游标；「充电 → 电池健康」子 Tab 严格只读反算 `≥65%` 高电量充电样本（支持 `charges` 明细兜底、95 分位历史基准与近 7 次中位数），呈现满电续航基准与衰减趋势。
+- **行程详情与温度-能耗分析**：行程详情配备高对比度暖琥珀斜纹电量消耗条，以及「淡色暖琥珀海拔地形剪影 + 清晰蓝色速度实线」双轴曲线；分析页过滤短途噪点统计 6 个温区（`<-10°` 至 `>30°`）的平均能耗与续航达成率，配柔和画廊风列高亮、四维驾驶评分及周期亮点行程。
+- **隐私分享海报（3x 高清导出 + 系统原生分享）**：行程与年度回顾均内置 4 套画廊风格海报与地址/时间隐私脱敏开关，等待字体就绪后按 `≥3x` Retina 倍率渲染高清 PNG；移动端优先唤起系统原生 `navigator.share` 文件分享（iOS 一键「存储图像」或转发微信），桌面端自动静默降级为标准图片下载。
 - **双引擎全屏足迹与行程地图**：
   - **全球免费地图（默认免 Key）**：基于 Leaflet + OpenStreetMap（明暗双主题自适应底图配色），无需申请任何 API Key 即可开箱使用；
   - **高德地图（中国大陆推荐）**：组件内隔离 `WGS-84 → GCJ-02` 偏移转换，安全密钥由服务端 `/_AMapService/*` 代理注入；
@@ -87,38 +66,22 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
 - **零 `.env` 启动与安全隔离**：
   - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
   - 所有数据库密码与地图密钥均采用 **AES-256-GCM** 加密存储；
-  - 首页仅在有新 Release 时展示可忽略的轻量更新胶囊（服务端缓存 6 小时，3 秒超时静默降级）。
+  - 首页仅在有新 Release 时展示可忽略的轻量更新胶囊（服务端缓存 1 小时，内置 GitHub API → `HEAD /releases/latest` 免限流重定向 → jsDelivr 公共 CDN 三层兜底）。
 
 ## 快速开始
 
-### 1. Docker Compose 零 `.env` 部署（推荐）
+### 1. Docker Compose 快速部署（推荐）
 
-只需将下面的 `matedrive` 服务加入你现有的 TeslaMate `docker-compose.yml`（或使用本仓库的 [docker-compose.yml](docker-compose.yml)），直接拉取多架构预构建镜像（支持 `amd64` / `arm64`）并挂载 `/app/data` 即可启动：
-
-```yaml
-services:
-  matedrive:
-    image: ghcr.io/exixia/matedrive:latest
-    container_name: matedrive
-    restart: always
-    ports:
-      - "3333:3333"
-    volumes:
-      # 支持 Docker 命名卷，或直接映射 NAS 本地目录（如 ./matedrive-data:/app/data）
-      - matedrive-data:/app/data
-    environment:
-      - TZ=Asia/Shanghai
-
-volumes:
-  matedrive-data:
-```
-
-启动服务：
+可直接使用精简示例 [docker-compose.example.yml](docker-compose.example.yml) 接入现有 TeslaMate 的 `teslamate_default` 外部网络（或将 `matedrive` 服务加入你现有的 [docker-compose.yml](docker-compose.yml)），直接拉取多架构预构建镜像（`amd64` / `arm64`）启动：
 
 ```bash
+cp docker-compose.example.yml docker-compose.yml
+# 按需修改只读 DATABASE_URL（也可注释掉，改为启动后在网页两步向导里配置）
 docker compose up -d
 docker compose logs -f matedrive
 ```
+
+> **只读数据库建议**：MateDrive 对 TeslaMate 原表 100% 只读零侵入；建议为 PostgreSQL 单独创建只读账号（`GRANT SELECT ON ALL TABLES IN SCHEMA public TO teslamate_ro;`）并通过 `DATABASE_URL` 接入，安全性更高。
 
 首次启动后会进入**两步引导初始化**：
 1. 打开 `http://<你的IP>:3333`，使用默认初始密码 `matedrive` 登录（终端日志也会打印提示）；

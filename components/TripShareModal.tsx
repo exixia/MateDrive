@@ -7,6 +7,14 @@ import { withBasePath } from '@/lib/base-path'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
 import type { Position, Trip } from '@/lib/database'
 import { simplifyTrajectory } from '@/lib/trajectory'
+import {
+  canSharePngFiles,
+  canvasToPngBlob,
+  getExportPixelRatio,
+  shareOrDownloadPng,
+  triggerBlobDownload,
+  waitForFontsReady,
+} from '@/lib/share-image'
 import { formatDuration } from '@/lib/utils'
 
 interface TripShareModalProps {
@@ -104,9 +112,11 @@ function smoothSeries(arr: number[]): number[] {
   })
 }
 
-function extractProfileValues(
-  positions: Position[]
-): { mode: 'elevation' | 'speed' | 'battery'; values: number[] } | null {
+function extractDualProfileSeries(positions: Position[]): {
+  speed: number[]
+  elevation: number[]
+  fallbackBattery: number[]
+} {
   const pick = (fn: (p: Position) => unknown): number[] => {
     const out: number[] = []
     for (const p of positions) {
@@ -116,7 +126,7 @@ function extractProfileValues(
     return out
   }
 
-  const downsample = (arr: number[], maxPts = 48): number[] => {
+  const downsample = (arr: number[], maxPts = 56): number[] => {
     if (arr.length <= maxPts) return arr
     const res: number[] = []
     const step = (arr.length - 1) / (maxPts - 1)
@@ -126,30 +136,20 @@ function extractProfileValues(
     return res
   }
 
-  // 若海拔起伏明显（>= 15m）则展示平滑海拔剖面；平原路段自动切换为平滑速度走势，避免整段平直
-  const elev = pick((p) => p.elevation)
-  if (elev.length >= 2) {
-    const elevSpan = Math.max(...elev) - Math.min(...elev)
-    if (elevSpan >= 15) {
-      return { mode: 'elevation', values: smoothSeries(downsample(elev)) }
-    }
+  const elevRaw = pick((p) => p.elevation)
+  const spdRaw = pick((p) => p.speed)
+  const socRaw = pick((p) => p.battery_level)
+
+  return {
+    speed: spdRaw.length >= 2 ? smoothSeries(downsample(spdRaw)) : [],
+    elevation: elevRaw.length >= 2 ? smoothSeries(downsample(elevRaw)) : [],
+    fallbackBattery: socRaw.length >= 2 ? downsample(socRaw) : [],
   }
-  const spd = pick((p) => p.speed)
-  if (spd.length >= 2 && Math.max(...spd) - Math.min(...spd) >= 3) {
-    return { mode: 'speed', values: smoothSeries(downsample(spd)) }
-  }
-  if (elev.length >= 2) {
-    return { mode: 'elevation', values: smoothSeries(downsample(elev)) }
-  }
-  const soc = pick((p) => p.battery_level)
-  if (soc.length >= 2) return { mode: 'battery', values: downsample(soc) }
-  return null
 }
 
 const CARD_W = 360
 const CARD_H = 480
 const FLIGHT_CARD_H = 508
-const SCALE = 3 // 3x Retina (1080px wide)
 
 function extractGeoPoints(positions: Position[], trip: Trip): GeoPoint[] {
   const pts: GeoPoint[] = []
@@ -427,7 +427,7 @@ export default function TripShareModal({
   const [hideDateTime, setHideDateTime] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string>('')
   const [rendering, setRendering] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [exporting, setExporting] = useState<'share' | 'download' | null>(null)
   const [feedback, setFeedback] = useState('')
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -438,10 +438,7 @@ export default function TripShareModal({
       ? `${Math.round(startSoc)}% → ${Math.round(endSoc)}%`
       : '—'
 
-  const canNativeShare =
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function'
+  const canNativeShare = useMemo(() => canSharePngFiles(), [])
 
   useEffect(() => {
     if (!open) return
@@ -458,14 +455,23 @@ export default function TripShareModal({
 
     async function renderCard() {
       setRendering(true)
+      await waitForFontsReady()
+      if (cancelled) return
+
+      const pixelRatio = getExportPixelRatio()
       const cardHeight = template === 'flight' ? FLIGHT_CARD_H : CARD_H
       const canvas = document.createElement('canvas')
-      canvas.width = CARD_W * SCALE
-      canvas.height = cardHeight * SCALE
+      canvas.width = Math.round(CARD_W * pixelRatio)
+      canvas.height = Math.round(cardHeight * pixelRatio)
       const ctx = canvas.getContext('2d')
-      if (!ctx) return
+      if (!ctx) {
+        if (!cancelled) setRendering(false)
+        return
+      }
 
-      ctx.scale(SCALE, SCALE)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.scale(pixelRatio, pixelRatio)
 
       const fontSans =
         '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif'
@@ -691,77 +697,91 @@ export default function TripShareModal({
         }
         ctx.restore()
 
-        // 3. 轻量走势剖面（类似 Flight Profile：海拔优先，回退速度或电量）
+        // 3. 轻量走势剖面：淡色暖琥珀地形剪影（海拔背景层）+ 高清晰蓝色速度实线（前景层）
         const profileTop = mapY + mapH + 14
         drawHairline(profileTop)
 
-        const profile = extractProfileValues(positions)
+        const dualProfile = extractDualProfileSeries(positions)
         const profileLabelY = profileTop + 18
         ctx.font = `500 11.5px ${fontSans}`
         ctx.fillStyle = inkMuted
         ctx.textAlign = 'left'
         ctx.fillText(t('tripShare.profileLabel'), padX, profileLabelY)
 
-        if (profile && profile.values.length >= 2) {
-          // 区间自适应缩放：取 5%–95% 分位做上下界参考，避免单点极端毛刺压扁整条走势
-          const sorted = [...profile.values].sort((a, b) => a - b)
+        const pLeft = padX + 4
+        const pRight = padX + contentW - 4
+        const pTop = profileLabelY + 9
+        const pBot = profileLabelY + 45
+
+        const mapSeriesToPoints = (values: number[]) => {
+          const sorted = [...values].sort((a, b) => a - b)
           const qLo = sorted[Math.floor((sorted.length - 1) * 0.03)]
           const qHi = sorted[Math.ceil((sorted.length - 1) * 0.97)]
           const rawSpan = Math.max(qHi - qLo, 0.5)
-          const minV = qLo - rawSpan * 0.08
-          const maxV = qHi + rawSpan * 0.08
+          const minV = qLo - rawSpan * 0.1
+          const maxV = qHi + rawSpan * 0.1
           const spanV = Math.max(maxV - minV, 0.5)
-
-          const pLeft = padX + 4
-          const pRight = padX + contentW - 4
-          const pTop = profileLabelY + 9
-          const pBot = profileLabelY + 45
-
-          const pts = profile.values.map((v, i) => {
+          return values.map((v, i) => {
             const clamped = Math.max(minV, Math.min(maxV, v))
             return {
-              x: pLeft + (i / (profile.values.length - 1)) * (pRight - pLeft),
+              x: pLeft + (i / (values.length - 1)) * (pRight - pLeft),
               y: pBot - ((clamped - minV) / spanV) * (pBot - pTop),
             }
           })
+        }
 
-          // 柔和填充
-          const areaGrad = ctx.createLinearGradient(0, pTop, 0, pBot)
-          areaGrad.addColorStop(0, 'rgba(37,99,235,0.14)')
-          areaGrad.addColorStop(1, 'rgba(37,99,235,0.01)')
+        // 3a. 背景层：海拔地形剪影（极淡暖琥珀填充 + 1px 低饱和度细轮廓）
+        if (dualProfile.elevation.length >= 2) {
+          const elevPts = mapSeriesToPoints(dualProfile.elevation)
           ctx.beginPath()
-          pts.forEach((p, idx) => {
+          elevPts.forEach((p, idx) => {
             if (idx === 0) ctx.moveTo(p.x, p.y)
             else ctx.lineTo(p.x, p.y)
           })
-          ctx.lineTo(pts[pts.length - 1].x, pBot)
-          ctx.lineTo(pts[0].x, pBot)
+          ctx.lineTo(elevPts[elevPts.length - 1].x, pBot)
+          ctx.lineTo(elevPts[0].x, pBot)
           ctx.closePath()
-          ctx.fillStyle = areaGrad
+          ctx.fillStyle = 'rgba(217, 119, 6, 0.08)'
           ctx.fill()
 
-          // 剖面折线
-          const lineGrad = ctx.createLinearGradient(pLeft, 0, pRight, 0)
-          lineGrad.addColorStop(0, emerald)
-          lineGrad.addColorStop(1, sky)
           ctx.beginPath()
-          pts.forEach((p, idx) => {
+          elevPts.forEach((p, idx) => {
             if (idx === 0) ctx.moveTo(p.x, p.y)
             else ctx.lineTo(p.x, p.y)
           })
-          ctx.strokeStyle = lineGrad
+          ctx.strokeStyle = 'rgba(217, 119, 6, 0.36)'
+          ctx.lineWidth = 1
+          ctx.lineCap = 'round'
+          ctx.lineJoin = 'round'
+          ctx.stroke()
+        }
+
+        // 3b. 前景层：蓝色速度实线（无多余填充与阴影），无速度时回退电量曲线
+        const fgSeries =
+          dualProfile.speed.length >= 2
+            ? dualProfile.speed
+            : dualProfile.elevation.length < 2
+              ? dualProfile.fallbackBattery
+              : []
+        if (fgSeries.length >= 2) {
+          const fgPts = mapSeriesToPoints(fgSeries)
+          ctx.beginPath()
+          fgPts.forEach((p, idx) => {
+            if (idx === 0) ctx.moveTo(p.x, p.y)
+            else ctx.lineTo(p.x, p.y)
+          })
+          ctx.strokeStyle = sky
           ctx.lineWidth = 1.8
           ctx.lineCap = 'round'
           ctx.lineJoin = 'round'
           ctx.stroke()
 
-          // 首尾微圆点
           ctx.beginPath()
-          ctx.arc(pts[0].x, pts[0].y, 2.8, 0, Math.PI * 2)
-          ctx.fillStyle = emerald
+          ctx.arc(fgPts[0].x, fgPts[0].y, 2.4, 0, Math.PI * 2)
+          ctx.fillStyle = sky
           ctx.fill()
           ctx.beginPath()
-          ctx.arc(pts[pts.length - 1].x, pts[pts.length - 1].y, 2.8, 0, Math.PI * 2)
+          ctx.arc(fgPts[fgPts.length - 1].x, fgPts[fgPts.length - 1].y, 2.4, 0, Math.PI * 2)
           ctx.fillStyle = sky
           ctx.fill()
         }
@@ -1124,49 +1144,34 @@ export default function TripShareModal({
     t,
   ])
 
-  async function canvasToBlob(): Promise<Blob | null> {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/png')
-    })
-  }
-
   async function handleDownload() {
+    if (exporting !== null || rendering) return
     setFeedback('')
-    const blob = await canvasToBlob()
-    if (!blob) return
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `matedrive-trip-${tripId}.png`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    setTimeout(() => URL.revokeObjectURL(url), 1500)
-    setFeedback(t('tripShare.savedHint'))
+    setExporting('download')
+    try {
+      const blob = await canvasToPngBlob(canvasRef.current)
+      if (!blob) return
+      triggerBlobDownload(blob, `matedrive-trip-${tripId}.png`)
+      setFeedback(t('tripShare.savedHint'))
+    } finally {
+      setExporting(null)
+    }
   }
 
   async function handleNativeShare() {
+    if (exporting !== null || rendering) return
     setFeedback('')
-    setSharing(true)
+    setExporting('share')
     try {
-      const blob = await canvasToBlob()
-      if (!blob) return
-      const file = new File([blob], `matedrive-trip-${tripId}.png`, { type: 'image/png' })
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: t('tripShare.shareTitle'),
-        })
-      } else {
-        await handleDownload()
+      const result = await shareOrDownloadPng(canvasRef.current, {
+        filename: `matedrive-trip-${tripId}.png`,
+        title: t('tripShare.shareTitle'),
+      })
+      if (result === 'downloaded') {
+        setFeedback(t('tripShare.savedHint'))
       }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      await handleDownload()
     } finally {
-      setSharing(false)
+      setExporting(null)
     }
   }
 
@@ -1359,29 +1364,59 @@ export default function TripShareModal({
               <>
                 <button
                   type="button"
-                  disabled={!previewUrl || sharing}
+                  disabled={!previewUrl || rendering || exporting !== null}
                   onClick={handleNativeShare}
-                  className="btn-primary min-h-[44px] flex-1 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
+                  className="btn-primary inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
                 >
-                  {t('tripShare.shareAction')}
+                  {exporting === 'share' ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                      />
+                      <span>{t('tripShare.exporting')}</span>
+                    </>
+                  ) : (
+                    t('tripShare.shareAction')
+                  )}
                 </button>
                 <button
                   type="button"
-                  disabled={!previewUrl}
+                  disabled={!previewUrl || rendering || exporting !== null}
                   onClick={handleDownload}
-                  className="btn-secondary min-h-[44px] rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-70 disabled:opacity-40"
+                  className="btn-secondary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-70 disabled:opacity-40"
                 >
-                  {t('tripShare.saveAction')}
+                  {exporting === 'download' ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                      />
+                      <span>{t('tripShare.exporting')}</span>
+                    </>
+                  ) : (
+                    t('tripShare.saveAction')
+                  )}
                 </button>
               </>
             ) : (
               <button
                 type="button"
-                disabled={!previewUrl}
+                disabled={!previewUrl || rendering || exporting !== null}
                 onClick={handleDownload}
-                className="btn-primary min-h-[44px] w-full rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
+                className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
               >
-                {t('tripShare.saveAction')}
+                {exporting === 'download' ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                    />
+                    <span>{t('tripShare.exporting')}</span>
+                  </>
+                ) : (
+                  t('tripShare.saveAction')
+                )}
               </button>
             )}
           </div>

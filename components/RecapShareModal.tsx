@@ -1,10 +1,18 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecapResponse } from '@/app/api/recap/route'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { carAsset, type CarModelId } from '@/lib/car-models'
+import {
+  canSharePngFiles,
+  canvasToPngBlob,
+  getExportPixelRatio,
+  shareOrDownloadPng,
+  triggerBlobDownload,
+  waitForFontsReady,
+} from '@/lib/share-image'
 import { paintPalette } from '@/lib/tesla-image'
 import { formatDuration } from '@/lib/utils'
 
@@ -90,7 +98,6 @@ interface RecapShareModalProps {
 }
 
 const CARD_W = 380
-const SCALE = 3 // 3x Retina (1140px wide)
 
 function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
   if (ctx.measureText(text).width <= maxWidth) return text
@@ -249,14 +256,12 @@ export default function RecapShareModal({
   const [template, setTemplate] = useState<ShareCardTemplate>('flight')
   const [placePrivacy, setPlacePrivacy] = useState<PlacePrivacyMode>('city')
   const [previewUrl, setPreviewUrl] = useState('')
-  const [sharing, setSharing] = useState(false)
+  const [rendering, setRendering] = useState(false)
+  const [exporting, setExporting] = useState<'share' | 'download' | null>(null)
   const [feedback, setFeedback] = useState('')
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  const canNativeShare =
-    typeof navigator !== 'undefined' &&
-    typeof navigator.share === 'function' &&
-    typeof navigator.canShare === 'function'
+  const canNativeShare = useMemo(() => canSharePngFiles(), [])
 
   useEffect(() => {
     if (!open) return
@@ -272,6 +277,8 @@ export default function RecapShareModal({
     let cancelled = false
 
     async function renderRecapPoster() {
+      setRendering(true)
+      const pixelRatio = getExportPixelRatio()
       const hasTemp =
         recap.driving.minOutsideTemp != null && recap.driving.maxOutsideTemp != null
       const hasUnpriced = recap.charging.unpricedCount > 0
@@ -281,12 +288,15 @@ export default function RecapShareModal({
 
       const carDrawW = 200
       const carDrawH = 104
-      const carSprite = await renderTintedCarCanvas(
-        modelId,
-        exteriorColor,
-        carDrawW * SCALE,
-        carDrawH * SCALE
-      )
+      const [carSprite] = await Promise.all([
+        renderTintedCarCanvas(
+          modelId,
+          exteriorColor,
+          Math.round(carDrawW * pixelRatio),
+          Math.round(carDrawH * pixelRatio)
+        ),
+        waitForFontsReady(),
+      ])
       if (cancelled) return
 
       const carBlockH = carSprite ? carDrawH + 14 : 0
@@ -298,12 +308,17 @@ export default function RecapShareModal({
       if (hasUnpriced) cardH += 20
 
       const canvas = document.createElement('canvas')
-      canvas.width = CARD_W * SCALE
-      canvas.height = cardH * SCALE
+      canvas.width = Math.round(CARD_W * pixelRatio)
+      canvas.height = Math.round(cardH * pixelRatio)
       const ctx = canvas.getContext('2d')
-      if (!ctx) return
+      if (!ctx) {
+        if (!cancelled) setRendering(false)
+        return
+      }
 
-      ctx.scale(SCALE, SCALE)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.scale(pixelRatio, pixelRatio)
 
       const pal = getRecapTemplatePalette(template)
       const {
@@ -660,6 +675,8 @@ export default function RecapShareModal({
         setPreviewUrl(canvas.toDataURL('image/png'))
       } catch {
         setPreviewUrl('')
+      } finally {
+        if (!cancelled) setRendering(false)
       }
     }
 
@@ -688,51 +705,34 @@ export default function RecapShareModal({
     formatDate,
   ])
 
-  async function canvasToBlob(): Promise<Blob | null> {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/png')
-    })
-  }
-
   async function handleDownload() {
+    if (exporting !== null || rendering) return
     setFeedback('')
-    const blob = await canvasToBlob()
-    if (!blob) return
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `matedrive-recap-${recap.period}.png`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    setTimeout(() => URL.revokeObjectURL(url), 1500)
-    setFeedback(t('tripShare.savedHint'))
+    setExporting('download')
+    try {
+      const blob = await canvasToPngBlob(canvasRef.current)
+      if (!blob) return
+      triggerBlobDownload(blob, `matedrive-recap-${recap.period}.png`)
+      setFeedback(t('tripShare.savedHint'))
+    } finally {
+      setExporting(null)
+    }
   }
 
   async function handleNativeShare() {
+    if (exporting !== null || rendering) return
     setFeedback('')
-    setSharing(true)
+    setExporting('share')
     try {
-      const blob = await canvasToBlob()
-      if (!blob) return
-      const file = new File([blob], `matedrive-recap-${recap.period}.png`, {
-        type: 'image/png',
+      const result = await shareOrDownloadPng(canvasRef.current, {
+        filename: `matedrive-recap-${recap.period}.png`,
+        title: periodTitle,
       })
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          files: [file],
-          title: periodTitle,
-        })
-      } else {
-        await handleDownload()
+      if (result === 'downloaded') {
+        setFeedback(t('tripShare.savedHint'))
       }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
-      await handleDownload()
     } finally {
-      setSharing(false)
+      setExporting(null)
     }
   }
 
@@ -836,7 +836,7 @@ export default function RecapShareModal({
 
           <div className="mx-auto w-full max-w-[300px]">
             <div
-              className="overflow-hidden rounded-2xl"
+              className="relative overflow-hidden rounded-2xl"
               style={{
                 background: 'var(--surface-tint)',
                 boxShadow: '0 10px 30px rgba(0, 0, 0, 0.12)',
@@ -854,6 +854,9 @@ export default function RecapShareModal({
                   {t('tripShare.generating')}
                 </div>
               )}
+              {rendering && previewUrl ? (
+                <div className="pointer-events-none absolute inset-0 bg-black/10 transition-opacity" />
+              ) : null}
             </div>
             <p className="mt-2 text-center text-[13px] ink-muted">
               {t('tripShare.longPressHint')}
@@ -948,29 +951,59 @@ export default function RecapShareModal({
               <>
                 <button
                   type="button"
-                  disabled={!previewUrl || sharing}
+                  disabled={!previewUrl || rendering || exporting !== null}
                   onClick={handleNativeShare}
-                  className="btn-primary min-h-[44px] flex-1 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
+                  className="btn-primary inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
                 >
-                  {t('tripShare.shareAction')}
+                  {exporting === 'share' ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                      />
+                      <span>{t('tripShare.exporting')}</span>
+                    </>
+                  ) : (
+                    t('tripShare.shareAction')
+                  )}
                 </button>
                 <button
                   type="button"
-                  disabled={!previewUrl}
+                  disabled={!previewUrl || rendering || exporting !== null}
                   onClick={handleDownload}
-                  className="btn-secondary min-h-[44px] rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-70 disabled:opacity-40"
+                  className="btn-secondary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-70 disabled:opacity-40"
                 >
-                  {t('tripShare.saveAction')}
+                  {exporting === 'download' ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                      />
+                      <span>{t('tripShare.exporting')}</span>
+                    </>
+                  ) : (
+                    t('tripShare.saveAction')
+                  )}
                 </button>
               </>
             ) : (
               <button
                 type="button"
-                disabled={!previewUrl}
+                disabled={!previewUrl || rendering || exporting !== null}
                 onClick={handleDownload}
-                className="btn-primary min-h-[44px] w-full rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
+                className="btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-80 disabled:opacity-40"
               >
-                {t('tripShare.saveAction')}
+                {exporting === 'download' ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                    />
+                    <span>{t('tripShare.exporting')}</span>
+                  </>
+                ) : (
+                  t('tripShare.saveAction')
+                )}
               </button>
             )}
           </div>

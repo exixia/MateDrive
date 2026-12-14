@@ -117,13 +117,14 @@ export default function AnalyticsPage() {
   const maxRate = validRates.length > 0 ? Math.min(130, Math.ceil((Math.max(...validRates) + 8) / 10) * 10) : 110
   const rateSpan = Math.max(20, maxRate - minRate)
 
-  const plotX0 = 32
-  const plotX1 = 286
+  const plotX0 = 34
+  const plotX1 = 300
   const plotTop = 14
   const plotBottom = 96
   const plotH = plotBottom - plotTop
   const colWidth = (plotX1 - plotX0) / buckets.length
   const barWidth = 22
+  const highlightWidth = colWidth - 4
 
   const linePts = buckets
     .map((b, i) => {
@@ -245,26 +246,47 @@ export default function AnalyticsPage() {
           )}
         </p>
 
-        <svg viewBox="0 0 320 124" className="w-full" fill="none" role="img" aria-label={t('analytics.chartAria')}>
+        <svg viewBox="0 0 340 128" className="w-full" fill="none" role="img" aria-label={t('analytics.chartAria')}>
+          {/* 选中温区柔和画廊风背景列高亮 */}
+          {displayBuckets.map((bucket, idx) => {
+            const centerX = plotX0 + (idx + 0.5) * colWidth
+            const isSel = idx === activeTempIdx
+            return (
+              <rect
+                key={`bg-${bucket.id}`}
+                x={centerX - highlightWidth / 2}
+                y="6"
+                width={highlightWidth}
+                height="116"
+                rx="8"
+                ry="8"
+                fill="var(--chart-col-highlight)"
+                opacity={isSel ? 1 : 0}
+                className="transition-opacity duration-150"
+                pointerEvents="none"
+              />
+            )
+          })}
+
           {/* 左 Y 轴 */}
-          <text x="27" y={plotTop + 4} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
+          <text x="28" y={plotTop + 3.5} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
             {maxWh}
           </text>
-          <text x="27" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
+          <text x="28" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
             {Math.round(maxWh / 2)}
           </text>
-          <text x="27" y={plotBottom + 2.5} textAnchor="end" fill="var(--ink-muted)" fontSize="11">
+          <text x="28" y={plotBottom + 2.5} textAnchor="end" fill="var(--ink-muted)" fontSize="10">
             0
           </text>
 
-          {/* 右 Y 轴（续航达成率 %） */}
-          <text x="291" y={plotTop + 4} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
+          {/* 右 Y 轴（续航达成率 %，右对齐留足边距避免 110% 裁切） */}
+          <text x="338" y={plotTop + 3.5} textAnchor="end" fill="var(--accent-green-text)" fontSize="10">
             {maxRate}%
           </text>
-          <text x="291" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
+          <text x="338" y={(plotTop + plotBottom) / 2 + 3.5} textAnchor="end" fill="var(--accent-green-text)" fontSize="10">
             {Math.round((minRate + maxRate) / 2)}%
           </text>
-          <text x="291" y={plotBottom + 2.5} textAnchor="start" fill="var(--accent-green-text)" fontSize="11">
+          <text x="338" y={plotBottom + 2.5} textAnchor="end" fill="var(--accent-green-text)" fontSize="10">
             {minRate}%
           </text>
 
@@ -289,7 +311,7 @@ export default function AnalyticsPage() {
                 tabIndex={0}
                 aria-label={`${bucket.displayLabel} ${bucket.trips} ${bucket.displayEff != null ? `${bucket.displayEff} ${efficiencyUnit}` : ''}`}
                 aria-pressed={isSel}
-                className="cursor-pointer"
+                className="cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
                 onClick={() => setSelectedTempState({ key: cacheKey ?? '', idx })}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
@@ -298,19 +320,21 @@ export default function AnalyticsPage() {
                   }
                 }}
               >
-                <rect x={centerX - colWidth / 2} y="6" width={colWidth} height="110" fill="transparent" />
+                <rect x={centerX - colWidth / 2} y="6" width={colWidth} height="116" fill="transparent" />
                 <path
                   d={topRoundedBarPath(barX, y, barWidth, h, 5)}
                   fill="var(--accent-sky)"
                   opacity={bucket.displayEff == null ? 0.12 : isSel ? 0.88 : 0.28}
+                  className="transition-opacity duration-150"
                 />
                 <text
                   x={centerX}
-                  y="115"
+                  y="114"
                   textAnchor="middle"
                   fill={isSel ? 'var(--ink-primary)' : 'var(--ink-muted)'}
-                  fontSize="10.5"
+                  fontSize="9.5"
                   fontWeight={isSel ? '600' : '400'}
+                  letterSpacing="-0.02em"
                 >
                   {bucket.displayLabel}
                 </text>

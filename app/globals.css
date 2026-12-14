@@ -19,6 +19,7 @@
   --ink-secondary: #374151;
   --ink-muted: #5F6B7A;
   --hairline: rgba(17, 24, 39, 0.08);
+  --chart-col-highlight: rgba(15, 23, 42, 0.045);
   --battery-frame: rgba(17, 24, 39, 0.22);
   --accent-green: #10B981;
   --accent-green-text: #047857;
@@ -71,6 +72,7 @@
   --ink-secondary: #A8B1C0;
   --ink-muted: #848D9C;
   --hairline: rgba(255, 255, 255, 0.09);
+  --chart-col-highlight: rgba(255, 255, 255, 0.06);
   --battery-frame: rgba(255, 255, 255, 0.26);
   --accent-green: #34D399;
   --accent-green-text: #34D399;
@@ -185,14 +187,15 @@
   }
 }
 
-/* 行程电量消耗段斜纹指示 */
+/* 行程电量消耗段高对比度琥珀斜纹指示 */
 .soc-consumed-hatch {
+  background-color: rgba(245, 158, 11, 0.25);
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(245, 158, 11, 0.34) 0px,
-    rgba(245, 158, 11, 0.34) 4px,
-    rgba(245, 158, 11, 0.12) 4px,
-    rgba(245, 158, 11, 0.12) 8px
+    #F59E0B 0px,
+    #F59E0B 3px,
+    rgba(245, 158, 11, 0.25) 3px,
+    rgba(245, 158, 11, 0.25) 6px
   );
 }
 

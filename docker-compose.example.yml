@@ -1,0 +1,34 @@
+# MateDrive standalone Docker Compose example
+# Connects to an existing TeslaMate PostgreSQL instance via the external `teslamate_default` network.
+# Usage:
+#   cp docker-compose.example.yml docker-compose.yml
+#   docker compose up -d
+
+services:
+  matedrive:
+    image: ghcr.io/exixia/matedrive:latest
+    container_name: matedrive
+    restart: unless-stopped
+    ports:
+      - "3333:3333"
+    volumes:
+      # Persists the auto-generated .secret key and AES-256-GCM encrypted config.json
+      - matedrive-data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - MATEDRIVE_DATA_DIR=/app/data
+      # Recommended: connect with a dedicated read-only PostgreSQL role on your TeslaMate DB.
+      # Leave DATABASE_URL commented out if you prefer configuring the DB via the 2-step web wizard.
+      - DATABASE_URL=postgresql://teslamate_ro:your_readonly_password@database:5432/teslamate
+      # Optional: set DEMO_MODE=true to launch zero-database interactive preview mode with built-in mock data
+      # - DEMO_MODE=true
+      # - NEXT_PUBLIC_DEMO_MODE=true
+    networks:
+      - teslamate_default
+
+volumes:
+  matedrive-data:
+
+networks:
+  teslamate_default:
+    external: true

@@ -332,6 +332,7 @@
   "tripShare.modalTitle": "Fahrtkarte teilen",
   "tripShare.previewAlt": "Vorschau der Fahrtkarte",
   "tripShare.generating": "HD-Karte wird erstellt…",
+  "tripShare.exporting": "Wird exportiert…",
   "tripShare.longPressHint": "Zum Speichern lange auf die Karte tippen",
   "tripShare.hideBasemap": "Kartenhintergrund ausblenden",
   "tripShare.hideBasemapDesc": "Nur reine Route ohne Straßen oder Ortsnamen zeigen",

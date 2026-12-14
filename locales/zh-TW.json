@@ -332,6 +332,7 @@
   "tripShare.modalTitle": "分享行程卡片",
   "tripShare.previewAlt": "行程分享卡片預覽",
   "tripShare.generating": "正在產生高畫質卡片…",
+  "tripShare.exporting": "匯出中…",
   "tripShare.longPressHint": "支援長按上方卡片直接儲存至相簿",
   "tripShare.hideBasemap": "隱藏地圖底圖",
   "tripShare.hideBasemapDesc": "僅保留純淨軌跡線與起訖點，不暴露街道與路網",
