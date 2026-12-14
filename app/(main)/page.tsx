@@ -8,6 +8,7 @@ import { HomeSkeleton } from '@/components/PageSkeletons'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { useTheme } from '@/components/ThemeProvider'
 import VehicleSelector from '@/components/VehicleSelector'
+import { useAnimatedNumber } from '@/hooks/use-animated-number'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import { useSelectedCar } from '@/hooks/use-selected-car'
 import { useVersionCheck } from '@/hooks/use-version-check'
@@ -75,6 +76,7 @@ export default function HomePage() {
     formatTempWithUnit,
     formatPressure,
     formatTime,
+    formatDateTime,
   } = usePreferences()
   const [bouncing, setBouncing] = useState(false)
   const [batteryAnimKey, setBatteryAnimKey] = useState(0)
@@ -363,7 +365,20 @@ export default function HomePage() {
   const isCharging = status?.state === 'charging'
   const lowTire = getLowTireAlert(status?.tires, t)
   const rangeDisplay = status?.rangeKm != null ? Math.round(convertDistance(status.rangeKm)) : null
-  const updatedClock = status?.date ? formatTime(status.date) : null
+  const animatedRange = useAnimatedNumber(rangeDisplay, 220)
+  const rangeShown = animatedRange == null ? null : Math.round(animatedRange)
+  const updatedClock = (() => {
+    if (!status?.date) return null
+    const target = new Date(status.date)
+    if (Number.isNaN(target.getTime())) return null
+    const now = new Date()
+    const isSameDay =
+      target.getFullYear() === now.getFullYear() &&
+      target.getMonth() === now.getMonth() &&
+      target.getDate() === now.getDate()
+    if (isSameDay) return formatTime(target)
+    return formatDateTime(target, { includeYear: target.getFullYear() !== now.getFullYear() })
+  })()
   const tempLine = [
     t('home.outsideTemp', { temp: formatTempWithUnit(status?.outsideTemp, 1) }),
     t('home.insideTemp', { temp: formatTempWithUnit(status?.insideTemp, 1) }),
@@ -498,7 +513,7 @@ export default function HomePage() {
           />
           <div className="text-right">
             <div className="tabular-nums text-[32px] font-semibold leading-none tracking-[-0.03em] ink-primary">
-              {rangeDisplay == null ? '—' : rangeDisplay}
+              {rangeShown == null ? '—' : rangeShown}
               <span className="ml-1 text-[13px] font-normal ink-secondary">{distanceUnit}</span>
             </div>
             <Link

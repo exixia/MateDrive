@@ -1243,7 +1243,9 @@ export default function TripShareModal({
                         ? 200
                         : 300
                 }%)`,
-                transitionTimingFunction: 'var(--ease-out-expo)',
+                transitionDuration: 'var(--dur-mid)',
+                transitionTimingFunction: 'var(--ease-spring-snappy)',
+                willChange: 'transform',
               }}
             />
             {(
@@ -1273,11 +1275,12 @@ export default function TripShareModal({
           {/* 实时预览图（iOS PWA 支持直接长按保存） */}
           <div className="mx-auto w-full max-w-[300px]">
             <div
-              className="relative overflow-hidden rounded-2xl"
+              className="relative overflow-hidden rounded-2xl transition-[aspect-ratio] duration-200"
               style={{
                 aspectRatio: `${CARD_W} / ${template === 'flight' ? FLIGHT_CARD_H : CARD_H}`,
                 background: 'var(--surface-tint)',
                 boxShadow: '0 10px 30px rgba(0, 0, 0, 0.12)',
+                transitionTimingFunction: 'var(--ease-spring-soft)',
               }}
             >
               {previewUrl ? (

@@ -8,6 +8,7 @@ import DateFilterSheet from '@/components/DateFilterSheet'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import Stat, { DurationValue } from '@/components/Stat'
+import { useAnimatedNumber } from '@/hooks/use-animated-number'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import type { GlobalDatePreset } from '@/hooks/use-date-range'
 import { useSelectedCar } from '@/hooks/use-selected-car'
@@ -111,6 +112,13 @@ function ChargesPageInner() {
     error: chargesError,
     retry: retryCharges,
   } = useCachedFetch<ChargesResponse>(chargesKey, chargesUrl, 20_000)
+
+  const animatedPricedCost = useAnimatedNumber(
+    chargesData && chargesData.pricedCount > 0 ? chargesData.pricedCost : null,
+    220
+  )
+  const animatedTotalKwh = useAnimatedNumber(chargesData ? chargesData.totalKwh : null, 220)
+  const animatedAvgCostPerKwh = useAnimatedNumber(chargesData?.avgCostPerKwh ?? null, 220)
 
   const {
     data: healthData,
@@ -486,17 +494,21 @@ function ChargesPageInner() {
       <div className="mt-6 grid grid-cols-3 gap-2 pb-1 tabular-nums">
         <Stat
           label={t('charges.pricedCost')}
-          value={isLoaded && pricedCount > 0 ? formatCurrency(pricedCost) : '—'}
+          value={isLoaded && pricedCount > 0 ? formatCurrency(animatedPricedCost ?? pricedCost) : '—'}
         />
         <Stat
           label={t('charges.totalEnergy')}
-          value={isLoaded ? totalKwh.toFixed(1).replace(/\.0$/, '') : '—'}
+          value={isLoaded ? (animatedTotalKwh ?? totalKwh).toFixed(1).replace(/\.0$/, '') : '—'}
           unit="kWh"
           align="center"
         />
         <Stat
           label={t('charges.avgCostPerKwh')}
-          value={isLoaded && avgCostPerKwh != null ? formatCurrency(avgCostPerKwh, 2) : '—'}
+          value={
+            isLoaded && avgCostPerKwh != null
+              ? formatCurrency(animatedAvgCostPerKwh ?? avgCostPerKwh, 2)
+              : '—'
+          }
           unit={isLoaded && avgCostPerKwh != null ? '/kWh' : undefined}
           align="right"
         />

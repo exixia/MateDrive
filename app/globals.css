@@ -4,6 +4,12 @@
 
 :root {
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-snappy: cubic-bezier(0.22, 1.06, 0.36, 1);
+  --ease-spring-soft: cubic-bezier(0.18, 0.96, 0.32, 1);
+  --ease-follow: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --dur-fast: 160ms;
+  --dur-mid: 220ms;
+  --dur-sheet: 260ms;
 
   /* 默认柔和浅色画廊主题（全项通过 WCAG AA 对比度校准） */
   --canvas-bg: #F7F8FA;
@@ -207,7 +213,56 @@
 }
 
 .bar-fill-transition {
-  transition: height 260ms var(--ease-out-expo), opacity 160ms ease;
+  transition: height 240ms var(--ease-spring-soft), opacity 160ms ease;
+}
+
+/* 弹窗/抽屉轻入场（220ms 克制物理缓动） */
+.sheet-enter {
+  animation: mdSheetEnter var(--dur-mid) var(--ease-spring-soft) both;
+}
+
+@keyframes mdSheetEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 图表曲线克制入场绘制（260ms 左→右展开，不干扰 stroke-dasharray 虚线） */
+.chart-line-reveal {
+  animation: mdChartReveal var(--dur-sheet) var(--ease-spring-soft) both;
+}
+
+.chart-area-reveal {
+  animation: mdChartAreaReveal var(--dur-mid) ease-out 40ms both;
+}
+
+@keyframes mdChartReveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes mdChartAreaReveal {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 图表 Tooltip 标线与节点圆点平滑跟随（150ms follow 缓动） */
+.chart-crosshair {
+  transition: transform 150ms var(--ease-follow);
+  will-change: transform;
 }
 
 .hairline-t {

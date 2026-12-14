@@ -98,12 +98,14 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
           >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-[5px] left-[5px] top-[5px] rounded-full transition-transform duration-200"
+              className="pointer-events-none absolute bottom-[5px] left-[5px] top-[5px] rounded-full transition-transform"
               style={{
                 width: 'calc((100% - 10px) / 4)',
                 background: 'var(--dock-pill)',
                 transform: `translateX(${currentIdx * 100}%)`,
-                transitionTimingFunction: 'var(--ease-out-expo)',
+                transitionDuration: 'var(--dur-mid)',
+                transitionTimingFunction: 'var(--ease-spring-snappy)',
+                willChange: 'transform',
               }}
             />
             {PRIMARY_TABS.map((tab, idx) => {
@@ -113,7 +115,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
                   key={tab.href}
                   href={tab.href}
                   aria-current={isActive ? 'page' : undefined}
-                  className="relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 py-1.5 transition-colors active:opacity-70"
+                  className="relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 py-1.5 transition-[color,transform] duration-150 active:scale-[0.97] active:opacity-75"
                   style={{ color: isActive ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
                 >
                   <TabIcon name={tab.icon} />

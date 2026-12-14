@@ -249,18 +249,33 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
         <line x1={X0} y1={(Y_TOP + Y_BOT) / 2} x2={X1} y2={(Y_TOP + Y_BOT) / 2} stroke="var(--hairline)" strokeDasharray="3 3" />
         <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
 
-        {/* 功率面积与曲线 + 平滑电量虚线 */}
-        {areaPath ? <path d={areaPath} fill="var(--accent-green)" opacity="0.12" /> : null}
-        {powerPath ? (
-          <path d={powerPath} stroke="var(--accent-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        {/* 功率面积与曲线 + 平滑电量虚线（260ms 克制左→右入场绘制） */}
+        {areaPath ? (
+          <g className="chart-area-reveal">
+            <path d={areaPath} fill="var(--accent-green)" opacity="0.12" />
+          </g>
         ) : null}
-        {batteryPath ? (
-          <path d={batteryPath} stroke="var(--ink-secondary)" strokeWidth="1.5" strokeDasharray="4 3" strokeLinecap="round" />
-        ) : null}
+        <g className="chart-line-reveal">
+          {powerPath ? (
+            <path d={powerPath} stroke="var(--accent-green)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          ) : null}
+          {batteryPath ? (
+            <path d={batteryPath} stroke="var(--ink-secondary)" strokeWidth="1.5" strokeDasharray="4 3" strokeLinecap="round" />
+          ) : null}
+        </g>
 
-        {/* 拖动标线 */}
-        <line x1={crossX} y1={Y_TOP} x2={crossX} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.38" />
-        {crossKwY != null ? <circle cx={crossX} cy={crossKwY} r="3.8" fill="var(--accent-green)" /> : null}
+        {/* 拖动标线与高亮节点（150ms follow 平滑跟随） */}
+        <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
+          <line x1={0} y1={Y_TOP} x2={0} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.38" />
+        </g>
+        {crossKwY != null ? (
+          <g
+            className="chart-crosshair"
+            style={{ transform: `translate(${crossX}px, ${crossKwY}px)` }}
+          >
+            <circle cx={0} cy={0} r="3.8" fill="var(--accent-green)" />
+          </g>
+        ) : null}
 
         {/* X 轴时间刻度（起止 + 中间节点） */}
         <text x={X0} y="116" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">

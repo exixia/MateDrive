@@ -754,7 +754,7 @@ export default function RecapShareModal({
       />
 
       <div
-        className="relative z-10 flex max-h-[92dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+        className="sheet-enter relative z-10 flex max-h-[92dvh] w-full max-w-[440px] flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
         style={{
           background: 'var(--canvas-bg)',
           boxShadow: 'var(--dock-shadow)',
@@ -792,7 +792,7 @@ export default function RecapShareModal({
           >
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-[8px] shadow-sm transition-transform duration-200"
+              className="pointer-events-none absolute bottom-1 left-1 top-1 rounded-[8px] shadow-sm transition-transform"
               style={{
                 width: 'calc((100% - 8px) / 4)',
                 background: 'var(--canvas-bg)',
@@ -805,7 +805,9 @@ export default function RecapShareModal({
                         ? 200
                         : 300
                 }%)`,
-                transitionTimingFunction: 'var(--ease-out-expo)',
+                transitionDuration: 'var(--dur-mid)',
+                transitionTimingFunction: 'var(--ease-spring-snappy)',
+                willChange: 'transform',
               }}
             />
             {(

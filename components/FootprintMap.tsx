@@ -10,6 +10,7 @@ import FootprintMapCanvas, {
 } from '@/components/FootprintMapCanvas'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
+import { useAnimatedNumber } from '@/hooks/use-animated-number'
 import { withBasePath } from '@/lib/base-path'
 import { getClientCache, setClientCache } from '@/lib/client-cache'
 import type { PaginatedTrips, Position, Trip, TripSortOrder } from '@/lib/database'
@@ -315,6 +316,10 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
   const totalKm = selectedCityObj
     ? selectedCityObj.total_km
     : fpData.summary?.totalDistanceKm ?? cities.reduce((sum, c) => sum + Number(c.total_km || 0), 0)
+  const animatedTripCount = useAnimatedNumber(fpLoaded ? totalTripCount : null, 220)
+  const animatedTotalKm = useAnimatedNumber(fpLoaded ? totalKm : null, 220)
+  const displayTripCount = animatedTripCount != null ? Math.round(animatedTripCount) : totalTripCount
+  const displayTotalKm = animatedTotalKm != null ? animatedTotalKm : totalKm
 
   function handleSelectCity(cityName: string) {
     const normalized = cityName.trim()
@@ -467,7 +472,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center">
         <section
           aria-label={t('footprint.drawerAria')}
-          className="pointer-events-auto flex w-full max-w-xl flex-col rounded-t-2xl transition-transform duration-300 hairline-t"
+          className="pointer-events-auto flex w-full max-w-xl flex-col rounded-t-2xl transition-transform hairline-t"
           style={{
             height: '74dvh',
             transform: sheetExpanded
@@ -477,7 +482,8 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             background: 'var(--sheet-bg)',
             backdropFilter: 'blur(20px)',
             WebkitBackdropFilter: 'blur(20px)',
-            transitionTimingFunction: 'var(--ease-out-expo)',
+            transitionDuration: 'var(--dur-sheet)',
+            transitionTimingFunction: 'var(--ease-spring-soft)',
           }}
         >
           {/* 顶部拖拽把手与概览栏 */}
@@ -519,13 +525,17 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 {selectedCity
                   ? t('footprint.cityTripsHeader', { city: selectedCity })
                   : tPlural('footprint.citiesCount', cityCount)}{' '}
-                · {tPlural('footprint.tripsCount', totalTripCount)} ·{' '}
-                {formatDistanceWithUnit(totalKm, 0)}
+                · {tPlural('footprint.tripsCount', displayTripCount)} ·{' '}
+                {formatDistanceWithUnit(displayTotalKm, 0)}
               </div>
               <span className="-my-1 inline-flex shrink-0 items-center gap-1 py-1.5 pl-3 text-sm font-medium ink-secondary">
                 <span>{sheetExpanded ? t('common.collapse') : t('common.expand')}</span>
                 <svg
-                  className="h-3.5 w-3.5 shrink-0"
+                  className="h-3.5 w-3.5 shrink-0 transition-transform duration-200"
+                  style={{
+                    transform: sheetExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transitionTimingFunction: 'var(--ease-spring-snappy)',
+                  }}
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -534,7 +544,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                   strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  {sheetExpanded ? <path d="m6 9 6 6 6-6" /> : <path d="m18 15-6-6-6 6" />}
+                  <path d="m18 15-6-6-6 6" />
                 </svg>
               </span>
             </div>

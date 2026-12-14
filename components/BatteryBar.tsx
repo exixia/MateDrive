@@ -1,6 +1,7 @@
 'use client'
 
 import { usePreferences } from '@/components/PreferencesProvider'
+import { useAnimatedNumber } from '@/hooks/use-animated-number'
 
 interface BatteryBarProps {
   level: number | null
@@ -62,6 +63,8 @@ export function getBatterySpec(level: number | null): BatteryColorSpec {
 export default function BatteryBar({ level, charging = false, animate = true }: BatteryBarProps) {
   const { t } = usePreferences()
   const pct = level == null ? null : Math.max(0, Math.min(100, Math.round(level)))
+  const animatedPct = useAnimatedNumber(pct, 220)
+  const displayPct = animatedPct == null ? null : Math.round(animatedPct)
   const spec = getBatterySpec(pct)
 
   return (
@@ -111,7 +114,7 @@ export default function BatteryBar({ level, charging = false, animate = true }: 
         className="tabular-nums text-[32px] font-semibold leading-none tracking-[-0.03em]"
         style={{ color: spec.textColor }}
       >
-        {pct == null ? '—' : pct}
+        {displayPct == null ? '—' : displayPct}
         <span className="ml-0.5 text-[14px] font-medium">%</span>
       </span>
     </div>

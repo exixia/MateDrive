@@ -331,44 +331,62 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         />
         <line x1={X0} y1={Y_BOT} x2={X1} y2={Y_BOT} stroke="var(--hairline)" />
 
-        {/* 速度面积与曲线（轻量细线避免城市拥堵频繁波动显厚重）+ 海拔/功率高对比虚线 */}
-        {speedAreaPath ? <path d={speedAreaPath} fill="var(--accent-sky)" opacity="0.08" /> : null}
-        {speedPath ? (
-          <path
-            d={speedPath}
-            stroke="var(--accent-sky)"
-            strokeWidth="1.3"
-            strokeOpacity="0.92"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        {/* 速度面积与曲线 + 海拔/功率高对比虚线（260ms 克制左→右入场绘制） */}
+        {speedAreaPath ? (
+          <g className="chart-area-reveal">
+            <path d={speedAreaPath} fill="var(--accent-sky)" opacity="0.08" />
+          </g>
         ) : null}
-        {secondaryPath ? (
-          <path
-            d={secondaryPath}
-            stroke={secondaryColor}
-            strokeWidth="1.65"
-            strokeDasharray="4 2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : null}
+        <g className="chart-line-reveal">
+          {speedPath ? (
+            <path
+              d={speedPath}
+              stroke="var(--accent-sky)"
+              strokeWidth="1.3"
+              strokeOpacity="0.92"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+          {secondaryPath ? (
+            <path
+              d={secondaryPath}
+              stroke={secondaryColor}
+              strokeWidth="1.65"
+              strokeDasharray="4 2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ) : null}
+        </g>
 
-        {/* 拖动标线与当前节点 */}
-        <line
-          x1={crossX}
-          y1={Y_TOP}
-          x2={crossX}
-          y2={Y_BOT}
-          stroke="var(--ink-primary)"
-          strokeWidth="1"
-          opacity="0.38"
-        />
+        {/* 拖动标线与当前节点（150ms follow 平滑跟随） */}
+        <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
+          <line
+            x1={0}
+            y1={Y_TOP}
+            x2={0}
+            y2={Y_BOT}
+            stroke="var(--ink-primary)"
+            strokeWidth="1"
+            opacity="0.38"
+          />
+        </g>
         {crossSpeedY != null ? (
-          <circle cx={crossX} cy={crossSpeedY} r="3.6" fill="var(--accent-sky)" />
+          <g
+            className="chart-crosshair"
+            style={{ transform: `translate(${crossX}px, ${crossSpeedY}px)` }}
+          >
+            <circle cx={0} cy={0} r="3.6" fill="var(--accent-sky)" />
+          </g>
         ) : null}
         {crossSecY != null ? (
-          <circle cx={crossX} cy={crossSecY} r="3" fill={secondaryColor} />
+          <g
+            className="chart-crosshair"
+            style={{ transform: `translate(${crossX}px, ${crossSecY}px)` }}
+          >
+            <circle cx={0} cy={0} r="3" fill={secondaryColor} />
+          </g>
         ) : null}
 
         {/* X 轴时间刻度 */}
