@@ -1,3 +1,4 @@
+import { getAddressWithCache } from './address-cache'
 import { pool } from './database'
 import { coalesceColsExpr, colOrNull, getTableColumns } from './db-schema'
 import { TimeRange, appendTimeRange } from './periods'
@@ -9,6 +10,7 @@ import {
   resolveChargeCostBreakdown,
   type ChargeCostBreakdown,
 } from './tariff'
+import { simplifyAddress } from './utils'
 
 /**
  * 极轻量数据水位版本号（约 2ms），用于感知车辆是否产生新行程、新充电或充电中电量变化。
@@ -241,6 +243,70 @@ async function nearestPlace(latitude: number, longitude: number): Promise<string
     [latitude, longitude]
   )
   return result.rows[0]?.name ?? null
+}
+
+async function nearestKnownAddress(
+  latitude: number,
+  longitude: number,
+  maxMeters = 600
+): Promise<string | null> {
+  const result = await pool
+    .query(
+      `
+        SELECT COALESCE(
+          NULLIF(BTRIM(name), ''),
+          NULLIF(BTRIM(road), ''),
+          NULLIF(BTRIM(neighbourhood), ''),
+          NULLIF(BTRIM(city), '')
+        ) AS place
+        FROM addresses
+        WHERE latitude IS NOT NULL
+          AND longitude IS NOT NULL
+          AND 6371000 * 2 * asin(sqrt(LEAST(1.0,
+            power(sin(radians(latitude - $1) / 2), 2) +
+            cos(radians($1)) * cos(radians(latitude)) * power(sin(radians(longitude - $2) / 2), 2)
+          ))) <= $3
+        ORDER BY 6371000 * 2 * asin(sqrt(LEAST(1.0,
+          power(sin(radians(latitude - $1) / 2), 2) +
+          cos(radians($1)) * cos(radians(latitude)) * power(sin(radians(longitude - $2) / 2), 2)
+        )))
+        LIMIT 1
+      `,
+      [latitude, longitude, maxMeters]
+    )
+    .catch(() => ({ rows: [] as Array<{ place: string | null }> }))
+  return text(result.rows[0]?.place)
+}
+
+async function resolveRealtimePlace(
+  carId: number,
+  latitude: number | null,
+  longitude: number | null,
+  state: string | null
+): Promise<string | null> {
+  if (latitude != null && longitude != null) {
+    // 1. 优先命中自定义地理围栏（家、公司等）
+    const geofence = await nearestPlace(latitude, longitude).catch(() => null)
+    if (geofence) return geofence
+
+    // 2. 不在围栏内时，优先用当前实时坐标做带缓存的高德逆地理编码（1.8s 超时保护，不阻塞车况接口）
+    const amapRaw = await Promise.race<string | null>([
+      getAddressWithCache(longitude, latitude).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_800)),
+    ])
+    const amapClean = amapRaw && amapRaw !== '未知位置' ? text(simplifyAddress(amapRaw)) : null
+    if (amapClean) return amapClean
+
+    // 3. 回退匹配 TeslaMate addresses 表中 600 米内的已知路名/地名
+    const known = await nearestKnownAddress(latitude, longitude, 600)
+    if (known) return known
+  }
+
+  // 4. 行驶中绝不回退到上一段已完成行程的终点（否则开车离开家后仍会一直显示家里名称）
+  if (state === 'driving') {
+    return null
+  }
+  return lastDrivePlace(carId).catch(() => null)
 }
 
 async function lastDrivePlace(carId: number): Promise<string | null> {
@@ -617,11 +683,7 @@ export async function getVehicleStatus(
 
   const latitude = numberOrNull(posRow?.latitude)
   const longitude = numberOrNull(posRow?.longitude)
-  let place: string | null = null
-  if (latitude != null && longitude != null) {
-    place = await nearestPlace(latitude, longitude)
-  }
-  if (!place) place = await lastDrivePlace(carId)
+  const place = await resolveRealtimePlace(carId, latitude, longitude, state)
 
   const latestDateRaw = useChargeTelemetry ? chargeRow?.date : (posRow?.date ?? chargeRow?.date)
   const latestTime = Math.max(posTime, chargeTime)

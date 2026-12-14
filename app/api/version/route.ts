@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic'
 
 const SUCCESS_CACHE_TTL_MS = 60 * 60 * 1000 // 1 小时
 const FAILURE_CACHE_TTL_MS = 5 * 60 * 1000 // 失败静默降级后 5 分钟内不重复打扰
-const GITHUB_TIMEOUT_MS = 4_000
+const GITHUB_TIMEOUT_MS = 6_000
 
 interface CachedVersionState {
   repo: string
@@ -42,6 +42,38 @@ async function fetchGithubJson(url: string): Promise<{ ok: boolean; status: numb
     }
     const data = await response.json()
     return { ok: true, status: response.status, data }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function fetchLatestReleaseRedirectTag(
+  repo: string
+): Promise<{ rawTag: string; releaseUrl: string } | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), GITHUB_TIMEOUT_MS)
+  try {
+    const response = await fetch(`https://github.com/${repo}/releases/latest`, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': `MateDrive/${APP_VERSION}`,
+      },
+      cache: 'no-store',
+    })
+    const location = response.headers.get('location')
+    if (!location) return null
+    const match = location.match(/\/releases\/tag\/([^/?#]+)/)
+    if (!match?.[1]) return null
+    const rawTag = decodeURIComponent(match[1]).trim()
+    if (!rawTag || !parseSemver(rawTag)) return null
+    const releaseUrl = location.startsWith('https://')
+      ? location
+      : `https://github.com/${repo}/releases/tag/${encodeURIComponent(rawTag)}`
+    return { rawTag, releaseUrl }
+  } catch {
+    return null
   } finally {
     clearTimeout(timer)
   }
@@ -118,6 +150,16 @@ async function fetchLatestRelease(repo: string): Promise<VersionInfo> {
     } else if (releaseTag) {
       resolvedRawTag = releaseTag
       resolvedReleaseUrl = releaseHtmlUrl
+    }
+
+    // 兜底：若 api.github.com 触发共享 IP 匿名限流（如 Cloudflare Workers 出口），
+    // 通过 HEAD /releases/latest 读取 302 Location 头提取最新 Release 版本号（不消耗 API 配额）
+    if (!resolvedRawTag) {
+      const redirected = await fetchLatestReleaseRedirectTag(repo)
+      if (redirected) {
+        resolvedRawTag = redirected.rawTag
+        resolvedReleaseUrl = redirected.releaseUrl
+      }
     }
 
     if (!resolvedRawTag) {

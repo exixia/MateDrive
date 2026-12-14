@@ -88,11 +88,13 @@ export default function HomePage() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const bounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const refreshAbortRef = useRef<AbortController | null>(null)
+  const lastStatusSyncAtRef = useRef<number>(0)
 
   const persistedSnapshot = useMemo(() => readStatusSnapshot(carId), [carId])
   const handleStatusSuccess = useCallback(
     (fresh: VehicleStatus) => {
       writeStatusSnapshot(carId, fresh)
+      lastStatusSyncAtRef.current = Date.now()
       setBackgroundSyncFailed(false)
     },
     [carId]
@@ -129,7 +131,7 @@ export default function HomePage() {
     }
   }, [waitingForCarList, bootRetryTick])
 
-  // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 30s；切后台自动暂停，切回前台立即静默刷新
+  // 前台可见时按状态自适应静默轮询：行驶/充电 8s，停放/休眠 120s（减少 NAS 心跳）；切后台自动暂停，切回前台 15s 防抖静默刷新
   const isActiveTelemetryState = status?.state === 'driving' || status?.state === 'charging'
   useEffect(() => {
     if (carId == null) {
@@ -141,7 +143,8 @@ export default function HomePage() {
       document.addEventListener('visibilitychange', onVisibleNoCar)
       return () => document.removeEventListener('visibilitychange', onVisibleNoCar)
     }
-    const pollIntervalMs = isActiveTelemetryState ? 8_000 : 30_000
+    const pollIntervalMs = isActiveTelemetryState ? 8_000 : 120_000
+    const foregroundDebounceMs = 15_000
     let timerId: ReturnType<typeof setTimeout> | null = null
     let controller: AbortController | null = null
     let disposed = false
@@ -174,6 +177,7 @@ export default function HomePage() {
         const fresh = (await response.json()) as VehicleStatus
         if (!disposed && !nextController.signal.aborted) {
           writeStatusSnapshot(carId, fresh)
+          lastStatusSyncAtRef.current = Date.now()
           setStatusData(fresh)
           setBackgroundSyncFailed(false)
         }
@@ -192,6 +196,10 @@ export default function HomePage() {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
+        if (Date.now() - lastStatusSyncAtRef.current < foregroundDebounceMs) {
+          scheduleNext()
+          return
+        }
         void pollOnce(true)
       } else {
         if (timerId) clearTimeout(timerId)
@@ -280,6 +288,7 @@ export default function HomePage() {
       const data = (await response.json()) as VehicleStatus
       if (controller.signal.aborted) return
       writeStatusSnapshot(carId, data)
+      lastStatusSyncAtRef.current = Date.now()
       setStatusData(data)
       setBackgroundSyncFailed(false)
       showToast(t('home.syncedJustNow'))
@@ -326,7 +335,7 @@ export default function HomePage() {
           : t('home.charging')
       return `${place} · ${powerText}`
     }
-    if (s.state === 'driving') return `${place} · ${t('home.driving')}`
+    if (s.state === 'driving') return s.place ? `${s.place} · ${t('home.driving')}` : t('home.driving')
     if (s.state === 'updating') return `${place} · ${t('home.updating')}`
     const parts = [place]
     if (s.parkedMinutes != null) {
