@@ -21,43 +21,65 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 
 ## Screenshots
 
+<p align="center">
+  <img src="docs/screenshots/showcase-light-en.png" alt="MateDrive Mobile UI Showcase" width="100%" />
+</p>
+
+<details>
+<summary><b>View individual full-resolution screenshots (iPhone 14 Pro viewport, anonymized)</b></summary>
+<br />
 <table>
   <tr>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/en/home.png" alt="Minimalist Home" width="180" />
+    <td align="center" width="25%">
+      <img src="docs/screenshots/en/01-home-light.png" alt="Home (Light)" width="210" />
       <br />
-      <sub><b>Home</b></sub>
+      <sub><b>Home (Light)</b></sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/en/drive-detail.png" alt="Trip Detail & Elevation Silhouette" width="180" />
+    <td align="center" width="25%">
+      <img src="docs/screenshots/en/07-home-dark.png" alt="Home (Dark)" width="210" />
       <br />
-      <sub><b>Trip Detail</b></sub>
+      <sub><b>Home (Dark)</b></sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/en/charging.png" alt="Charging Dual-Axis Curve" width="180" />
+    <td align="center" width="25%">
+      <img src="docs/screenshots/en/02-charges-light.png" alt="Charging Summary" width="210" />
       <br />
-      <sub><b>Charging Curve</b></sub>
+      <sub><b>Charging Summary</b></sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/en/analytics.png" alt="Temperature & Efficiency Analytics" width="180" />
+    <td align="center" width="25%">
+      <img src="docs/screenshots/en/03-charge-detail-light.png" alt="Charge Detail & TOU Cost" width="210" />
       <br />
-      <sub><b>Analytics</b></sub>
-    </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/en/footprint.png" alt="Footprint Map" width="180" />
-      <br />
-      <sub><b>Footprint Map</b></sub>
+      <sub><b>Charge Detail &amp; TOU Cost</b></sub>
     </td>
   </tr>
 </table>
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/en/04-analytics-light.png" alt="Efficiency & Driving Analytics" width="210" />
+      <br />
+      <sub><b>Efficiency &amp; Analytics</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/en/05-footprint-light.png" alt="Full-Screen Footprint Map" width="210" />
+      <br />
+      <sub><b>Full-Screen Footprint</b></sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/en/06-trip-detail-light.png" alt="Trip Detail & Route" width="210" />
+      <br />
+      <sub><b>Trip Detail &amp; Route</b></sub>
+    </td>
+  </tr>
+</table>
+</details>
 
 ## Key Features
 
 - **Minimalist Gallery UI & Dual-Theme PWA**: Frameless layout separated by hairline dividers with WCAG AA calibrated light and dark themes. Supports iOS/Android home screen installation with synchronized status bar colors and an offline fallback page (sensitive APIs and auth routes are never cached).
 - **Live Vehicle Overview & Dynamic Paint**: Matches local 2D vehicle artwork to TeslaMate's `exterior_color` and model data with layered metallic paint shading. Includes a 5-segment color-coded battery bar, current parking drain indicator, silent low-TPMS alert (hidden when normal, expands all 4 tires when low), and multi-vehicle switching.
-- **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Upgraded Charge Detail dual-axis curves combine a smoothed green power curve with a warm amber solid SoC line and dual cursor dots. The **Battery Health** sub-tab estimates 100% full-range benchmarks and degradation trends strictly read-only from high-SoC (`≥65%`) charging samples (with `charges` fallback, 95th-percentile baseline, and 7-sample median).
-- **Trip Detail & Temperature-Efficiency Analytics**: Trip details feature a high-contrast amber-hatched battery consumption bar and an upgraded dual-axis chart pairing a soft warm-amber elevation terrain silhouette with a crisp blue speed line. Analytics filters short-trip noise across 6 temperature bands (`<-10°C` to `>30°C`, auto-converted for `°F`) with soft gallery column highlights, 4-axis driving scores, and period highlights.
-- **Privacy-First Share Posters (3x Retina + Native Mobile Share)**: Generate crisp 3x+ Retina PNG posters for individual trips and annual recaps (`document.fonts.ready` synchronized) with 4 gallery templates and address/time privacy toggles. Prioritizes native `navigator.share` file sharing on iOS/Android for one-tap Save Image or messaging, with silent download fallback on desktop.
+- **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive dual-axis power/SoC curves, geofence-based time-of-use (TOU) electricity pricing, manual cost entry, and battery degradation trend estimation from high-SoC samples.
+- **Temperature & Efficiency Analytics**: Filters short-trip noise to analyze average consumption and rated range efficiency across 6 temperature bands (`<-10°C` to `>30°C`, automatically converted for `°F`), paired with 4-axis driving scores and period highlights.
+- **Privacy-First Share Posters & Annual Recap**: Generate anonymized trip share posters and annual recap cards with 3x Retina PNG export and native mobile `navigator.share` support (with automatic download fallback on desktop).
 - **Dual Map Engines (Global Keyless + AMap)**:
   - **Global Free Map (Default)**: Powered by Leaflet + OpenStreetMap with automatic light/dark theme styling — **zero API key required**;
   - **AMap / Gaode (Optional for Mainland China)**: Built-in `WGS-84 → GCJ-02` isolation and server-side security key proxy (`/_AMapService/*`);
@@ -66,22 +88,38 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 - **Zero-`.env` Deployment & Security**:
   - Mount `/app/data` and start immediately—no `.env` file needed. Generates a local `.secret` key on first boot, enforces password change from the initial `matedrive` password, and guides you through PostgreSQL setup with built-in connection testing and hot-reload (no container restart needed);
   - All sensitive credentials are encrypted at rest with **AES-256-GCM**;
-  - Subtle, dismissible update pill on the home screen when a newer GitHub release is available (1-hour server cache with resilient GitHub API → `HEAD /releases/latest` redirect → jsDelivr CDN fallback).
+  - Subtle, dismissible update pill on the home screen when a newer GitHub release is available (6-hour server cache, 3-second timeout with silent fallback).
 
 ## Quick Start
 
-### 1. Docker Compose — Zero `.env` or Read-Only `DATABASE_URL` (Recommended)
+### 1. Docker Compose — Zero `.env` (Recommended)
 
-Use the standalone [docker-compose.example.yml](docker-compose.example.yml) to attach directly to your existing TeslaMate `teslamate_default` network (or add `matedrive` to your TeslaMate [docker-compose.yml](docker-compose.yml)). Multi-arch images (`amd64` / `arm64`) are published to GHCR:
+Add the `matedrive` service to your existing TeslaMate `docker-compose.yml` (or use the included [docker-compose.yml](docker-compose.yml)). Multi-arch images (`amd64` / `arm64`) are published to GHCR:
+
+```yaml
+services:
+  matedrive:
+    image: ghcr.io/exixia/matedrive:latest
+    container_name: matedrive
+    restart: always
+    ports:
+      - "3333:3333"
+    volumes:
+      # Named volume or bind mount (e.g. ./matedrive-data:/app/data)
+      - matedrive-data:/app/data
+    environment:
+      - TZ=UTC # Change to your local timezone, e.g. America/Los_Angeles
+
+volumes:
+  matedrive-data:
+```
+
+Start the container:
 
 ```bash
-cp docker-compose.example.yml docker-compose.yml
-# Edit DATABASE_URL (recommended: use a read-only PostgreSQL user) or comment it out to use the web wizard
 docker compose up -d
 docker compose logs -f matedrive
 ```
-
-> **Read-Only Database Tip**: MateDrive never writes to TeslaMate core tables. For extra peace of mind, create a dedicated read-only PostgreSQL role (`GRANT SELECT ON ALL TABLES IN SCHEMA public TO teslamate_ro;`) and pass it via `DATABASE_URL`.
 
 **First-Time 2-Step Web Setup:**
 1. Open `http://<your-host>:3333` and sign in with the default initial password `matedrive`.
