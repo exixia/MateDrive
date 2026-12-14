@@ -114,6 +114,7 @@ export interface BatteryHealthSummary {
   baselineFullRangeKm: number | null
   degradationPct: number | null
   currentOdometerKm: number | null
+  sampleCount: number
   points: BatteryHealthPoint[]
   recentSamples: BatteryHealthPoint[]
 }
@@ -342,36 +343,62 @@ export async function getBatteryHealthSummary(
       baselineFullRangeKm: null,
       degradationPct: null,
       currentOdometerKm: null,
+      sampleCount: 0,
       points: [],
       recentSamples: [],
     }
   }
 
   const version = await getCarDataVersion(carId, forceRefresh)
-  const cacheKey = `battery-health:${carId}:${version}`
+  const cacheKey = `battery-health-v2:${carId}:${version}`
   const { value } = await serverCaches.query.getOrLoad(
     cacheKey,
     CACHE_TTL.QUERY_MS,
     async () => {
-      const [cpCols, posCols] = await Promise.all([
+      const [cpCols, chargeCols, posCols] = await Promise.all([
         getTableColumns('charging_processes'),
+        getTableColumns('charges'),
         getTableColumns('positions'),
       ])
-      const endRangeExpr = coalesceColsExpr(cpCols, 'cp', ['end_rated_range_km', 'end_ideal_range_km'])
+      const cpEndRangeExpr = coalesceColsExpr(cpCols, 'cp', [
+        'end_rated_range_km',
+        'end_ideal_range_km',
+      ])
+      const cpEndBatExpr = colOrNull(cpCols, 'cp', 'end_battery_level', 'integer')
+      const cEndRangeExpr = coalesceColsExpr(chargeCols, 'c', [
+        'rated_battery_range_km',
+        'ideal_battery_range_km',
+      ])
+      const cEndBatExpr = coalesceColsExpr(
+        chargeCols,
+        'c',
+        ['usable_battery_level', 'battery_level'],
+        'integer'
+      )
+
       const result = await pool.query(
         `
           SELECT
             cp.end_date,
-            ${colOrNull(cpCols, 'cp', 'end_battery_level', 'integer')},
-            ${endRangeExpr} AS end_rated_range_km,
+            COALESCE(${cpEndBatExpr}, c_last.end_battery_level) AS end_battery_level,
+            COALESCE(NULLIF(${cpEndRangeExpr}, 0), NULLIF(c_last.end_rated_range_km, 0)) AS end_rated_range_km,
             ${colOrNull(posCols, 'p', 'odometer', 'double precision')}
           FROM charging_processes cp
           LEFT JOIN positions p ON p.id = cp.position_id
+          LEFT JOIN LATERAL (
+            SELECT
+              ${cEndBatExpr} AS end_battery_level,
+              ${cEndRangeExpr} AS end_rated_range_km
+            FROM charges c
+            WHERE c.charging_process_id = cp.id
+              AND (${cpEndBatExpr} IS NULL OR ${cpEndRangeExpr} IS NULL OR ${cpEndRangeExpr} <= 0)
+            ORDER BY c.date DESC
+            LIMIT 1
+          ) c_last ON true
           WHERE cp.car_id = $1
             AND cp.end_date IS NOT NULL
-            AND cp.end_battery_level >= 75
-            AND ${endRangeExpr} IS NOT NULL
-            AND ${endRangeExpr} > 0
+            AND COALESCE(${cpEndBatExpr}, c_last.end_battery_level) >= 65
+            AND COALESCE(NULLIF(${cpEndRangeExpr}, 0), NULLIF(c_last.end_rated_range_km, 0)) > 0
           ORDER BY cp.end_date ASC
         `,
         [carId]
@@ -382,7 +409,7 @@ export async function getBatteryHealthSummary(
           const endBattery = numberOrNull(row.end_battery_level)
           const endRange = numberOrNull(row.end_rated_range_km)
           const odo = numberOrNull(row.odometer)
-          if (endBattery == null || endBattery < 75 || endRange == null || endRange <= 0) return null
+          if (endBattery == null || endBattery < 65 || endRange == null || endRange <= 0) return null
           const fullRangeKm = endRange / (endBattery / 100)
           if (!Number.isFinite(fullRangeKm) || fullRangeKm < 150 || fullRangeKm > 1000) return null
           return {
@@ -401,18 +428,20 @@ export async function getBatteryHealthSummary(
           baselineFullRangeKm: null,
           degradationPct: null,
           currentOdometerKm: null,
+          sampleCount: 0,
           points: [],
           recentSamples: [],
         } satisfies BatteryHealthSummary
       }
 
-      // 取早期前 10 个高电量样本的 85 分位作为新车满电基准，抗单次极端温差毛刺
-      const earlyWindow = raw.slice(0, Math.min(10, raw.length)).map((item) => item.fullRangeKm).sort((a, b) => a - b)
+      // 取历史有效满电样本的 95 分位作为该车历史最高有效满电基准（抗单次极端毛刺）
+      const allFullRanges = raw.map((item) => item.fullRangeKm).sort((a, b) => a - b)
       const baselineFullRangeKm = Number(
-        earlyWindow[Math.min(earlyWindow.length - 1, Math.floor(earlyWindow.length * 0.85))].toFixed(1)
+        allFullRanges[Math.min(allFullRanges.length - 1, Math.floor(allFullRanges.length * 0.95))].toFixed(1)
       )
 
-      const recentWindow = raw.slice(-Math.min(5, raw.length)).map((item) => item.fullRangeKm)
+      // 取近期最多 7 条有效样本的中位数作为当前满电续航基准，消除单次气温波动
+      const recentWindow = raw.slice(-Math.min(7, raw.length)).map((item) => item.fullRangeKm)
       const currentFullRangeKm = Number(median(recentWindow).toFixed(1))
       const safeBaseline = baselineFullRangeKm > 0 ? baselineFullRangeKm : currentFullRangeKm || 1
       const healthPct = Number(
@@ -449,6 +478,7 @@ export async function getBatteryHealthSummary(
         baselineFullRangeKm,
         degradationPct,
         currentOdometerKm,
+        sampleCount: raw.length,
         points,
         recentSamples,
       } satisfies BatteryHealthSummary

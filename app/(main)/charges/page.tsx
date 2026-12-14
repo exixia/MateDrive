@@ -104,8 +104,9 @@ function ChargesPageInner() {
     carId != null && subTab === 'records'
       ? `/api/charges?${new URLSearchParams({ carId: String(carId), preset, from, to })}`
       : null
-  const healthKey = carId != null ? `battery-health:${carId}` : null
-  const healthUrl = carId != null && subTab === 'health' ? `/api/battery-health?carId=${carId}` : null
+  const healthKey = carId != null ? `battery-health-v2:${carId}` : null
+  const healthUrl =
+    carId != null && subTab === 'health' ? `/api/battery-health?carId=${carId}` : null
 
   const {
     data: chargesData,
@@ -125,6 +126,10 @@ function ChargesPageInner() {
     error: healthError,
     retry: retryHealth,
   } = useCachedFetch<BatteryHealthSummary>(healthKey, healthUrl, 60_000)
+
+  const animatedFullRangeKm = useAnimatedNumber(healthData?.currentFullRangeKm ?? null, 220)
+  const animatedHealthPct = useAnimatedNumber(healthData?.healthPct ?? null, 220)
+  const animatedDegradationPct = useAnimatedNumber(healthData?.degradationPct ?? null, 220)
 
   const selectedBarIdx = selectedBarState.key === (chargesKey ?? '') ? selectedBarState.idx : null
   const selectedHealthIdx = selectedHealthState.key === (healthKey ?? '') ? selectedHealthState.idx : null
@@ -207,7 +212,11 @@ function ChargesPageInner() {
         <div className="mt-6 grid grid-cols-3 gap-2 pb-1 tabular-nums">
           <Stat
             label={t('health.soh')}
-            value={healthData?.healthPct != null ? healthData.healthPct.toFixed(1) : '—'}
+            value={
+              healthData?.healthPct != null
+                ? (animatedHealthPct ?? healthData.healthPct).toFixed(1)
+                : '—'
+            }
             unit={healthData?.healthPct != null ? '%' : undefined}
             accentColor="var(--accent-green-text)"
             inheritUnitColor
@@ -216,10 +225,10 @@ function ChargesPageInner() {
             label={t('health.estFullRange')}
             value={
               healthData?.currentFullRangeKm != null
-                ? Math.round(convertDistance(healthData.currentFullRangeKm))
+                ? Math.round(convertDistance(animatedFullRangeKm ?? healthData.currentFullRangeKm))
                 : '—'
             }
-            unit={distanceUnit}
+            unit={healthData?.currentFullRangeKm != null ? distanceUnit : undefined}
             sub={t('health.baseline', {
               value:
                 healthData?.baselineFullRangeKm != null
@@ -230,13 +239,20 @@ function ChargesPageInner() {
           />
           <Stat
             label={t('health.degradation')}
-            value={healthData?.degradationPct != null ? `-${healthData.degradationPct.toFixed(1)}` : '—'}
+            value={
+              healthData?.degradationPct != null
+                ? `-${(animatedDegradationPct ?? healthData.degradationPct).toFixed(1)}`
+                : '—'
+            }
             unit={healthData?.degradationPct != null ? '%' : undefined}
             sub={lastOdo > 0 ? formatDistanceWithUnit(lastOdo, 0) : '—'}
             align="right"
             accentColor="var(--ink-secondary)"
           />
         </div>
+        <p className="mt-2.5 text-[12px] leading-relaxed ink-muted">
+          {t('health.estimationNote')}
+        </p>
 
         {/* 交互式衰减曲线 */}
         <div className="mt-5 pb-5 hairline-b">

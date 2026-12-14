@@ -1006,6 +1006,7 @@ export function getDemoBatteryHealth(carId: number): BatteryHealthSummary {
     baselineFullRangeKm: baseRange,
     degradationPct: Number((100 - latest.healthPct).toFixed(1)),
     currentOdometerKm: latest.odometerKm,
+    sampleCount: points.length,
     points,
     recentSamples: [...points].reverse().slice(0, 6),
   }

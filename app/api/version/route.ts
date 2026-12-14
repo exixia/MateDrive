@@ -79,6 +79,53 @@ async function fetchLatestReleaseRedirectTag(
   }
 }
 
+async function fetchJsdelivrLatestTag(
+  repo: string
+): Promise<{ rawTag: string; releaseUrl: string } | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), GITHUB_TIMEOUT_MS)
+  try {
+    const response = await fetch(`https://data.jsdelivr.com/v1/packages/gh/${repo}`, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': `MateDrive/${APP_VERSION}`,
+      },
+      cache: 'no-store',
+    })
+    if (!response.ok) return null
+    const data = (await response.json()) as { versions?: unknown }
+    if (!Array.isArray(data?.versions)) return null
+
+    const semverTags = data.versions
+      .map((item) => {
+        if (typeof item === 'string') return item.trim()
+        if (
+          item &&
+          typeof item === 'object' &&
+          typeof (item as { version?: unknown }).version === 'string'
+        ) {
+          return (item as { version: string }).version.trim()
+        }
+        return ''
+      })
+      .filter((v) => Boolean(v && parseSemver(v)))
+
+    if (semverTags.length === 0) return null
+    semverTags.sort((a, b) => compareSemver(b, a))
+    const best = semverTags[0]
+    const rawTag = best.startsWith('v') || best.startsWith('V') ? best : `v${best}`
+    return {
+      rawTag,
+      releaseUrl: `https://github.com/${repo}/releases/tag/${encodeURIComponent(rawTag)}`,
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 function buildDegraded(repoUrl: string, checkedAt: string): VersionInfo {
   return {
     currentVersion: APP_VERSION,
@@ -152,13 +199,22 @@ async function fetchLatestRelease(repo: string): Promise<VersionInfo> {
       resolvedReleaseUrl = releaseHtmlUrl
     }
 
-    // 兜底：若 api.github.com 触发共享 IP 匿名限流（如 Cloudflare Workers 出口），
+    // 兜底 1：若 api.github.com 触发共享 IP 匿名限流（如代理节点或 Cloudflare Workers 出口），
     // 通过 HEAD /releases/latest 读取 302 Location 头提取最新 Release 版本号（不消耗 API 配额）
     if (!resolvedRawTag) {
       const redirected = await fetchLatestReleaseRedirectTag(repo)
       if (redirected) {
         resolvedRawTag = redirected.rawTag
         resolvedReleaseUrl = redirected.releaseUrl
+      }
+    }
+
+    // 兜底 2：若直连 github.com 仍超时或受限，通过 jsDelivr 公共 CDN 读取仓库最新 SemVer Tag
+    if (!resolvedRawTag) {
+      const cdnTag = await fetchJsdelivrLatestTag(repo)
+      if (cdnTag) {
+        resolvedRawTag = cdnTag.rawTag
+        resolvedReleaseUrl = cdnTag.releaseUrl
       }
     }
 
