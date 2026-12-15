@@ -1,5 +1,6 @@
 import type { AnalyticsResponse } from '@/app/api/analytics/route'
 import type { RecapResponse } from '@/app/api/recap/route'
+import type { DemoLocale } from './demo-mode'
 import type { PaginatedTrips, Position, Trip, TripDrivingScore, TripSortOrder } from './database'
 import type { TimeRange } from './periods'
 import type {
@@ -65,7 +66,13 @@ const DEMO_CARS: DemoCar[] = [
   },
 ]
 
-export function getDemoCars(): DemoCar[] {
+export function getDemoCars(locale: DemoLocale = 'zh'): DemoCar[] {
+  if (locale === 'en') {
+    return DEMO_CARS.map((c) => ({
+      ...c,
+      name: c.id === 1 ? 'Midnight Y' : 'Ultra Red 3',
+    }))
+  }
   return DEMO_CARS
 }
 
@@ -89,7 +96,7 @@ function inRange(date: Date, range?: TimeRange): boolean {
   return true
 }
 
-export function getDemoVehicleStatus(carId: number): VehicleStatus {
+export function getDemoVehicleStatus(carId: number, locale: DemoLocale = 'zh'): VehicleStatus {
   const id = resolveDemoCarId(carId)
   const now = new Date()
   if (id === 2) {
@@ -101,7 +108,7 @@ export function getDemoVehicleStatus(carId: number): VehicleStatus {
       insideTemp: 22.5,
       isClimateOn: false,
       state: 'charging',
-      place: '滨海创意园',
+      place: locale === 'en' ? 'Pier 70 Garage' : '滨海创意园',
       odometerKm: 12940,
       softwareVersion: '2026.14.3',
       chargerPowerKw: 11,
@@ -121,7 +128,7 @@ export function getDemoVehicleStatus(carId: number): VehicleStatus {
     insideTemp: 21.0,
     isClimateOn: false,
     state: 'online',
-    place: '星河湾地库',
+    place: locale === 'en' ? 'Home · Palo Alto' : '星河湾地库',
     odometerKm: 28460,
     softwareVersion: '2026.14.3',
     chargerPowerKw: null,
@@ -372,6 +379,125 @@ const DEMO_TRIP_SEEDS: DemoTripSeed[] = [
   },
 ]
 
+const EN_TRIP_OVERRIDES: Record<
+  number,
+  {
+    startAddress: string
+    endAddress: string
+    startCity: string
+    endCity: string
+    waypoints: Array<[number, number, number]>
+  }
+> = {
+  9001: {
+    startAddress: 'Home · Palo Alto',
+    endAddress: 'Napa Valley Vineyard',
+    startCity: 'Palo Alto',
+    endCity: 'Napa',
+    waypoints: [
+      [37.4419, -122.1430, 18],
+      [37.6547, -122.1820, 42],
+      [37.8272, -122.2913, 86],
+      [38.0180, -122.2640, 195],
+      [38.1740, -122.2750, 340],
+      [38.2975, -122.2869, 485],
+    ],
+  },
+  9002: {
+    startAddress: 'Cupertino Park',
+    endAddress: 'Home · Palo Alto',
+    startCity: 'Cupertino',
+    endCity: 'Palo Alto',
+    waypoints: [
+      [37.3346, -122.0090, 22],
+      [37.3688, -122.0363, 26],
+      [37.3947, -122.0789, 21],
+      [37.4210, -122.1120, 20],
+      [37.4419, -122.1430, 18],
+    ],
+  },
+  9003: {
+    startAddress: 'Home · Palo Alto',
+    endAddress: 'Monterey Bay Aquarium',
+    startCity: 'Palo Alto',
+    endCity: 'Monterey',
+    waypoints: [
+      [37.4419, -122.1430, 18],
+      [37.2431, -121.8600, 38],
+      [37.0058, -121.5683, 52],
+      [36.7980, -121.7420, 24],
+      [36.6183, -121.9018, 12],
+    ],
+  },
+  9004: {
+    startAddress: 'Home · Palo Alto',
+    endAddress: 'Santa Cruz Wharf',
+    startCity: 'Palo Alto',
+    endCity: 'Santa Cruz',
+    waypoints: [
+      [37.4419, -122.1430, 18],
+      [37.3180, -122.0450, 65],
+      [37.1850, -122.0210, 182],
+      [37.0580, -122.0190, 88],
+      [36.9580, -122.0175, 28],
+    ],
+  },
+  9005: {
+    startAddress: 'Home · Palo Alto',
+    endAddress: 'SFO Terminal 2',
+    startCity: 'Palo Alto',
+    endCity: 'San Francisco',
+    waypoints: [
+      [37.4419, -122.1430, 18],
+      [37.5020, -122.2380, 16],
+      [37.5630, -122.3255, 15],
+      [37.6213, -122.3790, 14],
+    ],
+  },
+  9006: {
+    startAddress: 'Home · Palo Alto',
+    endAddress: 'Carmel-by-the-Sea',
+    startCity: 'Palo Alto',
+    endCity: 'Carmel',
+    waypoints: [
+      [37.4419, -122.1430, 18],
+      [37.1250, -121.7800, 44],
+      [36.8240, -121.8120, 32],
+      [36.5552, -121.9233, 11],
+    ],
+  },
+  9101: {
+    startAddress: 'Pier 70 Garage',
+    endAddress: 'Sausalito Waterfront',
+    startCity: 'San Francisco',
+    endCity: 'Sausalito',
+    waypoints: [
+      [37.7595, -122.3834, 12],
+      [37.7980, -122.4260, 28],
+      [37.8199, -122.4783, 68],
+      [37.8591, -122.4853, 11],
+    ],
+  },
+  9102: {
+    startAddress: 'Ferry Building',
+    endAddress: 'Pier 70 Garage',
+    startCity: 'San Francisco',
+    endCity: 'San Francisco',
+    waypoints: [
+      [37.7955, -122.3937, 10],
+      [37.7820, -122.3910, 11],
+      [37.7710, -122.3870, 12],
+      [37.7595, -122.3834, 12],
+    ],
+  },
+}
+
+function localizeTripSeed(seed: DemoTripSeed, locale: DemoLocale): DemoTripSeed {
+  if (locale !== 'en') return seed
+  const ov = EN_TRIP_OVERRIDES[seed.id]
+  return ov ? { ...seed, ...ov } : seed
+}
+
 function buildTripFromSeed(seed: DemoTripSeed): Trip {
   const car = DEMO_CARS.find((c) => c.id === seed.carId) ?? DEMO_CARS[0]
   const startDate = daysAgo(seed.daysBack, seed.startHour, 15)
@@ -420,14 +546,15 @@ function buildTripFromSeed(seed: DemoTripSeed): Trip {
   }
 }
 
-export function getDemoTripById(id: number): Trip | null {
+export function getDemoTripById(id: number, locale: DemoLocale = 'zh'): Trip | null {
   const seed = DEMO_TRIP_SEEDS.find((s) => s.id === id)
-  return seed ? buildTripFromSeed(seed) : null
+  return seed ? buildTripFromSeed(localizeTripSeed(seed, locale)) : null
 }
 
-export function getDemoTripPositions(tripId: number): Position[] {
-  const seed = DEMO_TRIP_SEEDS.find((s) => s.id === tripId)
-  if (!seed) return []
+export function getDemoTripPositions(tripId: number, locale: DemoLocale = 'zh'): Position[] {
+  const rawSeed = DEMO_TRIP_SEEDS.find((s) => s.id === tripId)
+  if (!rawSeed) return []
+  const seed = localizeTripSeed(rawSeed, locale)
   const startDate = daysAgo(seed.daysBack, seed.startHour, 15)
   const totalMs = seed.durationMin * 60_000
   const pointCount = 60
@@ -488,11 +615,12 @@ export function getDemoTripsPaginated(
   carId: number,
   range?: TimeRange,
   city?: string,
-  sort: TripSortOrder = 'newest'
+  sort: TripSortOrder = 'newest',
+  locale: DemoLocale = 'zh'
 ): PaginatedTrips {
   const id = resolveDemoCarId(carId)
   let trips = DEMO_TRIP_SEEDS.filter((s) => s.carId === id)
-    .map(buildTripFromSeed)
+    .map((s) => buildTripFromSeed(localizeTripSeed(s, locale)))
     .filter((t) => inRange(new Date(t.start_date), range))
 
   if (city) {
@@ -538,11 +666,16 @@ export function getDemoTripScore(tripId: number): TripDrivingScore {
   }
 }
 
-export function getDemoFootprint(carId: number, range: TimeRange, type: string) {
+export function getDemoFootprint(
+  carId: number,
+  range: TimeRange,
+  type: string,
+  locale: DemoLocale = 'zh'
+) {
   const id = resolveDemoCarId(carId)
-  const seeds = DEMO_TRIP_SEEDS.filter((s) => s.carId === id).filter((s) =>
-    inRange(daysAgo(s.daysBack, s.startHour, 15), range)
-  )
+  const seeds = DEMO_TRIP_SEEDS.filter((s) => s.carId === id)
+    .map((s) => localizeTripSeed(s, locale))
+    .filter((s) => inRange(daysAgo(s.daysBack, s.startHour, 15), range))
 
   const cityMap = new Map<
     string,
@@ -602,7 +735,7 @@ export function getDemoFootprint(carId: number, range: TimeRange, type: string) 
         prevConn.total_km = Number((prevConn.total_km + s.distanceKm).toFixed(1))
       }
     }
-    allPositions.push(...getDemoTripPositions(s.id))
+    allPositions.push(...getDemoTripPositions(s.id, locale))
   }
 
   const cities = Array.from(cityMap.values())
@@ -822,7 +955,22 @@ const DEMO_CHARGE_SEEDS: DemoChargeSeed[] = [
   },
 ]
 
-function buildChargeRecord(seed: DemoChargeSeed): ChargeRecord {
+const EN_CHARGE_OVERRIDES: Record<number, { place: string; address: string }> = {
+  8001: { place: 'Home · Palo Alto', address: '742 University Ave, Palo Alto, CA' },
+  8002: { place: 'Gilroy Supercharger', address: '681 Leavesley Rd, Gilroy, CA' },
+  8003: { place: 'Home · Palo Alto', address: '742 University Ave, Palo Alto, CA' },
+  8004: { place: 'Monterey Supercharger', address: '1410 Del Monte Center, Monterey, CA' },
+  8005: { place: 'Home · Palo Alto', address: '742 University Ave, Palo Alto, CA' },
+  8006: { place: 'Home · Palo Alto', address: '742 University Ave, Palo Alto, CA' },
+  8007: { place: 'Santa Cruz Supercharger', address: '1547 Pacific Ave, Santa Cruz, CA' },
+  8101: { place: 'Pier 70 Garage', address: '420 22nd St, San Francisco, CA' },
+  8102: { place: 'Marin Supercharger', address: '1000 Northgate Dr, San Rafael, CA' },
+}
+
+function buildChargeRecord(seed: DemoChargeSeed, locale: DemoLocale = 'zh'): ChargeRecord {
+  const ov = locale === 'en' ? EN_CHARGE_OVERRIDES[seed.id] : undefined
+  const place = ov?.place ?? seed.place
+  const address = ov?.address ?? seed.address
   const startDate = daysAgo(seed.daysBack, seed.startHour, 10)
   const endDate = new Date(startDate.getTime() + seed.durationMin * 60_000)
   return {
@@ -839,8 +987,8 @@ function buildChargeRecord(seed: DemoChargeSeed): ChargeRecord {
     powerKw: seed.powerKw,
     chargeType: seed.chargeType,
     geofenceId: seed.geofenceId,
-    place: seed.place,
-    address: seed.address,
+    place,
+    address,
     outsideTemp: seed.outsideTemp,
     startRangeKm: Number((seed.startBattery * 5.15).toFixed(1)),
     endRangeKm: Number((seed.endBattery * 5.15).toFixed(1)),
@@ -852,7 +1000,7 @@ function buildChargeRecord(seed: DemoChargeSeed): ChargeRecord {
             total: seed.cost,
             lines: [
               {
-                label: '谷时电价',
+                label: locale === 'en' ? 'Off-Peak' : '谷时电价',
                 range: '22:00-08:00',
                 kwh: seed.energyKwh,
                 price: 0.33,
@@ -864,10 +1012,14 @@ function buildChargeRecord(seed: DemoChargeSeed): ChargeRecord {
   }
 }
 
-export function getDemoCharges(carId: number, range: TimeRange): ChargesResponse {
+export function getDemoCharges(
+  carId: number,
+  range: TimeRange,
+  locale: DemoLocale = 'zh'
+): ChargesResponse {
   const id = resolveDemoCarId(carId)
   const records = DEMO_CHARGE_SEEDS.filter((s) => s.carId === id)
-    .map(buildChargeRecord)
+    .map((s) => buildChargeRecord(s, locale))
     .filter((r) => inRange(new Date(r.startDate), range))
     .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())
 
@@ -952,9 +1104,9 @@ export function getDemoCharges(carId: number, range: TimeRange): ChargesResponse
   }
 }
 
-export function getDemoChargeById(id: number): ChargeRecord | null {
+export function getDemoChargeById(id: number, locale: DemoLocale = 'zh'): ChargeRecord | null {
   const seed = DEMO_CHARGE_SEEDS.find((s) => s.id === id)
-  return seed ? buildChargeRecord(seed) : null
+  return seed ? buildChargeRecord(seed, locale) : null
 }
 
 export function getDemoChargeSamples(id: number): ChargeSample[] {
@@ -1012,10 +1164,14 @@ export function getDemoBatteryHealth(carId: number): BatteryHealthSummary {
   }
 }
 
-export function getDemoAnalytics(carId: number, range: TimeRange): AnalyticsResponse {
+export function getDemoAnalytics(
+  carId: number,
+  range: TimeRange,
+  locale: DemoLocale = 'zh'
+): AnalyticsResponse {
   const id = resolveDemoCarId(carId)
   const trips = DEMO_TRIP_SEEDS.filter((s) => s.carId === id)
-    .map(buildTripFromSeed)
+    .map((s) => buildTripFromSeed(localizeTripSeed(s, locale)))
     .filter((t) => inRange(new Date(t.start_date), range))
 
   const totalDistanceKm = Number(
@@ -1078,12 +1234,17 @@ export function getDemoAnalytics(carId: number, range: TimeRange): AnalyticsResp
   }
 }
 
-export function getDemoRecap(carId: number, period: string, range: TimeRange): RecapResponse {
+export function getDemoRecap(
+  carId: number,
+  period: string,
+  range: TimeRange,
+  locale: DemoLocale = 'zh'
+): RecapResponse {
   const id = resolveDemoCarId(carId)
   const trips = DEMO_TRIP_SEEDS.filter((s) => s.carId === id)
-    .map(buildTripFromSeed)
+    .map((s) => buildTripFromSeed(localizeTripSeed(s, locale)))
     .filter((t) => inRange(new Date(t.start_date), range))
-  const charges = getDemoCharges(id, range)
+  const charges = getDemoCharges(id, range, locale)
 
   const totalDistanceKm = Number(
     trips.reduce((sum, t) => sum + (t.distance ?? 0), 0).toFixed(1)
@@ -1161,7 +1322,14 @@ export function getDemoRecap(carId: number, period: string, range: TimeRange): R
       topPlace:
         charges.sessionCount > 0
           ? {
-              name: id === 1 ? '星河湾地库' : '滨海创意园',
+              name:
+                locale === 'en'
+                  ? id === 1
+                    ? 'Home · Palo Alto'
+                    : 'Pier 70 Garage'
+                  : id === 1
+                    ? '星河湾地库'
+                    : '滨海创意园',
               count: Math.max(1, charges.pricedCount),
               totalKwh: charges.pricedEnergyKwh,
               category: 'home',

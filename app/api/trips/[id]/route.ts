@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getTripById, getTripPositions, type Position } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
 import { downsampleTelemetryEnvelope } from '@/lib/trajectory'
 
@@ -51,11 +51,12 @@ export async function GET(
   }
 
   if (isDemoRequest(request)) {
-    const trip = getDemoTripById(tripId)
+    const demoLocale = resolveDemoLocaleFromRequest(request)
+    const trip = getDemoTripById(tripId, demoLocale)
     if (!trip) {
       return NextResponse.json({ error: '未找到该行程' }, { status: 404 })
     }
-    const samples = downsamplePositions(getDemoTripPositions(tripId), 160)
+    const samples = downsamplePositions(getDemoTripPositions(tripId, demoLocale), 160)
     return NextResponse.json({
       trip,
       samples,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoVehicleStatus, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getVehicleStatus } from '@/lib/vehicle-data'
 
@@ -12,7 +12,7 @@ export const revalidate = 0
 export async function GET(request: Request) {
   if (isDemoRequest(request)) {
     const carId = resolveDemoCarId(new URL(request.url).searchParams.get('carId'))
-    return NextResponse.json(getDemoVehicleStatus(carId), {
+    return NextResponse.json(getDemoVehicleStatus(carId, resolveDemoLocaleFromRequest(request)), {
       headers: {
         'X-MateDrive-Demo': '1',
         'Cache-Control': 'no-store, no-cache, must-revalidate',

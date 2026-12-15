@@ -3,7 +3,7 @@ import { resolveCarId } from '@/lib/car-info'
 import { addressDisplaySql, normalizedCitySql, pool } from '@/lib/database'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { getDemoRecap, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { appendTimeRange, type TimeRange } from '@/lib/periods'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
@@ -140,7 +140,9 @@ export async function GET(request: Request) {
 
   if (isDemoRequest(request)) {
     const demoCarId = resolveDemoCarId(params.get('carId'))
-    return NextResponse.json(getDemoRecap(demoCarId, period, range), {
+    return NextResponse.json(
+      getDemoRecap(demoCarId, period, range, resolveDemoLocaleFromRequest(request)),
+      {
       headers: { 'X-MateDrive-Demo': '1' },
     })
   }

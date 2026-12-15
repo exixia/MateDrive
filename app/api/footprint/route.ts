@@ -3,7 +3,7 @@ import { resolveCarId } from '@/lib/car-info'
 import { normalizedCitySql, pool, type Position } from '@/lib/database'
 import { colOrNull, getTableColumns } from '@/lib/db-schema'
 import { getDemoFootprint, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveFootprintRange, appendTimeRange, type TimeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -158,7 +158,9 @@ export async function GET(request: Request) {
     const type = searchParams.get('type') || 'cities'
     if (isDemoRequest(request)) {
       const demoCarId = resolveDemoCarId(rawCarId)
-      return NextResponse.json(getDemoFootprint(demoCarId, range, type), {
+      return NextResponse.json(
+        getDemoFootprint(demoCarId, range, type, resolveDemoLocaleFromRequest(request)),
+        {
         headers: { 'X-MateDrive-Demo': '1' },
       })
     }

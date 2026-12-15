@@ -3,13 +3,13 @@ import { extractVinLast4, getAllCars } from '@/lib/car-info'
 import { isPgTimeoutError } from '@/lib/database'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { getDemoCars } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getJsonSetting } from '@/lib/settings'
 
 export async function GET(request: Request) {
   if (isDemoRequest(request)) {
-    return NextResponse.json(getDemoCars(), {
+    return NextResponse.json(getDemoCars(resolveDemoLocaleFromRequest(request)), {
       headers: { 'X-MateDrive-Demo': '1' },
     })
   }

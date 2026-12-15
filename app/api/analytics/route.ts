@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { ensureMateDriveTables, pool } from '@/lib/database'
 import { getDemoAnalytics, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { appendTimeRange, resolveHomeRange } from '@/lib/periods'
 import {
@@ -97,7 +97,9 @@ export async function GET(request: Request) {
     const preset = params.get('preset') || 'month'
     const from = params.get('from')
     const to = params.get('to')
-    return NextResponse.json(getDemoAnalytics(carId, resolveHomeRange(preset, from, to)), {
+    return NextResponse.json(
+      getDemoAnalytics(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request)),
+      {
       headers: { 'X-MateDrive-Demo': '1' },
     })
   }

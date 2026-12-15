@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { getTripsPaginated, type TripSortOrder } from '@/lib/database'
 import { getDemoTripsPaginated, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -41,7 +41,17 @@ export async function GET(request: Request) {
     if (isDemoRequest(request)) {
       const demoCarId = resolveDemoCarId(parsed.carId)
       const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
-      return NextResponse.json(getDemoTripsPaginated(page, limit, demoCarId, range, city, sort), {
+      return NextResponse.json(
+        getDemoTripsPaginated(
+          page,
+          limit,
+          demoCarId,
+          range,
+          city,
+          sort,
+          resolveDemoLocaleFromRequest(request)
+        ),
+        {
         headers: { 'X-MateDrive-Demo': '1' },
       })
     }

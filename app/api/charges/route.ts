@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
 import { getDemoCharges, resolveDemoCarId } from '@/lib/demo-data'
-import { isDemoRequest } from '@/lib/demo-mode'
+import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
   CACHE_TTL,
@@ -18,7 +18,9 @@ export async function GET(request: Request) {
     const preset = params.get('preset') || 'all'
     const from = params.get('from')
     const to = params.get('to')
-    return NextResponse.json(getDemoCharges(carId, resolveHomeRange(preset, from, to)), {
+    return NextResponse.json(
+      getDemoCharges(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request)),
+      {
       headers: { 'X-MateDrive-Demo': '1' },
     })
   }
