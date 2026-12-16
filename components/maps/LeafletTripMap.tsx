@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { simplifyTrajectory } from '@/lib/trajectory'
 import { isDarkThemeActive, OSM_ATTRIBUTION, OSM_TILE_URL } from './shared'
 import type { TripMapProps } from './types'
 
@@ -17,14 +18,17 @@ export default function LeafletTripMap({ positions }: TripMapProps) {
     const el = containerRef.current
     if (!el || positions.length === 0) return
 
-    const latLngs: [number, number][] = []
+    const rawLatLngs: [number, number][] = []
     for (const pos of positions) {
       const rawLng = typeof pos.longitude === 'number' ? pos.longitude : parseFloat(pos.longitude)
       const rawLat = typeof pos.latitude === 'number' ? pos.latitude : parseFloat(pos.latitude)
       if (!Number.isFinite(rawLng) || !Number.isFinite(rawLat)) continue
-      latLngs.push([rawLat, rawLng])
+      rawLatLngs.push([rawLat, rawLng])
     }
-    if (latLngs.length === 0) return
+    if (rawLatLngs.length === 0) return
+
+    // 长途行程超过 500 点时启用自适应 Douglas-Peucker 保形简化，确保手机端缩放拖动流畅不掉帧
+    const latLngs = simplifyTrajectory(rawLatLngs, 500, ([lat, lng]) => ({ lat, lng }))
 
     const map = L.map(el, {
       center: latLngs[0],

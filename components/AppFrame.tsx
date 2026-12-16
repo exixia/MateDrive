@@ -1,9 +1,13 @@
 'use client'
 
+import { useCallback, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import DemoBanner from '@/components/DemoBanner'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { preloadCachedFetch } from '@/hooks/use-cached-fetch'
+import { useGlobalDateRange } from '@/hooks/use-date-range'
+import { useSelectedCar } from '@/hooks/use-selected-car'
 
 const PRIMARY_TABS = [
   { href: '/', labelKey: 'nav.home', icon: 'home' },
@@ -64,9 +68,78 @@ function TabIcon({ name }: { name: (typeof PRIMARY_TABS)[number]['icon'] }) {
 export default function AppFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { t } = usePreferences()
+  const { carId } = useSelectedCar()
+  const { preset, from, to } = useGlobalDateRange()
   const showDock = isPrimaryTabRoute(pathname)
   const isFullscreenMap = pathname === '/footprint'
   const currentIdx = activeIndex(pathname)
+
+  const preloadTab = useCallback(
+    (href: (typeof PRIMARY_TABS)[number]['href']) => {
+      if (carId == null) return
+      if (href === '/') {
+        void preloadCachedFetch(`status-v2:${carId}`, `/api/status?carId=${carId}`, 15_000)
+        return
+      }
+      if (href === '/charges') {
+        const qs = new URLSearchParams({ carId: String(carId), preset: 'all', from: '', to: '' })
+        void preloadCachedFetch(`charges-v3:${carId}:all::`, `/api/charges?${qs}`, 20_000)
+        return
+      }
+      if (href === '/analytics') {
+        const qs = new URLSearchParams({ carId: String(carId), preset, from, to })
+        void preloadCachedFetch(
+          `analytics:v2:${carId}:${preset}:${from}:${to}`,
+          `/api/analytics?${qs}`,
+          20_000
+        )
+        return
+      }
+      if (href === '/footprint') {
+        const qs = new URLSearchParams({
+          type: 'full',
+          page: '1',
+          limit: '1500',
+          preset,
+          from,
+          to,
+          carId: String(carId),
+        })
+        void preloadCachedFetch(
+          `footprint-v5:${carId}:${preset}:${from}:${to}`,
+          `/api/footprint?${qs}`,
+          30_000
+        )
+      }
+    },
+    [carId, preset, from, to]
+  )
+
+  useEffect(() => {
+    if (!showDock || carId == null) return
+    const navConn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (navConn?.saveData) return
+
+    const runIdlePreload = () => {
+      if (document.visibilityState !== 'visible') return
+      for (const tab of PRIMARY_TABS) {
+        if (tab.href !== pathname) {
+          preloadTab(tab.href)
+        }
+      }
+    }
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(runIdlePreload, { timeout: 2200 })
+      return () => win.cancelIdleCallback?.(id)
+    }
+    const timer = window.setTimeout(runIdlePreload, 1400)
+    return () => window.clearTimeout(timer)
+  }, [showDock, carId, pathname, preloadTab])
 
   return (
     <div className="min-h-dvh" style={{ backgroundColor: 'var(--canvas-bg)', color: 'var(--ink-primary)' }}>
@@ -76,7 +149,9 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
       ) : (
         <div
           className={`mx-auto min-h-dvh w-full max-w-xl ${
-            showDock ? 'px-6 pb-28' : ''
+            showDock
+              ? 'px-6 pt-[env(safe-area-inset-top)] pb-[calc(7rem+env(safe-area-inset-bottom))]'
+              : 'pb-[env(safe-area-inset-bottom)]'
           }`}
         >
           {children}
@@ -115,6 +190,15 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
                   key={tab.href}
                   href={tab.href}
                   aria-current={isActive ? 'page' : undefined}
+                  onPointerDown={() => {
+                    if (!isActive) preloadTab(tab.href)
+                  }}
+                  onTouchStart={() => {
+                    if (!isActive) preloadTab(tab.href)
+                  }}
+                  onMouseEnter={() => {
+                    if (!isActive) preloadTab(tab.href)
+                  }}
                   className="relative z-10 flex min-h-[44px] flex-col items-center justify-center gap-0.5 py-1.5 transition-[color,transform] duration-150 active:scale-[0.97] active:opacity-75"
                   style={{ color: isActive ? 'var(--ink-primary)' : 'var(--ink-muted)' }}
                 >

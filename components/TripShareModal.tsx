@@ -1227,7 +1227,7 @@ export default function TripShareModal({
         </div>
 
         {/* 可滚动内容区：4 套模板切换 + 高清卡片预览 + 3 项隐私开关 */}
-        <div className="no-scrollbar overflow-y-auto px-4 pb-5 pt-3.5 sm:px-5">
+        <div className="no-scrollbar overflow-y-auto overscroll-contain px-4 pb-5 pt-3.5 sm:px-5">
           {/* 4 套风格模板平滑切换器（左右边距对称居中） */}
           <div
             className="relative mb-3.5 grid w-full grid-cols-4 rounded-xl p-1"

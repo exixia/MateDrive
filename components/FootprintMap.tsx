@@ -416,7 +416,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       </div>
 
       {/* 2. 顶部悬浮控制栏：左侧视图切换（城市足迹 | 轨迹热力）+ 右侧全局日期筛选胶囊 */}
-      <div className="pointer-events-none relative z-10 mx-auto flex max-w-xl flex-col gap-2 px-4 pt-4">
+      <div className="pointer-events-none relative z-10 mx-auto flex max-w-xl flex-col gap-2 px-4 pt-[max(16px,calc(env(safe-area-inset-top)+8px))]">
         <div className="flex items-center justify-between gap-2">
           <div className="pointer-events-auto">
             <SegmentedControl
@@ -616,7 +616,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
 
           {/* 行程列表 */}
           <div
-            className="no-scrollbar flex-1 divide-y overflow-y-auto overscroll-y-contain px-6 pt-2 scroll-pt-2 pb-28"
+            className="no-scrollbar flex-1 divide-y overflow-y-auto overscroll-contain px-6 pt-2 scroll-pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]"
             style={{ borderColor: 'var(--hairline)' }}
           >
             {activeTrips.length === 0 ? (
@@ -635,7 +635,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                     <Link
                       key={trip.id}
                       href={`/trip/${trip.id}`}
-                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3.5 transition-colors hover:bg-[var(--surface-tint)]/60 active:opacity-60"
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3.5 transition-[background-color,opacity,transform] duration-150 hover:bg-[var(--surface-tint)]/60 active:scale-[0.99] active:opacity-75"
                       style={{ borderColor: 'var(--hairline)' }}
                     >
                       <div className="min-w-0">

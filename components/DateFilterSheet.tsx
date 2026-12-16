@@ -118,7 +118,7 @@ export default function DateFilterSheet({
             <div
               role="dialog"
               aria-label={t('date.selectRange')}
-              className="fixed w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-2"
+              className="fixed w-[252px] max-w-[calc(100vw-24px)] overscroll-contain rounded-2xl p-2"
               style={{
                 top: `${pos.top}px`,
                 right: `${pos.right}px`,

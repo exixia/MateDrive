@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
 import type { Position } from '@/lib/database'
+import { downsampleLTTB } from '@/lib/trajectory'
 
 const WIDTH = 320
 const HEIGHT = 130
@@ -27,7 +28,7 @@ function toNum(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function downsampleTelemetry(positions: Position[], maxPoints = 140): TelemetryPoint[] {
+function downsampleTelemetry(positions: Position[], maxPoints = 160): TelemetryPoint[] {
   const parsed: TelemetryPoint[] = []
   for (const pos of positions) {
     const ms = new Date(pos.date).getTime()
@@ -42,12 +43,30 @@ function downsampleTelemetry(positions: Position[], maxPoints = 140): TelemetryP
   }
   if (parsed.length <= maxPoints) return parsed
 
-  const sampled: TelemetryPoint[] = []
-  const step = (parsed.length - 1) / (maxPoints - 1)
-  for (let i = 0; i < maxPoints; i += 1) {
-    sampled.push(parsed[Math.round(i * step)])
+  // 使用 LTTB 保形抽稀（融合归一化速度与海拔信号），避免长途行程 600–3000+ 点位拖慢游标拖动
+  let maxSpd = 1
+  let minElev = Infinity
+  let maxElev = -Infinity
+  for (const p of parsed) {
+    if (p.speedKmh != null && p.speedKmh > maxSpd) maxSpd = p.speedKmh
+    if (p.elevationM != null) {
+      if (p.elevationM < minElev) minElev = p.elevationM
+      if (p.elevationM > maxElev) maxElev = p.elevationM
+    }
   }
-  return sampled
+  const elevSpan = Number.isFinite(minElev) && maxElev > minElev ? maxElev - minElev : 0
+
+  return downsampleLTTB(
+    parsed,
+    maxPoints,
+    (pt) => pt.ms,
+    (pt) => {
+      const normSpd = pt.speedKmh != null ? pt.speedKmh / maxSpd : 0
+      const normElev =
+        elevSpan > 0 && pt.elevationM != null ? (pt.elevationM - minElev) / elevSpan : 0
+      return normSpd * 0.72 + normElev * 0.28
+    }
+  )
 }
 
 function buildSegmentedPath(
@@ -108,7 +127,7 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
   } = usePreferences()
   const svgRef = useRef<SVGSVGElement>(null)
 
-  const samples = useMemo(() => downsampleTelemetry(positions, 140), [positions])
+  const samples = useMemo(() => downsampleTelemetry(positions, 160), [positions])
   const [activeIdx, setActiveIdx] = useState<number>(() => Math.floor(samples.length / 2))
 
   const speedPointsCount = useMemo(

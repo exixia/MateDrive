@@ -168,3 +168,67 @@ export function downsampleTelemetryEnvelope<T>(
   result.push(items[items.length - 1])
   return result
 }
+
+/**
+ * LTTB (Largest-Triangle-Three-Buckets) 保形抽稀：
+ * 在保留时间序列视觉轮廓（尖峰、拐点与首尾）的前提下将大点数长行程压至 maxPoints 以内，
+ * 确保移动端 SVG 图表渲染与游标拖动流畅不掉帧。
+ */
+export function downsampleLTTB<T>(
+  items: T[],
+  maxPoints: number,
+  getX: (item: T) => number,
+  getY: (item: T) => number
+): T[] {
+  const n = items.length
+  if (n <= maxPoints || maxPoints < 3) {
+    return items
+  }
+
+  const sampled: T[] = new Array(maxPoints)
+  sampled[0] = items[0]
+  sampled[maxPoints - 1] = items[n - 1]
+
+  const every = (n - 2) / (maxPoints - 2)
+  let aIndex = 0
+
+  for (let i = 0; i < maxPoints - 2; i += 1) {
+    const avgRangeStart = Math.floor((i + 1) * every) + 1
+    const avgRangeEnd = Math.min(Math.floor((i + 2) * every) + 1, n)
+    const avgRangeLength = Math.max(1, avgRangeEnd - avgRangeStart)
+
+    let avgX = 0
+    let avgY = 0
+    for (let j = avgRangeStart; j < avgRangeEnd; j += 1) {
+      avgX += getX(items[j])
+      avgY += getY(items[j])
+    }
+    avgX /= avgRangeLength
+    avgY /= avgRangeLength
+
+    const rangeOffs = Math.floor(i * every) + 1
+    const rangeTo = Math.min(Math.floor((i + 1) * every) + 1, n - 1)
+
+    const pointAX = getX(items[aIndex])
+    const pointAY = getY(items[aIndex])
+
+    let maxArea = -1
+    let nextAIndex = rangeOffs
+
+    for (let j = rangeOffs; j < rangeTo; j += 1) {
+      const area = Math.abs(
+        (pointAX - avgX) * (getY(items[j]) - pointAY) -
+          (pointAX - getX(items[j])) * (avgY - pointAY)
+      )
+      if (area > maxArea) {
+        maxArea = area
+        nextAIndex = j
+      }
+    }
+
+    sampled[i + 1] = items[nextAIndex]
+    aIndex = nextAIndex
+  }
+
+  return sampled
+}

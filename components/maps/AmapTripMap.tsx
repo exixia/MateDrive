@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { loadAmap, mapStyle } from '@/lib/amap-client'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
+import { simplifyTrajectory } from '@/lib/trajectory'
 import { usePreferences } from '@/components/PreferencesProvider'
 import type { TripMapProps } from './types'
 
@@ -16,15 +17,18 @@ export default function AmapTripMap({ positions }: TripMapProps) {
     (container: HTMLDivElement) => {
       if (!container || positions.length === 0 || !window.AMap) return null
 
-      const path: [number, number][] = []
+      const rawPath: [number, number][] = []
       for (const pos of positions) {
         const rawLng = typeof pos.longitude === 'number' ? pos.longitude : parseFloat(pos.longitude)
         const rawLat = typeof pos.latitude === 'number' ? pos.latitude : parseFloat(pos.latitude)
         if (!Number.isFinite(rawLng) || !Number.isFinite(rawLat)) continue
         const [gcjLng, gcjLat] = wgs84ToGcj02(rawLat, rawLng)
-        path.push([gcjLng, gcjLat])
+        rawPath.push([gcjLng, gcjLat])
       }
-      if (path.length === 0) return null
+      if (rawPath.length === 0) return null
+
+      // 长途行程超过 500 点时启用自适应 Douglas-Peucker 保形简化，兼顾路网贴合与移动端帧率
+      const path = simplifyTrajectory(rawPath, 500, ([lng, lat]) => ({ lat, lng }))
 
       const map = new window.AMap.Map(container, {
         zoom: 13,

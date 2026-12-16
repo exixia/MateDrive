@@ -424,7 +424,7 @@ export default function AnalyticsPage() {
           {mostEfficient ? (
             <Link
               href={`/trip/${mostEfficient.id}`}
-              className="flex items-center justify-between gap-3 py-3.5 transition-opacity active:opacity-60"
+              className="flex items-center justify-between gap-3 py-3.5 transition-[opacity,transform] duration-150 active:scale-[0.99] active:opacity-75"
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">
@@ -447,7 +447,7 @@ export default function AnalyticsPage() {
           {longest ? (
             <Link
               href={`/trip/${longest.id}`}
-              className="flex items-center justify-between gap-3 py-3.5 transition-opacity active:opacity-60"
+              className="flex items-center justify-between gap-3 py-3.5 transition-[opacity,transform] duration-150 active:scale-[0.99] active:opacity-75"
               style={{ borderColor: 'var(--hairline)' }}
             >
               <div className="min-w-0">

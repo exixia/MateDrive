@@ -23,7 +23,7 @@ export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: Seco
 
   return (
     <header
-      className="sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center px-5 py-2.5 hairline-b"
+      className="sticky top-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center px-5 pb-2.5 pt-[max(10px,env(safe-area-inset-top))] hairline-b"
       style={{
         backgroundColor: 'var(--topbar-bg)',
         backdropFilter: 'blur(12px)',
@@ -35,7 +35,7 @@ export default function SecondaryTopBar({ title, fallbackHref, rightSlot }: Seco
           type="button"
           onClick={handleBack}
           aria-label={t('common.back')}
-          className="-ml-1 -my-1 inline-flex min-h-[44px] items-center gap-1 pr-4 text-[16px] font-normal ink-secondary active:opacity-60"
+          className="-ml-1 -my-1 inline-flex min-h-[44px] items-center gap-1 pr-4 text-[16px] font-normal ink-secondary transition-[opacity,transform] duration-150 active:scale-[0.98] active:opacity-70"
         >
           <svg
             className="h-5 w-5 shrink-0"

@@ -8,7 +8,46 @@ export interface UseCachedFetchOptions<T> {
   initialData?: T | null
   slowThresholdMs?: number
   timeoutMs?: number
+  /** 切换 key（时间范围、车辆或分页）时默认保留上一份有效数据，避免骨架屏闪烁与高度塌陷 */
+  keepPreviousData?: boolean
   onSuccess?: (data: T) => void
+}
+
+const inflightPreloads = new Map<string, Promise<unknown>>()
+
+/**
+ * 轻量级 SWR 预加载：写入统一客户端缓存并去重在途请求，用于底部一级 Tab 预热
+ */
+export function preloadCachedFetch<T>(
+  key: string,
+  url: string,
+  ttlMs = 20_000
+): Promise<T | null> {
+  if (!key || !url || typeof window === 'undefined') return Promise.resolve(null)
+  const cached = getClientCache<T>(key)
+  if (cached && cached.ageMs < ttlMs) return Promise.resolve(cached.data)
+
+  const existing = inflightPreloads.get(key)
+  if (existing) return existing as Promise<T | null>
+
+  const promise = fetch(withBasePath(url))
+    .then((res) => {
+      if (!res.ok) return null
+      return res.json() as Promise<T>
+    })
+    .then((payload) => {
+      if (payload != null) {
+        setClientCache(key, payload)
+      }
+      return payload
+    })
+    .catch(() => null)
+    .finally(() => {
+      inflightPreloads.delete(key)
+    })
+
+  inflightPreloads.set(key, promise)
+  return promise
 }
 
 export interface UseCachedFetchResult<T> {
@@ -37,10 +76,13 @@ export function useCachedFetch<T>(
   const initialData = options?.initialData ?? null
   const slowThresholdMs = options?.slowThresholdMs ?? 1_200
   const timeoutMs = options?.timeoutMs ?? 10_000
+  const keepPreviousData = options?.keepPreviousData ?? true
   const onSuccessRef = useRef(options?.onSuccess)
   useEffect(() => {
     onSuccessRef.current = options?.onSuccess
   }, [options?.onSuccess])
+
+  const [lastValidData, setLastValidData] = useState<T | null>(initialData)
 
   const [fetchState, setFetchState] = useState<{
     key: string
@@ -118,6 +160,7 @@ export function useCachedFetch<T>(
         if (slowTimer) clearTimeout(slowTimer)
         if (timeoutTimer) clearTimeout(timeoutTimer)
         setClientCache(key, payload)
+        setLastValidData(payload)
         onSuccessRef.current?.(payload)
         setPhaseState({ key, attempt: retryCount, pending: false, slow: false })
         setFetchState({
@@ -165,6 +208,7 @@ export function useCachedFetch<T>(
     (next: T) => {
       if (!key) return
       setClientCache(key, next)
+      setLastValidData(next)
       setPhaseState({ key, attempt: retryCount, pending: false, slow: false })
       setFetchState({ key, data: next, error: null, attempt: retryCount, timedOut: false })
     },
@@ -173,14 +217,16 @@ export function useCachedFetch<T>(
 
   const cachedData = key ? (getClientCache<T>(key)?.data ?? null) : null
   const matched = key && fetchState?.key === key ? fetchState : null
-  const data = matched?.data ?? cachedData ?? initialData
+  const currentData = matched?.data ?? cachedData ?? initialData
+  const data =
+    currentData ?? (keepPreviousData && key && url ? lastValidData : null)
   const error = matched && matched.attempt === retryCount ? matched.error : null
   const isTimedOut = Boolean(matched && matched.attempt === retryCount && matched.timedOut)
   const activePhase =
     key && phaseState?.key === key && phaseState.attempt === retryCount ? phaseState : null
   const pending = Boolean(activePhase?.pending)
   const loading = Boolean(key && url) && data === null && error === null
-  const isRevalidating = Boolean(data !== null && pending)
+  const isRevalidating = Boolean(data !== null && (pending || (currentData === null && Boolean(key && url))))
   const isSlow = Boolean(loading && activePhase?.slow)
 
   return { data, error, loading, isRevalidating, isSlow, isTimedOut, retry, setData }
