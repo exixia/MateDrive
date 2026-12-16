@@ -8,6 +8,7 @@ import FootprintMapCanvas, {
   type CityConnectionItem,
   type CityPinItem,
 } from '@/components/FootprintMapCanvas'
+import { formatCityDisplayName } from '@/components/maps/shared'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SegmentedControl from '@/components/SegmentedControl'
 import { useAnimatedNumber } from '@/hooks/use-animated-number'
@@ -49,6 +50,15 @@ function emptyFootprint(): FootprintPayload {
   }
 }
 
+function formatProvinceLabel(raw: string | undefined): string {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return ''
+  if (/[\u4e00-\u9fa5]/.test(trimmed)) {
+    return trimmed.replace(/(回族|壮族|维吾尔)?自治区$|特别行政区$|[省市]$/, '') || trimmed
+  }
+  return trimmed
+}
+
 function computeTripWhPerKm(trip: Trip): number | null {
   const dist = Number(trip.distance || 0)
   if (dist <= 0.2 || trip.start_rated_range_km == null || trip.end_rated_range_km == null) return null
@@ -81,6 +91,13 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     scope: scopeKey,
     city: null,
   })
+  const [provinceSelection, setProvinceSelection] = useState<{
+    scope: string
+    province: string | null
+  }>({
+    scope: scopeKey,
+    province: null,
+  })
   const [sortOrder, setSortOrder] = useState<TripSortOrder>('newest')
   const [sortMenuOpen, setSortMenuOpen] = useState(false)
   const [sortMenuPos, setSortMenuPos] = useState<{ top: number; right: number }>({
@@ -107,6 +124,8 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
   const sortTriggerRef = useRef<HTMLButtonElement>(null)
 
   const selectedCity = citySelection.scope === scopeKey ? citySelection.city : null
+  const selectedProvince =
+    provinceSelection.scope === scopeKey ? provinceSelection.province : null
   const page =
     pageState.scope === scopeKey && pageState.city === selectedCity && pageState.sort === sortOrder
       ? pageState.page
@@ -137,7 +156,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     }
   }, [sortMenuOpen, updateSortMenuPos])
 
-  const fpKey = `footprint-v5:${scopeKey}`
+  const fpKey = `footprint-v7:${scopeKey}`
   const cachedFp = getClientCache<FootprintPayload>(fpKey)?.data
   const [fpState, setFpState] = useState<{ key: string; data: FootprintPayload; error: string | null }>(() => ({
     key: fpKey,
@@ -285,6 +304,35 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     return Array.from(map.values()).sort((a, b) => b.visit_count - a.visit_count)
   }, [fpData.cities])
 
+  const provinceOptions = useMemo(() => {
+    const map = new Map<string, { label: string; cityCount: number; visitCount: number }>()
+    for (const c of cities) {
+      const label = formatProvinceLabel(c.province)
+      if (!label) continue
+      const prev = map.get(label)
+      if (!prev) {
+        map.set(label, { label, cityCount: 1, visitCount: c.visit_count })
+      } else {
+        prev.cityCount += 1
+        prev.visitCount += c.visit_count
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.visitCount - a.visitCount)
+  }, [cities])
+
+  const showProvinceStrip = provinceOptions.length > 1
+  const effectiveProvince =
+    showProvinceStrip &&
+    selectedProvince &&
+    provinceOptions.some((p) => p.label === selectedProvince)
+      ? selectedProvince
+      : null
+
+  const visibleCities = useMemo(() => {
+    if (!effectiveProvince) return cities
+    return cities.filter((c) => formatProvinceLabel(c.province) === effectiveProvince)
+  }, [cities, effectiveProvince])
+
   // 桌面端滚轮转横向滚动（非 passive 监听以阻止垂直页面抖动）
   useEffect(() => {
     const strip = cityStripRef.current
@@ -321,9 +369,29 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
   const displayTripCount = animatedTripCount != null ? Math.round(animatedTripCount) : totalTripCount
   const displayTotalKm = animatedTotalKm != null ? animatedTotalKm : totalKm
 
+  function handleSelectProvince(nextProvince: string | null) {
+    const resolved = effectiveProvince === nextProvince ? null : nextProvince
+    setProvinceSelection({ scope: scopeKey, province: resolved })
+    if (resolved && selectedCity) {
+      const curCityObj = cities.find((c) => c.city === selectedCity)
+      if (!curCityObj || formatProvinceLabel(curCityObj.province) !== resolved) {
+        setCitySelection({ scope: scopeKey, city: null })
+        setPageState({ scope: scopeKey, city: null, sort: sortOrder, page: 1 })
+        setLoadingMore(false)
+      }
+    }
+  }
+
   function handleSelectCity(cityName: string) {
     const normalized = cityName.trim()
     const nextCity = selectedCity === normalized ? null : normalized
+    if (nextCity && effectiveProvince) {
+      const target = cities.find((c) => c.city === nextCity)
+      const targetProv = formatProvinceLabel(target?.province)
+      if (targetProv && targetProv !== effectiveProvince) {
+        setProvinceSelection({ scope: scopeKey, province: targetProv })
+      }
+    }
     setCitySelection({ scope: scopeKey, city: nextCity })
     setPageState({ scope: scopeKey, city: nextCity, sort: sortOrder, page: 1 })
     setLoadingMore(false)
@@ -358,7 +426,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             <div
               role="menu"
               aria-label={t('footprint.sortAria')}
-              className="fixed w-[156px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+              className="fixed w-[156px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl py-1"
               style={{
                 top: `${sortMenuPos.top}px`,
                 right: `${sortMenuPos.right}px`,
@@ -369,7 +437,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 boxShadow: 'var(--dock-shadow)',
               }}
             >
-              <div className="flex flex-col gap-1">
+              <div className="divide-y" style={{ borderColor: 'var(--hairline)' }}>
                 {sortOptions.map((option) => {
                   const selected = sortOrder === option.value
                   return (
@@ -379,15 +447,25 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       role="menuitemradio"
                       aria-checked={selected}
                       onClick={() => handleSelectSort(option.value)}
-                      className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13px] font-medium transition-opacity active:opacity-70 ${
-                        selected ? 'btn-primary' : 'btn-secondary'
+                      className={`flex min-h-[38px] w-full items-center justify-between px-3.5 py-2 text-left text-[13px] transition-colors hover:bg-[var(--surface-tint)]/60 active:bg-[var(--surface-tint)] ${
+                        selected ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
                       }`}
+                      style={{ borderColor: 'var(--hairline)' }}
                     >
                       <span>{option.label}</span>
                       {selected ? (
-                        <span className="text-[12px]" aria-hidden="true">
-                          ✓
-                        </span>
+                        <svg
+                          className="h-3.5 w-3.5 shrink-0"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="var(--accent-sky)"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
                       ) : null}
                     </button>
                   )
@@ -444,7 +522,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
               border: '1px solid var(--dock-border)',
             }}
           >
-            <span className="font-semibold ink-primary">{selectedCity}</span>
+            <span className="font-semibold ink-primary">{formatCityDisplayName(selectedCity)}</span>
             {selectedCityObj ? (
               <span className="ink-secondary">
                 {tPlural('footprint.cityChipStats', selectedCityObj.visit_count, {
@@ -523,7 +601,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             <div className="flex items-center justify-between gap-2">
               <div className="truncate text-[14px] font-semibold tabular-nums ink-primary">
                 {selectedCity
-                  ? t('footprint.cityTripsHeader', { city: selectedCity })
+                  ? t('footprint.cityTripsHeader', { city: formatCityDisplayName(selectedCity) })
                   : tPlural('footprint.citiesCount', cityCount)}{' '}
                 · {tPlural('footprint.tripsCount', displayTripCount)} ·{' '}
                 {formatDistanceWithUnit(displayTotalKm, 0)}
@@ -550,67 +628,124 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
             </div>
           </button>
 
-          {/* 快捷城市标签条 + 抽屉展开态轻量排序切换 */}
+          {/* 两级筛选条：多省/州时显示「省/州 → 市/县」轻量横向胶囊 + 展开态排序切换 */}
           {cities.length > 0 || sheetExpanded ? (
             <div
               onTouchStart={(event) => event.stopPropagation()}
               onTouchMove={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
-              className={`flex shrink-0 items-center gap-2 px-6 ${
-                sheetExpanded ? 'pb-3 hairline-b' : 'pb-2.5'
+              className={`flex shrink-0 flex-col gap-1.5 px-6 ${
+                sheetExpanded ? 'pb-2.5 hairline-b' : 'pb-2'
               }`}
             >
-              {cities.length > 0 ? (
+              {showProvinceStrip ? (
                 <div
-                  ref={cityStripRef}
-                  className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto"
+                  className="no-scrollbar flex flex-nowrap items-center gap-4 overflow-x-auto"
                   style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
                 >
-                  {cities.map((city) => {
-                    const isSel = selectedCity === city.city
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProvince(null)}
+                    className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[12.5px] leading-4 transition-colors active:opacity-70 ${
+                      effectiveProvince == null ? 'font-semibold ink-primary' : 'font-normal ink-muted'
+                    }`}
+                  >
+                    {t('date.all')}
+                    {effectiveProvince == null ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full"
+                        style={{ background: 'var(--accent-sky)' }}
+                      />
+                    ) : null}
+                  </button>
+                  {provinceOptions.map((prov) => {
+                    const isProvSel = effectiveProvince === prov.label
                     return (
                       <button
-                        key={city.city}
-                        ref={(el) => {
-                          if (el) cityChipRefs.current.set(city.city, el)
-                          else cityChipRefs.current.delete(city.city)
-                        }}
+                        key={prov.label}
                         type="button"
-                        onClick={() => handleSelectCity(city.city)}
-                        className="shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium tabular-nums transition-opacity active:opacity-70"
-                        style={
-                          isSel
-                            ? { background: 'var(--ink-primary)', color: 'var(--canvas-bg)' }
-                            : { background: 'var(--surface-tint)', color: 'var(--ink-secondary)' }
-                        }
+                        onClick={() => handleSelectProvince(prov.label)}
+                        className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[12.5px] leading-4 tabular-nums transition-colors active:opacity-70 ${
+                          isProvSel ? 'font-semibold ink-primary' : 'font-normal ink-muted'
+                        }`}
                       >
-                        {city.city} {city.visit_count}
+                        {prov.label}
+                        {isProvSel ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute bottom-0 left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full"
+                            style={{ background: 'var(--accent-sky)' }}
+                          />
+                        ) : null}
                       </button>
                     )
                   })}
                 </div>
               ) : null}
 
-              {sheetExpanded ? (
-                <button
-                  ref={sortTriggerRef}
-                  type="button"
-                  aria-haspopup="menu"
-                  aria-expanded={sortMenuOpen}
-                  aria-label={t('footprint.sortAria')}
-                  onClick={() => {
-                    if (!sortMenuOpen) updateSortMenuPos()
-                    setSortMenuOpen((open) => !open)
-                  }}
-                  className="ml-auto inline-flex min-h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium ink-primary transition-opacity active:opacity-70"
-                  style={{ background: 'var(--surface-tint)' }}
-                >
-                  <span>{activeSortLabel}</span>
-                  <span className="text-[11px] ink-muted" aria-hidden="true">
-                    {sortMenuOpen ? '▴' : '▾'}
-                  </span>
-                </button>
-              ) : null}
+              <div className="flex items-center gap-2">
+                {visibleCities.length > 0 ? (
+                  <div
+                    ref={cityStripRef}
+                    className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-3.5 overflow-x-auto"
+                    style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
+                  >
+                    {visibleCities.map((city) => {
+                      const isSel = selectedCity === city.city
+                      return (
+                        <button
+                          key={city.city}
+                          ref={(el) => {
+                            if (el) cityChipRefs.current.set(city.city, el)
+                            else cityChipRefs.current.delete(city.city)
+                          }}
+                          type="button"
+                          onClick={() => handleSelectCity(city.city)}
+                          className={`inline-flex shrink-0 items-baseline whitespace-nowrap text-[12px] leading-4 tabular-nums transition-colors active:opacity-70 ${
+                            isSel ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
+                          }`}
+                        >
+                          <span className="relative inline-block pb-1.5">
+                            {formatCityDisplayName(city.city)}
+                            {isSel ? (
+                              <span
+                                aria-hidden="true"
+                                className="absolute bottom-0 left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full"
+                                style={{ background: '#F97316' }}
+                              />
+                            ) : null}
+                          </span>
+                          <span className="ml-1 pb-1.5 text-[11px] ink-muted">
+                            {city.visit_count}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+
+                {sheetExpanded ? (
+                  <button
+                    ref={sortTriggerRef}
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={sortMenuOpen}
+                    aria-label={t('footprint.sortAria')}
+                    onClick={() => {
+                      if (!sortMenuOpen) updateSortMenuPos()
+                      setSortMenuOpen((open) => !open)
+                    }}
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2.5 pb-1.5 text-[12px] font-medium leading-4 ink-secondary transition-colors hover:ink-primary active:opacity-70"
+                    style={{ borderColor: 'var(--hairline)' }}
+                  >
+                    <span>{activeSortLabel}</span>
+                    <span className="text-[10px] ink-muted" aria-hidden="true">
+                      {sortMenuOpen ? '▴' : '▾'}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 

@@ -21,6 +21,9 @@
   --hairline: rgba(17, 24, 39, 0.08);
   --chart-col-highlight: rgba(15, 23, 42, 0.045);
   --battery-frame: rgba(17, 24, 39, 0.22);
+  --battery-green: #059669;
+  --battery-amber: #D97706;
+  --battery-red: #DC2626;
   --accent-green: #10B981;
   --accent-green-text: #047857;
   --accent-amber: #F59E0B;
@@ -74,6 +77,9 @@
   --hairline: rgba(255, 255, 255, 0.09);
   --chart-col-highlight: rgba(255, 255, 255, 0.06);
   --battery-frame: rgba(255, 255, 255, 0.26);
+  --battery-green: #34D399;
+  --battery-amber: #FBBF24;
+  --battery-red: #F87171;
   --accent-green: #34D399;
   --accent-green-text: #34D399;
   --accent-amber: #FBBF24;

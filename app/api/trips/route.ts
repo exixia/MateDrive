@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
-import { getTripsPaginated, type TripSortOrder } from '@/lib/database'
+import { getTripsPaginated, isPgTimeoutError, type TripSortOrder } from '@/lib/database'
 import { getDemoTripsPaginated, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
-  CACHE_TTL,
   rangeCacheKey,
+  resolveRangeQueryTtl,
   serverCaches,
   shouldBypassCache,
 } from '@/lib/server-cache'
@@ -66,7 +66,7 @@ export async function GET(request: Request) {
 
     const { value: tripsData, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      CACHE_TTL.QUERY_MS,
+      resolveRangeQueryTtl(parsed.preset, parsed.to),
       () => {
         const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
         return getTripsPaginated(page, limit, carId, range, city, sort)
@@ -87,9 +87,10 @@ export async function GET(request: Request) {
       )
     }
     
+    const timedOut = isPgTimeoutError(error)
     return NextResponse.json(
-      { error: '获取行程列表失败' },
-      { status: 500 }
+      { error: timedOut ? '数据库响应超时' : '获取行程列表失败', timedOut },
+      { status: timedOut ? 504 : 500 }
     )
   }
 }

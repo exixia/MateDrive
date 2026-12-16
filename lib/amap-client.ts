@@ -1,13 +1,13 @@
 import { withBasePath } from './base-path'
 
 export function mapStyle(): string {
-  if (typeof window === 'undefined') return 'amap://styles/normal'
+  if (typeof window === 'undefined') return 'amap://styles/whitesmoke'
   const attr = document.documentElement.getAttribute('data-theme')
   if (attr === 'dark') return 'amap://styles/dark'
-  if (attr === 'light') return 'amap://styles/normal'
+  if (attr === 'light') return 'amap://styles/whitesmoke'
   return window.matchMedia('(prefers-color-scheme: dark)').matches
     ? 'amap://styles/dark'
-    : 'amap://styles/normal'
+    : 'amap://styles/whitesmoke'
 }
 
 let loading: Promise<void> | null = null

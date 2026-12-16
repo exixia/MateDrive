@@ -150,35 +150,47 @@ export default function AmapCanvas({
     if (!mapReady || !map || !window.AMap) return
 
     destroyFlyLayer(map)
-    // 全局默认态（未选中任何城市）不绘制辐射飞线，仅干净展示所有点亮城市的圆点与标签
-    if (!loaded || viewMode !== 'cities' || !selectedCity || !window.AMap.CustomLayer) return
+    if (!loaded || viewMode !== 'cities' || !window.AMap.CustomLayer) return
 
     const validCities = cities.filter(
       (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
     )
     const cityByName = new Map(validCities.map((c) => [c.city, c]))
-    const originCity = cityByName.get(selectedCity)
-    if (!originCity) return
+    const originCity = selectedCity ? (cityByName.get(selectedCity) ?? null) : null
+    const isFocused = Boolean(originCity)
 
-    // 仅提取真实以选中城市为起点或终点的跨城行程连线
-    const targetCities = connections
-      .filter((conn) => conn.from === originCity.city || conn.to === originCity.city)
-      .map((conn) => {
-        const peerName = conn.from === originCity.city ? conn.to : conn.from
-        return cityByName.get(peerName) ?? null
-      })
-      .filter((peer): peer is NonNullable<typeof peer> => peer !== null && peer.city !== originCity.city)
+    // 选中城市时：只保留真实以该城市为起点或终点的跨城飞线；
+    // 全局默认态：展示最多前 80 条真实直连跨城飞线（每对城市仅 1 条，按真实主方向流动）
+    const arcPairs = originCity
+      ? connections
+          .filter((conn) => conn.from === originCity.city || conn.to === originCity.city)
+          .map((conn) => {
+            const peerName = conn.from === originCity.city ? conn.to : conn.from
+            const peer = cityByName.get(peerName)
+            if (!peer || peer.city === originCity.city) return null
+            return { fromCity: originCity, toCity: peer }
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null)
+      : connections
+          .map((conn) => {
+            const fromCity = cityByName.get(conn.from)
+            const toCity = cityByName.get(conn.to)
+            if (!fromCity || !toCity || fromCity.city === toCity.city) return null
+            return { fromCity, toCity }
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null)
+          .slice(0, 80)
 
-    const originCoord = wgs84ToGcj02(originCity.latitude, originCity.longitude)
-    const originLngLat = new window.AMap.LngLat(originCoord[0], originCoord[1])
-    const targetItems = targetCities.map((city) => {
-      const coord = wgs84ToGcj02(city.latitude, city.longitude)
+    if (arcPairs.length === 0) return
+
+    const arcItems = arcPairs.map(({ fromCity, toCity }) => {
+      const fromCoord = wgs84ToGcj02(fromCity.latitude, fromCity.longitude)
+      const toCoord = wgs84ToGcj02(toCity.latitude, toCity.longitude)
       return {
-        city: city.city,
-        lngLat: new window.AMap.LngLat(coord[0], coord[1]),
+        fromLngLat: new window.AMap.LngLat(fromCoord[0], fromCoord[1]),
+        toLngLat: new window.AMap.LngLat(toCoord[0], toCoord[1]),
       }
     })
-    if (targetItems.length === 0) return
 
     const canvas = document.createElement('canvas')
     canvas.style.pointerEvents = 'none'
@@ -219,21 +231,39 @@ export default function AmapCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, cssW, cssH)
 
-      const originPt = map.lngLatToContainer(originLngLat)
-      if (!originPt || !Number.isFinite(originPt.x) || !Number.isFinite(originPt.y)) {
-        ctx.restore()
-        return
-      }
-
-      // 干净利落的真实跨城飞线：极细 1px 清晰轮廓描边 + 锐利主虚线，无发光/白光底衬
+      // 干净利落的真实跨城飞线：全局默认态极淡克制，选中城市时高对比度聚焦
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
-      const outlineColor = isDark ? 'rgba(17, 19, 24, 0.85)' : 'rgba(255, 255, 255, 0.92)'
-      const lineColor = isDark ? '#38BDF8' : '#0284C7'
+      const outlineColor = isFocused
+        ? isDark
+          ? 'rgba(17, 19, 24, 0.9)'
+          : 'rgba(255, 255, 255, 0.95)'
+        : isDark
+          ? 'rgba(17, 19, 24, 0.78)'
+          : 'rgba(255, 255, 255, 0.86)'
+      const lineColor = isFocused
+        ? isDark
+          ? '#60A5FA'
+          : '#1D4ED8'
+        : isDark
+          ? 'rgba(96, 165, 250, 0.72)'
+          : 'rgba(37, 99, 235, 0.72)'
+      const outlineWidth = isFocused ? 4.4 : 3.4
+      const lineWidth = isFocused ? 2.4 : 1.8
 
-      for (const item of targetItems) {
-        const endPt = map.lngLatToContainer(item.lngLat)
-        if (!endPt || !Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
+      for (const item of arcItems) {
+        const originPt = map.lngLatToContainer(item.fromLngLat)
+        const endPt = map.lngLatToContainer(item.toLngLat)
+        if (
+          !originPt ||
+          !endPt ||
+          !Number.isFinite(originPt.x) ||
+          !Number.isFinite(originPt.y) ||
+          !Number.isFinite(endPt.x) ||
+          !Number.isFinite(endPt.y)
+        ) {
+          continue
+        }
 
         const dist = Math.hypot(endPt.x - originPt.x, endPt.y - originPt.y)
         if (dist < 4) continue
@@ -241,21 +271,21 @@ export default function AmapCanvas({
         const [cx, cy] = computeScreenArcControlPoint(originPt.x, originPt.y, endPt.x, endPt.y)
 
         ctx.beginPath()
-        ctx.setLineDash([6, 5])
+        ctx.setLineDash([7, 5])
         ctx.lineDashOffset = -dashPhase
         ctx.moveTo(originPt.x, originPt.y)
         ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
         ctx.strokeStyle = outlineColor
-        ctx.lineWidth = 3.5
+        ctx.lineWidth = outlineWidth
         ctx.stroke()
 
         ctx.beginPath()
-        ctx.setLineDash([6, 5])
+        ctx.setLineDash([7, 5])
         ctx.lineDashOffset = -dashPhase
         ctx.moveTo(originPt.x, originPt.y)
         ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
         ctx.strokeStyle = lineColor
-        ctx.lineWidth = 1.6
+        ctx.lineWidth = lineWidth
         ctx.stroke()
       }
 
@@ -274,11 +304,12 @@ export default function AmapCanvas({
     drawFrame()
 
     if (!reducedMotion) {
+      const flowSpeed = isFocused ? 18 : 14
       const tick = (now: number) => {
         const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000))
         lastTs = now
         if (!document.hidden) {
-          dashPhase = (dashPhase + dt * 18) % 11
+          dashPhase = (dashPhase + dt * flowSpeed) % 12
           drawFrame()
         }
         flyRafRef.current = requestAnimationFrame(tick)

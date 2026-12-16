@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { getTripById, getTripPositions, type Position } from '@/lib/database'
+import { getTripById, getTripPositions, isPgTimeoutError, type Position } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32 } from '@/lib/server-cache'
@@ -74,7 +74,9 @@ export async function GET(
       return NextResponse.json({ error: '未找到该行程' }, { status: 404 })
     }
 
-    const positions = await getTripPositions(tripId, Boolean(trip.end_date))
+    const positions = await getTripPositions(tripId, Boolean(trip.end_date), {
+      carId: trip.car_id,
+    })
     const samples = downsamplePositions(positions, 160)
     const validElevationCount = samples.filter((s) => s.elevation != null).length
 
@@ -85,6 +87,10 @@ export async function GET(
     })
   } catch (error) {
     console.error('获取行程遥测序列失败:', error)
-    return NextResponse.json({ error: '获取行程遥测序列失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取行程遥测序列失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

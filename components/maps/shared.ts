@@ -12,6 +12,23 @@ export function isDarkThemeActive(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
+/**
+ * 精简展示超长中文民族自治州/自治县/自治旗名称，例如：
+ * - 黔南布依族苗族自治州 -> 黔南州
+ * - 恩施土家族苗族自治州 -> 恩施州
+ * - 乐东黎族自治县 -> 乐东县
+ * 底层筛选仍保持完整名称，确保与数据库查询 100% 匹配。
+ */
+export function formatCityDisplayName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed) return ''
+  const shortened = trimmed.replace(
+    /^([\u4e00-\u9fa5]{2,4}?)(?:(?:[\u4e00-\u9fa5]{1,5}族)|蒙古|藏|回|维吾尔|壮|满|朝鲜|哈萨克|柯尔克孜)+自治(州|县|旗)$/,
+    '$1$2'
+  )
+  return shortened || trimmed
+}
+
 export function createCityPinElement(
   cityName: string,
   index: number,
@@ -48,7 +65,7 @@ export function createCityPinElement(
   if (showName) {
     const labelOffsetBottom = Math.ceil(dotSize / 2) + (isSelected ? 7 : 5)
     const label = document.createElement('span')
-    label.textContent = cityName
+    label.textContent = formatCityDisplayName(cityName)
     label.style.cssText = [
       'position:absolute',
       'left:0',
@@ -107,7 +124,7 @@ export function createHeatCityDotElement(
   if (showName) {
     const labelOffsetBottom = Math.ceil(dotSize / 2) + (isSelected ? 7 : 5)
     const label = document.createElement('span')
-    label.textContent = cityName
+    label.textContent = formatCityDisplayName(cityName)
     label.style.cssText = [
       'position:absolute',
       'left:0',
@@ -222,7 +239,7 @@ export function computeVisibleCityLabels(params: {
     const pt = project(city)
     if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue
 
-    const estW = estimateLabelWidth(city.city)
+    const estW = estimateLabelWidth(formatCityDisplayName(city.city))
     const estH = 22
     const box = {
       x: pt.x - estW / 2,

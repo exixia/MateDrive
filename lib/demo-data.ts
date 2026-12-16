@@ -692,7 +692,19 @@ export function getDemoFootprint(
   >()
 
   const allPositions: Position[] = []
-  const connMap = new Map<string, { from: string; to: string; trip_count: number; total_km: number }>()
+  const connMap = new Map<
+    string,
+    {
+      cityA: string
+      cityB: string
+      abCount: number
+      baCount: number
+      firstAb: Date | null
+      firstBa: Date | null
+      trip_count: number
+      total_km: number
+    }
+  >()
 
   for (const s of seeds) {
     const startDate = daysAgo(s.daysBack, s.startHour, 15)
@@ -703,11 +715,19 @@ export function getDemoFootprint(
       [s.endCity, wpEnd[0], wpEnd[1]],
     ]
     for (const [cityName, lat, lng] of pairs) {
+      const demoProvince =
+        locale === 'en'
+          ? 'California'
+          : cityName === '苏州市'
+            ? '江苏省'
+            : cityName === '上海市'
+              ? '上海市'
+              : '浙江省'
       const prev = cityMap.get(cityName)
       if (!prev) {
         cityMap.set(cityName, {
           city: cityName,
-          province: '',
+          province: demoProvince,
           latSum: lat,
           lngSum: lng,
           count: 1,
@@ -725,12 +745,29 @@ export function getDemoFootprint(
       }
     }
     if (s.startCity && s.endCity && s.startCity !== s.endCity) {
-      const [from, to] = s.startCity < s.endCity ? [s.startCity, s.endCity] : [s.endCity, s.startCity]
-      const key = `${from}|${to}`
+      const isForward = s.startCity < s.endCity
+      const [cityA, cityB] = isForward ? [s.startCity, s.endCity] : [s.endCity, s.startCity]
+      const key = `${cityA}|${cityB}`
       const prevConn = connMap.get(key)
       if (!prevConn) {
-        connMap.set(key, { from, to, trip_count: 1, total_km: Number(s.distanceKm.toFixed(1)) })
+        connMap.set(key, {
+          cityA,
+          cityB,
+          abCount: isForward ? 1 : 0,
+          baCount: isForward ? 0 : 1,
+          firstAb: isForward ? startDate : null,
+          firstBa: isForward ? null : startDate,
+          trip_count: 1,
+          total_km: Number(s.distanceKm.toFixed(1)),
+        })
       } else {
+        if (isForward) {
+          prevConn.abCount += 1
+          if (!prevConn.firstAb || startDate < prevConn.firstAb) prevConn.firstAb = startDate
+        } else {
+          prevConn.baCount += 1
+          if (!prevConn.firstBa || startDate < prevConn.firstBa) prevConn.firstBa = startDate
+        }
         prevConn.trip_count += 1
         prevConn.total_km = Number((prevConn.total_km + s.distanceKm).toFixed(1))
       }
@@ -751,9 +788,20 @@ export function getDemoFootprint(
     }))
     .sort((a, b) => b.visit_count - a.visit_count)
 
-  const connections = Array.from(connMap.values()).sort(
-    (a, b) => b.trip_count - a.trip_count || b.total_km - a.total_km
-  )
+  const connections = Array.from(connMap.values())
+    .map((c) => {
+      const preferAB =
+        c.abCount > c.baCount ||
+        (c.abCount === c.baCount &&
+          (c.firstAb?.getTime() ?? Infinity) <= (c.firstBa?.getTime() ?? Infinity))
+      return {
+        from: preferAB ? c.cityA : c.cityB,
+        to: preferAB ? c.cityB : c.cityA,
+        trip_count: c.trip_count,
+        total_km: c.total_km,
+      }
+    })
+    .sort((a, b) => b.trip_count - a.trip_count || b.total_km - a.total_km)
 
   if (type === 'cities') return cities
 

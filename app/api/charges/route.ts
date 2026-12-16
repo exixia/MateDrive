@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { isPgTimeoutError } from '@/lib/database'
 import { getDemoCharges, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
 import {
-  CACHE_TTL,
   rangeCacheKey,
+  resolveRangeQueryTtl,
   serverCaches,
   shouldBypassCache,
 } from '@/lib/server-cache'
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
     const cacheKey = `charges-v3:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
     const { value: charges, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      CACHE_TTL.QUERY_MS,
+      resolveRangeQueryTtl(preset, to),
       () => getCharges(carId, resolveHomeRange(preset, from, to)),
       { forceRefresh }
     )
@@ -46,6 +47,10 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('获取充电记录失败:', error)
-    return NextResponse.json({ error: '获取充电记录失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取充电记录失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

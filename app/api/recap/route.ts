@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
-import { addressDisplaySql, normalizedCitySql, pool } from '@/lib/database'
+import { addressDisplaySql, isPgTimeoutError, normalizedCitySql, pool } from '@/lib/database'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { getDemoRecap, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { appendTimeRange, type TimeRange } from '@/lib/periods'
-import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
+import { resolveRangeQueryTtl, serverCaches, shouldBypassCache } from '@/lib/server-cache'
 import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
 
 export const dynamic = 'force-dynamic'
@@ -163,7 +163,7 @@ export async function GET(request: Request) {
 
     const { value, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      CACHE_TTL.QUERY_MS,
+      resolveRangeQueryTtl(period),
       async () => {
         const [driveCols, carCols, addrCols] = await Promise.all([
           getTableColumns('drives'),
@@ -451,6 +451,10 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('获取用车回顾数据失败:', error)
-    return NextResponse.json({ error: '获取用车回顾数据失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取用车回顾数据失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

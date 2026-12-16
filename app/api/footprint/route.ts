@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
-import { normalizedCitySql, pool, type Position } from '@/lib/database'
+import { isPgTimeoutError, normalizedCitySql, pool, type Position } from '@/lib/database'
 import { colOrNull, getTableColumns } from '@/lib/db-schema'
 import { getDemoFootprint, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveFootprintRange, appendTimeRange, type TimeRange } from '@/lib/periods'
 import {
-  CACHE_TTL,
   rangeCacheKey,
+  resolveRangeQueryTtl,
   serverCaches,
   shouldBypassCache,
 } from '@/lib/server-cache'
@@ -32,7 +32,7 @@ interface CityConnection {
 }
 
 async function queryCityConnections(
-  carId: number | null,
+  carId: number,
   range: TimeRange
 ): Promise<CityConnection[]> {
   let connQuery = `
@@ -40,27 +40,43 @@ async function queryCityConnections(
       SELECT
         ${normalizedCitySql('sa', 'sg')} AS start_city,
         ${normalizedCitySql('ea', 'eg')} AS end_city,
-        d.distance
+        d.distance,
+        d.start_date
       FROM drives d
       LEFT JOIN addresses sa ON d.start_address_id = sa.id
       LEFT JOIN geofences sg ON d.start_geofence_id = sg.id
       LEFT JOIN addresses ea ON d.end_address_id = ea.id
       LEFT JOIN geofences eg ON d.end_geofence_id = eg.id
-      WHERE d.end_date IS NOT NULL
+      WHERE d.car_id = $1
+        AND d.end_date IS NOT NULL
   `
 
-  const connParams: unknown[] = []
-  if (carId != null) {
-    connQuery += ` AND d.car_id = $${connParams.length + 1}`
-    connParams.push(carId)
-  }
+  const connParams: unknown[] = [carId]
   connQuery = appendTimeRange(connQuery, connParams, range, 'd.start_date')
 
   connQuery += `
     )
     SELECT
-      LEAST(start_city, end_city) AS from_city,
-      GREATEST(start_city, end_city) AS to_city,
+      CASE
+        WHEN COUNT(*) FILTER (WHERE start_city < end_city) > COUNT(*) FILTER (WHERE start_city > end_city)
+          OR (
+            COUNT(*) FILTER (WHERE start_city < end_city) = COUNT(*) FILTER (WHERE start_city > end_city)
+            AND COALESCE(MIN(start_date) FILTER (WHERE start_city < end_city), TIMESTAMP '9999-12-31')
+                <= COALESCE(MIN(start_date) FILTER (WHERE start_city > end_city), TIMESTAMP '9999-12-31')
+          )
+        THEN LEAST(start_city, end_city)
+        ELSE GREATEST(start_city, end_city)
+      END AS from_city,
+      CASE
+        WHEN COUNT(*) FILTER (WHERE start_city < end_city) > COUNT(*) FILTER (WHERE start_city > end_city)
+          OR (
+            COUNT(*) FILTER (WHERE start_city < end_city) = COUNT(*) FILTER (WHERE start_city > end_city)
+            AND COALESCE(MIN(start_date) FILTER (WHERE start_city < end_city), TIMESTAMP '9999-12-31')
+                <= COALESCE(MIN(start_date) FILTER (WHERE start_city > end_city), TIMESTAMP '9999-12-31')
+          )
+        THEN GREATEST(start_city, end_city)
+        ELSE LEAST(start_city, end_city)
+      END AS to_city,
       COUNT(*) AS trip_count,
       COALESCE(SUM(distance), 0) AS total_km
     FROM drive_cities
@@ -82,7 +98,7 @@ async function queryCityConnections(
 }
 
 async function queryCityFootprints(
-  carId: number | null,
+  carId: number,
   range: TimeRange
 ): Promise<CityFootprint[]> {
   let cityQuery = `
@@ -99,7 +115,8 @@ async function queryCityFootprints(
       LEFT JOIN addresses a ON d.start_address_id = a.id
       LEFT JOIN geofences g ON d.start_geofence_id = g.id
       LEFT JOIN positions p ON p.id = d.start_position_id
-      WHERE d.end_date IS NOT NULL
+      WHERE d.car_id = $1
+        AND d.end_date IS NOT NULL
         AND (
           a.city IS NOT NULL OR
           a.state IS NOT NULL OR
@@ -110,11 +127,7 @@ async function queryCityFootprints(
         AND p.longitude IS NOT NULL
   `
 
-  const cityParams: unknown[] = []
-  if (carId != null) {
-    cityQuery += ` AND d.car_id = $${cityParams.length + 1}`
-    cityParams.push(carId)
-  }
+  const cityParams: unknown[] = [carId]
   cityQuery = appendTimeRange(cityQuery, cityParams, range, 'd.start_date')
 
   cityQuery += `
@@ -187,11 +200,11 @@ export async function GET(request: Request) {
       )
     }
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `footprint-v5:${type}:${carId}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
+    const cacheKey = `footprint-v7:${type}:${carId}:${rangeCacheKey(preset, from, to)}:p${page}:l${limit}:${version}`
 
     const { value: payload, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      CACHE_TTL.QUERY_MS,
+      resolveRangeQueryTtl(preset, to),
       async () => {
         if (type === 'cities') {
           return queryCityFootprints(carId, range)
@@ -219,14 +232,11 @@ export async function GET(request: Request) {
             ${colOrNull(posCols, 'p', 'inside_temp', 'double precision')},
             p.drive_id
           FROM positions p
-          WHERE p.drive_id IS NOT NULL${indexHintFilter}
+          WHERE p.car_id = $1
+            AND p.drive_id IS NOT NULL${indexHintFilter}
         `
 
-        const positionsParams: unknown[] = []
-        if (carId != null) {
-          positionsQuery += ` AND p.car_id = $${positionsParams.length + 1}`
-          positionsParams.push(carId)
-        }
+        const positionsParams: unknown[] = [carId]
         positionsQuery = appendTimeRange(positionsQuery, positionsParams, range, 'p.date')
         positionsQuery += ` ORDER BY p.date DESC LIMIT $${positionsParams.length + 1} OFFSET $${positionsParams.length + 2}`
         positionsParams.push(limit + 1, offset)
@@ -294,6 +304,10 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('获取足迹数据失败:', error)
-    return NextResponse.json({ error: '获取足迹数据失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取足迹数据失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

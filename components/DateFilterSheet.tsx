@@ -129,8 +129,8 @@ export default function DateFilterSheet({
                 boxShadow: 'var(--dock-shadow)',
               }}
             >
-              {/* 上方 2 列紧凑网格 */}
-              <div className="grid grid-cols-2 gap-1.5">
+              {/* 上方 2 列无框选项（纯透明底，左对齐文字 + 紧跟右侧品牌蓝勾，避免跨列产生视觉误判） */}
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
                 {GLOBAL_DATE_OPTIONS.map((option) => {
                   const selected = preset === option.key
                   return (
@@ -138,28 +138,58 @@ export default function DateFilterSheet({
                       key={option.key}
                       type="button"
                       onClick={() => pickPreset(option.key)}
-                      className={`min-h-[36px] rounded-lg py-2 text-[12px] font-medium transition-opacity active:opacity-70 ${
-                        selected ? 'btn-primary' : 'btn-secondary'
+                      className={`flex min-h-[36px] w-full items-center justify-start gap-1.5 rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--surface-tint)]/60 active:bg-[var(--surface-tint)] ${
+                        selected ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
                       }`}
                     >
-                      {t(`date.${option.key}`)}
+                      <span className="truncate">{t(`date.${option.key}`)}</span>
+                      {selected ? (
+                        <svg
+                          className="h-3.5 w-3.5 shrink-0"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="var(--accent-sky)"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                      ) : null}
                     </button>
                   )
                 })}
               </div>
 
               {/* 底部自定义区间（点击后原地展开起止日期与「应用」按钮） */}
-              <div className="mt-2 pt-2 hairline-t">
+              <div className="mt-1.5 pt-1.5 hairline-t">
                 <button
                   type="button"
                   onClick={() => setCustomExpanded((expanded) => !expanded)}
-                  className={`flex min-h-[36px] w-full items-center justify-between rounded-lg px-3 py-2 text-[12px] font-medium transition-opacity active:opacity-70 ${
-                    preset === 'custom' && !customExpanded ? 'btn-primary' : 'btn-secondary'
+                  className={`flex min-h-[36px] w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--surface-tint)]/60 active:bg-[var(--surface-tint)] ${
+                    preset === 'custom' ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
                   }`}
                 >
                   <span>{t('date.custom')}</span>
-                  <span className="text-[11px] opacity-70" aria-hidden="true">
-                    {customExpanded ? '▴' : '▾'}
+                  <span className="inline-flex items-center gap-1.5">
+                    {preset === 'custom' ? (
+                      <svg
+                        className="h-3.5 w-3.5 shrink-0"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="var(--accent-sky)"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M20 6 9 17l-5-5" />
+                      </svg>
+                    ) : null}
+                    <span className="text-[11px] ink-muted" aria-hidden="true">
+                      {customExpanded ? '▴' : '▾'}
+                    </span>
                   </span>
                 </button>
 

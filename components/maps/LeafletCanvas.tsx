@@ -192,18 +192,12 @@ export default function LeafletCanvas({
     const cityByName = new Map(validCities.map((c) => [c.city, c]))
     const selectedCityItem = selectedCity ? (cityByName.get(selectedCity) ?? null) : null
 
-    // 全局默认态（未选中任何城市）在「城市足迹」模式下不渲染任何飞线，保持底图干净且零动画开销
-    if (viewMode === 'cities' && !selectedCityItem) {
-      clearCanvas()
-      return
-    }
-
     const isDark = isDarkThemeActive()
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    // 仅保留两端坐标均有效的真实跨城连接
+    // 仅保留两端坐标均有效的真实跨城连接（每对城市仅 1 条，按真实主出发方向流动）
     const validConnections = connections
       .map((conn) => {
         const fromCity = cityByName.get(conn.from)
@@ -213,8 +207,10 @@ export default function LeafletCanvas({
       })
       .filter((item): item is NonNullable<typeof item> => item !== null)
 
-    // 选中城市时，仅提取真实以该城市为起点或终点的跨城连接（以选中城市为出发端点便于流向动画）
-    const selectedArcs = selectedCityItem
+    // 城市足迹模式：
+    // - 选中城市时：只保留真实以该城市为起点或终点的跨城连接（高对比度、从选中城市向外流动）
+    // - 全局默认态：展示最多前 80 条真实直连跨城飞线（每对城市仅 1 条，按真实主方向流动）
+    const activeCityArcs = selectedCityItem
       ? validConnections
           .filter(
             (conn) =>
@@ -222,11 +218,21 @@ export default function LeafletCanvas({
               conn.toCity.city === selectedCityItem.city
           )
           .map((conn) => ({
-            peer:
+            fromCity: selectedCityItem,
+            toCity:
               conn.fromCity.city === selectedCityItem.city ? conn.toCity : conn.fromCity,
             trip_count: conn.trip_count,
           }))
-      : []
+      : validConnections.slice(0, 80).map((conn) => ({
+          fromCity: conn.fromCity,
+          toCity: conn.toCity,
+          trip_count: conn.trip_count,
+        }))
+
+    if (viewMode === 'cities' && activeCityArcs.length === 0) {
+      clearCanvas()
+      return
+    }
 
     const heatCorridors = (
       selectedCityItem
@@ -273,22 +279,45 @@ export default function LeafletCanvas({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, cssW, cssH)
 
-      if (viewMode === 'cities' && selectedCityItem) {
-        const originPt = map.latLngToContainerPoint([
-          selectedCityItem.latitude,
-          selectedCityItem.longitude,
-        ])
-        if (Number.isFinite(originPt.x) && Number.isFinite(originPt.y) && selectedArcs.length > 0) {
-          // 仅渲染真实以选中城市为起点或终点的跨城行程连线：
-          // 极细 1px 清晰轮廓描边 + 锐利克制主虚线，无模糊光晕与宽幅白底
+      if (viewMode === 'cities') {
+        if (activeCityArcs.length > 0) {
+          const isFocused = Boolean(selectedCityItem)
           ctx.lineCap = 'round'
           ctx.lineJoin = 'round'
-          const outlineColor = isDark ? 'rgba(17, 19, 24, 0.85)' : 'rgba(255, 255, 255, 0.92)'
-          const lineColor = isDark ? '#38BDF8' : '#0284C7'
+          const outlineColor = isFocused
+            ? isDark
+              ? 'rgba(17, 19, 24, 0.9)'
+              : 'rgba(255, 255, 255, 0.95)'
+            : isDark
+              ? 'rgba(17, 19, 24, 0.78)'
+              : 'rgba(255, 255, 255, 0.86)'
+          const lineColor = isFocused
+            ? isDark
+              ? '#60A5FA'
+              : '#1D4ED8'
+            : isDark
+              ? 'rgba(96, 165, 250, 0.72)'
+              : 'rgba(37, 99, 235, 0.72)'
+          const outlineWidth = isFocused ? 4.4 : 3.4
+          const lineWidth = isFocused ? 2.4 : 1.8
 
-          for (const arc of selectedArcs) {
-            const endPt = map.latLngToContainerPoint([arc.peer.latitude, arc.peer.longitude])
-            if (!Number.isFinite(endPt.x) || !Number.isFinite(endPt.y)) continue
+          for (const arc of activeCityArcs) {
+            const originPt = map.latLngToContainerPoint([
+              arc.fromCity.latitude,
+              arc.fromCity.longitude,
+            ])
+            const endPt = map.latLngToContainerPoint([
+              arc.toCity.latitude,
+              arc.toCity.longitude,
+            ])
+            if (
+              !Number.isFinite(originPt.x) ||
+              !Number.isFinite(originPt.y) ||
+              !Number.isFinite(endPt.x) ||
+              !Number.isFinite(endPt.y)
+            ) {
+              continue
+            }
             const dist = Math.hypot(endPt.x - originPt.x, endPt.y - originPt.y)
             if (dist < 4) continue
 
@@ -300,21 +329,21 @@ export default function LeafletCanvas({
             )
 
             ctx.beginPath()
-            ctx.setLineDash([6, 5])
+            ctx.setLineDash([7, 5])
             ctx.lineDashOffset = -dashPhase
             ctx.moveTo(originPt.x, originPt.y)
             ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
             ctx.strokeStyle = outlineColor
-            ctx.lineWidth = 3.5
+            ctx.lineWidth = outlineWidth
             ctx.stroke()
 
             ctx.beginPath()
-            ctx.setLineDash([6, 5])
+            ctx.setLineDash([7, 5])
             ctx.lineDashOffset = -dashPhase
             ctx.moveTo(originPt.x, originPt.y)
             ctx.quadraticCurveTo(cx, cy, endPt.x, endPt.y)
             ctx.strokeStyle = lineColor
-            ctx.lineWidth = 1.6
+            ctx.lineWidth = lineWidth
             ctx.stroke()
           }
         }
@@ -439,12 +468,13 @@ export default function LeafletCanvas({
 
     drawFrame()
 
-    if (viewMode === 'cities' && selectedCityItem && selectedArcs.length > 0 && !reducedMotion) {
+    if (viewMode === 'cities' && activeCityArcs.length > 0 && !reducedMotion) {
+      const flowSpeed = selectedCityItem ? 18 : 14
       const tick = (now: number) => {
         const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000))
         lastTs = now
         if (!document.hidden) {
-          dashPhase = (dashPhase + dt * 18) % 11
+          dashPhase = (dashPhase + dt * flowSpeed) % 12
           drawFrame()
         }
         rafRef.current = requestAnimationFrame(tick)

@@ -20,7 +20,7 @@ export default async function TripDetailPage({ params }: { params: Promise<{ id:
 
   const rawPositions = demo
     ? getDemoTripPositions(tripId, demoLocale)
-    : await getTripPositions(tripId, Boolean(trip.end_date))
+    : await getTripPositions(tripId, Boolean(trip.end_date), { carId: trip.car_id })
   const positions = simplifyTrajectory(rawPositions, 600, (p) => ({
     lat: Number(p.latitude),
     lng: Number(p.longitude),

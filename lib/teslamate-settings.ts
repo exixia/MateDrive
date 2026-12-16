@@ -98,15 +98,23 @@ export async function detectTeslaMateHKRegion(forceRefresh = false): Promise<boo
       CACHE_TTL.VEHICLES_MS,
       async () => {
         try {
-          const settingsRes = await pool.query('SELECT * FROM settings LIMIT 1')
-          const row = settingsRes.rows[0] as Record<string, unknown> | undefined
-          if (
-            row &&
-            (isHKCurrencyValue(row.currency) ||
-              isHKCurrencyValue(row.preferred_currency) ||
-              isHKCurrencyValue(row.currency_symbol))
-          ) {
-            return true
+          const settingsCols = await getTableColumns('settings')
+          const currencyCols = ['currency', 'preferred_currency', 'currency_symbol'].filter((col) =>
+            settingsCols.has(col)
+          )
+          if (currencyCols.length > 0) {
+            const settingsRes = await pool.query(
+              `SELECT ${currencyCols.join(', ')} FROM settings LIMIT 1`
+            )
+            const row = settingsRes.rows[0] as Record<string, unknown> | undefined
+            if (
+              row &&
+              (isHKCurrencyValue(row.currency) ||
+                isHKCurrencyValue(row.preferred_currency) ||
+                isHKCurrencyValue(row.currency_symbol))
+            ) {
+              return true
+            }
           }
         } catch {
           // 忽略 settings 查询异常，继续检查位置信号

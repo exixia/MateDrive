@@ -353,7 +353,7 @@ export async function getBatteryHealthSummary(
   const cacheKey = `battery-health-v2:${carId}:${version}`
   const { value } = await serverCaches.query.getOrLoad(
     cacheKey,
-    CACHE_TTL.QUERY_MS,
+    CACHE_TTL.HISTORICAL_QUERY_MS,
     async () => {
       const [cpCols, chargeCols, posCols] = await Promise.all([
         getTableColumns('charging_processes'),
@@ -1150,9 +1150,11 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
   }
 }
 
+const CHARGE_SAMPLES_SQL_MAX_ROWS = 1000
+
 export async function getChargeSamples(id: number, immutable = false): Promise<ChargeSample[]> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return []
-  const cacheKey = `charge-samples:${id}`
+  const cacheKey = `charge-samples-v2:${id}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
@@ -1161,15 +1163,28 @@ export async function getChargeSamples(id: number, immutable = false): Promise<C
       const batteryExpr = coalesceColsExpr(chargeCols, null, ['usable_battery_level', 'battery_level'], 'integer')
       const result = await pool.query(
         `
+          WITH ordered AS (
+            SELECT
+              date,
+              ${colOrNull(chargeCols, null, 'charger_power', 'double precision')},
+              ${batteryExpr} AS battery_level,
+              ROW_NUMBER() OVER (ORDER BY date ASC) AS rn,
+              COUNT(*) OVER () AS total_rows
+            FROM charges
+            WHERE charging_process_id = $1
+          )
           SELECT
             date,
-            ${colOrNull(chargeCols, null, 'charger_power', 'double precision')},
-            ${batteryExpr} AS battery_level
-          FROM charges
-          WHERE charging_process_id = $1
-          ORDER BY date
+            charger_power,
+            battery_level
+          FROM ordered
+          WHERE total_rows <= $2
+             OR rn = 1
+             OR rn = total_rows
+             OR ((rn - 1) % GREATEST(1, CEIL((total_rows - 1)::numeric / ($2 - 1))::bigint)) = 0
+          ORDER BY rn ASC
         `,
-        [id]
+        [id, CHARGE_SAMPLES_SQL_MAX_ROWS]
       )
       const samples: ChargeSample[] = result.rows.map((row) => ({
         time: new Date(row.date).toISOString(),

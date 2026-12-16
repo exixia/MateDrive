@@ -282,8 +282,20 @@ export function computeTariffFromSamples(
   }
 }
 
+const TARIFF_SINGLE_SQL_MAX_ROWS = 1000
+const TARIFF_BATCH_SQL_MAX_ROWS_PER_CHARGE = 360
+
+function isFlatFullDayRule(segments: TariffSegment[]): boolean {
+  if (segments.length !== 1) return false
+  const seg = segments[0]
+  const start = parseClockMinutes(seg.start)
+  const end = parseClockMinutes(seg.end)
+  if (start == null || end == null) return false
+  return start === end || (start === 0 && end === 1440)
+}
+
 /**
- * 批量为多个命中地理围栏规则且无单次手动补录的充电记录计算峰谷电费（单条 SQL 避免 N+1）
+ * 批量为多个命中地理围栏规则且无单次手动补录的充电记录计算峰谷电费（单条 SQL + SQL 层等步长降采样，避免大跨度拉爆内存）
  */
 export async function computeBatchTariffCosts(
   items: Array<{
@@ -300,15 +312,44 @@ export async function computeBatchTariffCosts(
   )
   if (targets.length === 0 || process.env.SKIP_DB_CONNECTION === 'true') return result
 
-  const ids = targets.map((item) => item.id)
+  // 单一全天固定单价直接按总电量计算，免去扫 charges 明细表
+  const touTargets: typeof targets = []
+  for (const item of targets) {
+    const segs = rules[String(item.geofenceId)] || []
+    if (isFlatFullDayRule(segs) && item.energyKwh != null && item.energyKwh > 0) {
+      const breakdown = computeTariffFromSamples([], segs, item.energyKwh, item.startDate)
+      if (breakdown.hasCost && breakdown.total != null) {
+        result.set(item.id, breakdown.total)
+      }
+    } else {
+      touTargets.push(item)
+    }
+  }
+
+  if (touTargets.length === 0) return result
+
+  const ids = touTargets.map((item) => item.id)
   const queryResult = await pool.query(
     `
+      WITH ordered AS (
+        SELECT
+          charging_process_id,
+          date,
+          charge_energy_added,
+          ROW_NUMBER() OVER (PARTITION BY charging_process_id ORDER BY date ASC) AS rn,
+          COUNT(*) OVER (PARTITION BY charging_process_id) AS total_rows
+        FROM charges
+        WHERE charging_process_id = ANY($1::int[])
+      )
       SELECT charging_process_id, date, charge_energy_added
-      FROM charges
-      WHERE charging_process_id = ANY($1::int[])
-      ORDER BY charging_process_id, date ASC
+      FROM ordered
+      WHERE total_rows <= $2
+         OR rn = 1
+         OR rn = total_rows
+         OR ((rn - 1) % GREATEST(1, CEIL((total_rows - 1)::numeric / ($2 - 1))::bigint)) = 0
+      ORDER BY charging_process_id ASC, rn ASC
     `,
-    [ids]
+    [ids, TARIFF_BATCH_SQL_MAX_ROWS_PER_CHARGE]
   )
 
   const grouped = new Map<number, EnergySampleRow[]>()
@@ -320,7 +361,7 @@ export async function computeBatchTariffCosts(
     else grouped.set(pid, [sample])
   }
 
-  for (const item of targets) {
+  for (const item of touTargets) {
     const segs = rules[String(item.geofenceId)] || []
     const samples = grouped.get(item.id) || []
     const breakdown = computeTariffFromSamples(samples, segs, item.energyKwh, item.startDate)
@@ -355,14 +396,32 @@ export async function resolveChargeCostBreakdown(params: {
 
   const segs = params.geofenceId != null ? rules[String(params.geofenceId)] : undefined
   if (segs && segs.length > 0 && process.env.SKIP_DB_CONNECTION !== 'true') {
+    if (isFlatFullDayRule(segs) && params.energyKwh != null && params.energyKwh > 0) {
+      const breakdown = computeTariffFromSamples([], segs, params.energyKwh, params.startDate)
+      if (breakdown.hasCost) {
+        return breakdown
+      }
+    }
     const sampleRes = await pool.query(
       `
+        WITH ordered AS (
+          SELECT
+            date,
+            charge_energy_added,
+            ROW_NUMBER() OVER (ORDER BY date ASC) AS rn,
+            COUNT(*) OVER () AS total_rows
+          FROM charges
+          WHERE charging_process_id = $1
+        )
         SELECT date, charge_energy_added
-        FROM charges
-        WHERE charging_process_id = $1
-        ORDER BY date ASC
+        FROM ordered
+        WHERE total_rows <= $2
+           OR rn = 1
+           OR rn = total_rows
+           OR ((rn - 1) % GREATEST(1, CEIL((total_rows - 1)::numeric / ($2 - 1))::bigint)) = 0
+        ORDER BY rn ASC
       `,
-      [params.id]
+      [params.id, TARIFF_SINGLE_SQL_MAX_ROWS]
     )
     const samples: EnergySampleRow[] = sampleRes.rows.map((row) => ({
       date: new Date(row.date),

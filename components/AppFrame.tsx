@@ -106,7 +106,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
           carId: String(carId),
         })
         void preloadCachedFetch(
-          `footprint-v5:${carId}:${preset}:${from}:${to}`,
+          `footprint-v7:${carId}:${preset}:${from}:${to}`,
           `/api/footprint?${qs}`,
           30_000
         )

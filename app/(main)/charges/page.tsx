@@ -721,11 +721,10 @@ function ChargesPageInner() {
             aria-haspopup="listbox"
             aria-expanded={sortMenuOpen}
             aria-label={t('charges.sortAria')}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 py-1 text-[13px] font-medium ink-primary transition-opacity active:opacity-70"
-            style={{ background: 'var(--surface-tint)' }}
+            className="inline-flex min-h-[32px] items-center gap-1 px-1 py-1 text-[12.5px] font-medium ink-secondary transition-colors hover:ink-primary active:opacity-70"
           >
             <span>{activeSortLabel}</span>
-            <span className="text-[11px] ink-muted" aria-hidden="true">
+            <span className="text-[10px] ink-muted" aria-hidden="true">
               {sortMenuOpen ? '▴' : '▾'}
             </span>
           </button>
@@ -740,7 +739,7 @@ function ChargesPageInner() {
                   <div
                     role="listbox"
                     aria-label={t('charges.sortAria')}
-                    className="fixed w-[156px] rounded-2xl p-1.5"
+                    className="fixed w-[156px] overflow-hidden rounded-2xl py-1"
                     style={{
                       top: `${sortMenuPos.top}px`,
                       right: `${sortMenuPos.right}px`,
@@ -751,40 +750,43 @@ function ChargesPageInner() {
                       boxShadow: 'var(--dock-shadow)',
                     }}
                   >
-                    {sortOptions.map((option) => {
-                      const selected = sortOrder === option.value
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          role="option"
-                          aria-selected={selected}
-                          onClick={() => {
-                            setSortOrder(option.value)
-                            setSortMenuOpen(false)
-                          }}
-                          className={`flex min-h-[38px] w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition-opacity active:opacity-70 ${
-                            selected ? 'btn-primary' : 'ink-primary'
-                          }`}
-                        >
-                          <span>{option.label}</span>
-                          {selected ? (
-                            <svg
-                              className="h-3.5 w-3.5 shrink-0"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.3"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <path d="M20 6 9 17l-5-5" />
-                            </svg>
-                          ) : null}
-                        </button>
-                      )
-                    })}
+                    <div className="divide-y" style={{ borderColor: 'var(--hairline)' }}>
+                      {sortOptions.map((option) => {
+                        const selected = sortOrder === option.value
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onClick={() => {
+                              setSortOrder(option.value)
+                              setSortMenuOpen(false)
+                            }}
+                            className={`flex min-h-[38px] w-full items-center justify-between px-3.5 py-2 text-left text-[13px] transition-colors hover:bg-[var(--surface-tint)]/60 active:bg-[var(--surface-tint)] ${
+                              selected ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
+                            }`}
+                            style={{ borderColor: 'var(--hairline)' }}
+                          >
+                            <span>{option.label}</span>
+                            {selected ? (
+                              <svg
+                                className="h-3.5 w-3.5 shrink-0"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="var(--accent-sky)"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M20 6 9 17l-5-5" />
+                              </svg>
+                            ) : null}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                 </div>,
                 document.body

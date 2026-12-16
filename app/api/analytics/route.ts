@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
-import { ensureMateDriveTables, pool } from '@/lib/database'
+import { ensureMateDriveTables, isPgTimeoutError, pool } from '@/lib/database'
 import { getDemoAnalytics, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { coalesceColsExpr, colOrNull, getTableColumns } from '@/lib/db-schema'
 import { appendTimeRange, resolveHomeRange } from '@/lib/periods'
 import {
-  CACHE_TTL,
   rangeCacheKey,
+  resolveRangeQueryTtl,
   serverCaches,
   shouldBypassCache,
 } from '@/lib/server-cache'
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
 
     const { value, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      CACHE_TTL.QUERY_MS,
+      resolveRangeQueryTtl(preset, to),
       async () => {
         const range = resolveHomeRange(preset, from, to)
         const [driveCols, carCols] = await Promise.all([
@@ -374,6 +374,10 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     console.error('获取分析数据失败:', error)
-    return NextResponse.json({ error: '获取分析数据失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取分析数据失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

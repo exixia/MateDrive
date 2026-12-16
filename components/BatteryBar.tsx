@@ -31,31 +31,31 @@ export function getBatterySpec(level: number | null): BatteryColorSpec {
   if (pct === 0) {
     return {
       litCount: 0,
-      fillColor: 'var(--accent-red)',
-      textColor: 'var(--accent-red-text)',
-      frameColor: 'var(--accent-red)',
+      fillColor: 'var(--battery-red)',
+      textColor: 'var(--battery-red)',
+      frameColor: 'var(--battery-red)',
     }
   }
-  if (pct <= 20) {
+  if (pct < 20) {
     return {
       litCount,
-      fillColor: 'var(--accent-red)',
-      textColor: 'var(--accent-red-text)',
+      fillColor: 'var(--battery-red)',
+      textColor: 'var(--battery-red)',
       frameColor: 'var(--battery-frame)',
     }
   }
-  if (pct <= 59) {
+  if (pct <= 30) {
     return {
       litCount,
-      fillColor: 'var(--accent-amber)',
-      textColor: 'var(--accent-amber-text)',
+      fillColor: 'var(--battery-amber)',
+      textColor: 'var(--battery-amber)',
       frameColor: 'var(--battery-frame)',
     }
   }
   return {
     litCount,
-    fillColor: 'var(--accent-green)',
-    textColor: 'var(--accent-green-text)',
+    fillColor: 'var(--battery-green)',
+    textColor: 'var(--battery-green)',
     frameColor: 'var(--battery-frame)',
   }
 }

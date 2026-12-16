@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { isPgTimeoutError } from '@/lib/database'
 import { getDemoBatteryHealth, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest } from '@/lib/demo-mode'
 import { shouldBypassCache } from '@/lib/server-cache'
@@ -24,6 +25,10 @@ export async function GET(request: Request) {
     return NextResponse.json(summary)
   } catch (error) {
     console.error('获取电池健康数据失败:', error)
-    return NextResponse.json({ error: '获取电池健康数据失败' }, { status: 500 })
+    const timedOut = isPgTimeoutError(error)
+    return NextResponse.json(
+      { error: timedOut ? '数据库响应超时' : '获取电池健康数据失败', timedOut },
+      { status: timedOut ? 504 : 500 }
+    )
   }
 }

@@ -68,11 +68,12 @@ export function getPool(): Pool {
     database: cfg.database,
     password: cfg.password,
     port: cfg.port,
-    max: 20,
+    max: 12,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
-    statement_timeout: 5_000,
-    query_timeout: 5_000,
+    statement_timeout: 12_000,
+    query_timeout: 15_000,
+    application_name: 'matedrive',
   })
   createdPool.on('error', (err) => {
     console.error(
@@ -185,6 +186,8 @@ export async function testDbConnection(input: {
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 2000,
     statement_timeout: 5000,
+    query_timeout: 6000,
+    application_name: 'matedrive-test',
   })
   try {
     const res = await testPool.query('SELECT COUNT(*)::int AS car_count FROM cars')
@@ -197,14 +200,16 @@ export async function testDbConnection(input: {
 }
 
 /**
- * 统一的城市/县级归属提取 SQL（供足迹聚合与行程按城市筛选共用）：
- * - 剔除邮编（5-6位数字）、国家名（中国/中华人民共和国）与省级单位（*省/*自治区）
- * - 优先取合法的 a.city，其次从 display_name 由右向左匹配 市/州/盟/地区/自治县/县
- * - 避免海南省直辖县（如陵水黎族自治县）因含邮编而被错误归到"海南省"
+ * 统一的城市归属提取 SQL（供足迹聚合与行程按城市筛选共用）：
+ * - 剔除邮编（5-6位数字）、国家名（中国/中华人民共和国）、省级单位（*省/*自治区）与普通市辖区（*区）
+ * - 中文地址优先归并到地级市 / 自治州 / 盟 / 地区 / 特别行政区；仅当无地级市（如海南省直辖县）时兜底到自治县 / 县 / 旗
+ * - 严格过滤乡镇/街道/村/社区与无行政后缀的点位名，不再用自定义地理围栏名兜底；非中文地址保留原始城市名
  */
-export function normalizedCitySql(addrAlias: string, geoAlias?: string): string {
+export function normalizedCitySql(addrAlias: string, _geoAlias?: string): string {
+  void _geoAlias
   const a = addrAlias
-  const fallbackGeo = geoAlias ? `, NULLIF(BTRIM(${geoAlias}.name), '')` : ''
+  const subCountyPattern = '(乡镇|镇|乡|街道|村|社区|居委会|工业园|开发区|高新区|新区)$'
+  const cjkAdminPattern = '(市|州|盟|地区|自治县|县|旗|特别行政区)$'
   return `COALESCE(
     (
       SELECT part
@@ -216,21 +221,30 @@ export function normalizedCitySql(addrAlias: string, geoAlias?: string): string 
         AND part NOT IN ('中国', '中华人民共和国')
         AND part !~ '^\\d{5,6}$'
         AND part !~ '(省|自治区)$'
-        AND part ~ '(市|州|盟|地区|自治县|县)$'
-      ORDER BY CASE WHEN part ~ '(市|州|盟|地区)$' THEN 0 ELSE 1 END ASC, ord DESC
+        AND part !~ '${subCountyPattern}'
+        AND part ~ '${cjkAdminPattern}'
+      ORDER BY CASE
+        WHEN part ~ '(市|州|盟|地区|特别行政区)$' THEN 0
+        ELSE 1
+      END ASC, ord DESC
       LIMIT 1
     ),
     CASE
       WHEN NULLIF(BTRIM(${a}.city), '') IS NOT NULL
         AND BTRIM(${a}.city) !~ '(省|自治区)$'
         AND BTRIM(${a}.city) !~ '^\\d{5,6}$'
+        AND BTRIM(${a}.city) !~ '${subCountyPattern}'
         AND BTRIM(${a}.city) NOT IN ('中国', '中华人民共和国')
+        AND (BTRIM(${a}.city) !~ '[\\u4e00-\\u9fa5]' OR BTRIM(${a}.city) ~ '${cjkAdminPattern}')
       THEN BTRIM(${a}.city)
       ELSE NULL
     END,
     CASE
       WHEN NULLIF(BTRIM(${a}.county), '') IS NOT NULL
         AND BTRIM(${a}.county) !~ '(省|自治区)$'
+        AND BTRIM(${a}.county) !~ '^\\d{5,6}$'
+        AND BTRIM(${a}.county) !~ '${subCountyPattern}'
+        AND (BTRIM(${a}.county) !~ '[\\u4e00-\\u9fa5]' OR BTRIM(${a}.county) ~ '${cjkAdminPattern}')
       THEN BTRIM(${a}.county)
       ELSE NULL
     END,
@@ -238,9 +252,10 @@ export function normalizedCitySql(addrAlias: string, geoAlias?: string): string 
       WHEN NULLIF(BTRIM(${a}.state), '') IS NOT NULL
         AND BTRIM(${a}.state) !~ '(省|自治区)$'
         AND BTRIM(${a}.state) NOT IN ('中国', '中华人民共和国')
+        AND (BTRIM(${a}.state) !~ '[\\u4e00-\\u9fa5]' OR BTRIM(${a}.state) ~ '(市|特别行政区)$')
       THEN BTRIM(${a}.state)
       ELSE NULL
-    END${fallbackGeo}
+    END
   )`
 }
 
@@ -572,7 +587,24 @@ export async function getCachedTripScore(tripId: number): Promise<TripDrivingSco
   const client = await pool.connect()
   try {
     const result = await client.query(
-      'SELECT * FROM trip_driving_scores WHERE trip_id = $1',
+      `SELECT
+        id,
+        trip_id,
+        overall_score,
+        acceleration_score,
+        braking_score,
+        smoothness_score,
+        efficiency_score,
+        hard_accelerations,
+        hard_brakings,
+        rapid_speed_changes,
+        avg_speed_variation,
+        power_efficiency,
+        data_points,
+        created_at,
+        updated_at
+      FROM trip_driving_scores
+      WHERE trip_id = $1`,
       [tripId]
     );
     return result.rows[0] || null;
@@ -653,9 +685,34 @@ export async function getTrips(carId?: number): Promise<Trip[]> {
     params.push(carId);
   }
 
+  const driveCols = await getTableColumns('drives')
+
   const query = `
     WITH paged_drives AS (
-      SELECT d.*
+      SELECT
+        d.id,
+        d.start_date,
+        d.end_date,
+        d.start_address_id,
+        d.end_address_id,
+        ${colOrNull(driveCols, 'd', 'start_geofence_id', 'integer')},
+        ${colOrNull(driveCols, 'd', 'end_geofence_id', 'integer')},
+        d.start_position_id,
+        d.end_position_id,
+        d.start_km,
+        d.end_km,
+        d.distance,
+        d.duration_min,
+        ${colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'inside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_min', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_rated_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_rated_range_km', 'double precision')},
+        d.car_id
       FROM drives d
       WHERE d.end_date IS NOT NULL${filterSql}
       ORDER BY d.start_date DESC
@@ -779,7 +836,32 @@ export async function getTripsPaginated(
   const offsetIndex = filterParams.length + 2
   const dataQuery = `
     WITH paged_drives AS (
-      SELECT d.*
+      SELECT
+        d.id,
+        d.start_date,
+        d.end_date,
+        d.start_address_id,
+        d.end_address_id,
+        ${colOrNull(driveCols, 'd', 'start_geofence_id', 'integer')},
+        ${colOrNull(driveCols, 'd', 'end_geofence_id', 'integer')},
+        d.start_position_id,
+        d.end_position_id,
+        d.start_km,
+        d.end_km,
+        d.distance,
+        d.duration_min,
+        ${colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'inside_temp_avg', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_max', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'power_min', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_ideal_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'start_rated_range_km', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'end_rated_range_km', 'double precision')},
+        d.car_id,
+        ${colOrNull(driveCols, 'd', 'ascent', 'double precision')},
+        ${colOrNull(driveCols, 'd', 'descent', 'double precision')}
       FROM drives d${cityJoinSql}
       WHERE d.end_date IS NOT NULL${filterSql}
       ORDER BY ${orderBySql}
@@ -791,24 +873,24 @@ export async function getTripsPaginated(
       d.end_date,
       d.start_address_id,
       d.end_address_id,
-      ${colOrNull(driveCols, 'd', 'start_geofence_id', 'integer')},
-      ${colOrNull(driveCols, 'd', 'end_geofence_id', 'integer')},
+      d.start_geofence_id,
+      d.end_geofence_id,
       d.start_km,
       d.end_km,
       d.distance,
       d.duration_min,
-      ${colOrNull(driveCols, 'd', 'outside_temp_avg', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'inside_temp_avg', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'speed_max', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'power_max', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'power_min', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'start_ideal_range_km', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'end_ideal_range_km', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'start_rated_range_km', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'end_rated_range_km', 'double precision')},
+      d.outside_temp_avg,
+      d.inside_temp_avg,
+      d.speed_max,
+      d.power_max,
+      d.power_min,
+      d.start_ideal_range_km,
+      d.end_ideal_range_km,
+      d.start_rated_range_km,
+      d.end_rated_range_km,
       d.car_id,
-      ${colOrNull(driveCols, 'd', 'ascent', 'double precision')},
-      ${colOrNull(driveCols, 'd', 'descent', 'double precision')},
+      d.ascent,
+      d.descent,
       ${colOrNull(carCols, 'c', 'efficiency', 'double precision', 'car_efficiency')},
       s.overall_score,
       ${addressDisplaySql('start_address', 'start_geofence')} AS start_address,
@@ -1005,37 +1087,75 @@ export async function getTripById(id: number): Promise<Trip | null> {
   return value as Trip | null
 }
 
-// 获取行程的位置数据（用于绘制轨迹；已完成行程命中 24h 内存 LRU 缓存）
-export async function getTripPositions(tripId: number, immutable = false): Promise<Position[]> {
+const TRIP_POSITIONS_SQL_MAX_ROWS = 1000
+
+// 获取行程的位置数据（超过 1000 行时在 SQL 层等步长降采样并严格保留首尾点；已完成行程命中 24h 内存 LRU 缓存）
+export async function getTripPositions(
+  tripId: number,
+  immutable = false,
+  options?: { maxRows?: number; carId?: number | null }
+): Promise<Position[]> {
   // 构建时返回空数组
   if (process.env.SKIP_DB_CONNECTION === 'true') {
     return [];
   }
 
-  const cacheKey = `trip-pos:${tripId}`
+  const maxRows = Math.max(2, Math.floor(options?.maxRows ?? TRIP_POSITIONS_SQL_MAX_ROWS))
+  const carId = options?.carId ?? null
+  const cacheKey = `trip-pos-v2:${tripId}:${carId ?? 'any'}:${maxRows}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
     async () => {
       const posCols = await getTableColumns('positions')
+      const params: unknown[] = [tripId, maxRows]
+      let carFilterSql = ''
+      if (carId != null) {
+        params.push(carId)
+        carFilterSql = ` AND car_id = $${params.length}`
+      }
       const result = await pool.query(`
-      SELECT 
-        id, 
-        date, 
-        latitude, longitude,
-        ${colOrNull(posCols, null, 'speed', 'double precision')},
-        ${colOrNull(posCols, null, 'power', 'double precision')},
-        ${colOrNull(posCols, null, 'odometer', 'double precision')},
-        ${colOrNull(posCols, null, 'ideal_battery_range_km', 'double precision')},
-        ${colOrNull(posCols, null, 'battery_level', 'integer')},
-        ${colOrNull(posCols, null, 'outside_temp', 'double precision')},
-        ${colOrNull(posCols, null, 'inside_temp', 'double precision')},
-        ${colOrNull(posCols, null, 'elevation', 'double precision')},
+      WITH ordered AS (
+        SELECT
+          id,
+          date,
+          latitude,
+          longitude,
+          ${colOrNull(posCols, null, 'speed', 'double precision')},
+          ${colOrNull(posCols, null, 'power', 'double precision')},
+          ${colOrNull(posCols, null, 'odometer', 'double precision')},
+          ${colOrNull(posCols, null, 'ideal_battery_range_km', 'double precision')},
+          ${colOrNull(posCols, null, 'battery_level', 'integer')},
+          ${colOrNull(posCols, null, 'outside_temp', 'double precision')},
+          ${colOrNull(posCols, null, 'inside_temp', 'double precision')},
+          ${colOrNull(posCols, null, 'elevation', 'double precision')},
+          drive_id,
+          ROW_NUMBER() OVER (ORDER BY date ASC, id ASC) AS rn,
+          COUNT(*) OVER () AS total_rows
+        FROM positions
+        WHERE drive_id = $1${carFilterSql}
+      )
+      SELECT
+        id,
+        date,
+        latitude,
+        longitude,
+        speed,
+        power,
+        odometer,
+        ideal_battery_range_km,
+        battery_level,
+        outside_temp,
+        inside_temp,
+        elevation,
         drive_id
-      FROM positions 
-      WHERE drive_id = $1 
-      ORDER BY date ASC
-    `, [tripId])
+      FROM ordered
+      WHERE total_rows <= $2
+         OR rn = 1
+         OR rn = total_rows
+         OR ((rn - 1) % GREATEST(1, CEIL((total_rows - 1)::numeric / ($2 - 1))::bigint)) = 0
+      ORDER BY rn ASC
+    `, params)
 
       // 直接返回原始数据，保持字符串格式以维持精度
       return result.rows as Position[]
