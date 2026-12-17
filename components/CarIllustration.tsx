@@ -1,8 +1,9 @@
 'use client'
 
+import { useId } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { carAsset, carModelLabel, type CarModelId } from '@/lib/car-models'
-import { colorTitle, paintPalette } from '@/lib/tesla-image'
+import { colorTitle, getPaintFilterTables, paintPalette } from '@/lib/tesla-image'
 
 interface CarIllustrationProps {
   modelId: CarModelId
@@ -28,6 +29,10 @@ export default function CarIllustration({
   const localizedPaint = colorTitle(exteriorColor, t, { isHKRegion })
   // Cybertruck (mask === null) 跳过第 2、3 层，直接渲染不锈钢原色底图
   const shouldTint = Boolean(asset.mask)
+  // Safari/WebKit 对 filter: url(#...) 中的冒号敏感，清洗 useId() 生成安全唯一滤镜 ID
+  const rawId = useId()
+  const filterId = `md-paint-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const filterTables = shouldTint ? getPaintFilterTables(paint) : null
 
   const maskStyle: React.CSSProperties | undefined = asset.mask
     ? {
@@ -63,7 +68,42 @@ export default function CarIllustration({
         }`}
         style={{ isolation: 'isolate' }}
       >
-        {/* 第 1 层：去底透明基准 PNG */}
+        {/* 内联 SVG 滤镜定义（禁止使用 display:none，保持在渲染树中以确保 Safari/iOS PWA 生效） */}
+        {shouldTint && filterTables ? (
+          <svg
+            width="0"
+            height="0"
+            aria-hidden="true"
+            focusable="false"
+            className="pointer-events-none absolute h-0 w-0 overflow-hidden"
+          >
+            <defs>
+              <filter
+                id={filterId}
+                colorInterpolationFilters="sRGB"
+                x="0%"
+                y="0%"
+                width="100%"
+                height="100%"
+              >
+                <feColorMatrix
+                  type="matrix"
+                  values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0"
+                  result="lum"
+                />
+                <feGaussianBlur in="lum" stdDeviation="0.55" result="smooth" />
+                <feComponentTransfer in="smooth" result="painted">
+                  <feFuncR type="table" tableValues={filterTables.r} />
+                  <feFuncG type="table" tableValues={filterTables.g} />
+                  <feFuncB type="table" tableValues={filterTables.b} />
+                </feComponentTransfer>
+                <feComposite in="painted" in2="SourceAlpha" operator="in" />
+              </filter>
+            </defs>
+          </svg>
+        ) : null}
+
+        {/* 第 1 层：去底透明基准 PNG（完整保留车灯、轮毂、轮胎、玻璃天幕与车标） */}
         {/* eslint-disable-next-line @next/next/no-img-element -- 需与 CSS mask-image 像素级对齐叠色 */}
         <img
           src={asset.base}
@@ -72,28 +112,34 @@ export default function CarIllustration({
           className="block h-full w-full object-contain"
         />
 
-        {/* 第 2 层：三段垂直渐变漆面着色层（multiply） */}
+        {/* 第 2 层：3D 钣金曲面 65 阶金属清漆 LUT 映射层（受漆面 Alpha 遮罩裁切） */}
         {shouldTint ? (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
-            style={{
-              ...maskStyle,
-              background: `linear-gradient(180deg, ${paint.top} 0%, ${paint.mid} 50%, ${paint.bottom} 100%)`,
-              mixBlendMode: 'multiply',
-            }}
-          />
+            style={maskStyle}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- 应用 SVG LUT 滤镜的同源底图副本 */}
+            <img
+              src={asset.base}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="block h-full w-full object-contain"
+              style={{ filter: `url(#${filterId})` }}
+            />
+          </div>
         ) : null}
 
-        {/* 第 3 层：受遮罩裁切的斜向金属反光带（screen），打在引擎盖与车门腰线上做出金属漆质感 */}
-        {shouldTint && paint.specularOpacity > 0 ? (
+        {/* 第 3 层：棚拍柔光与地平线反射层（soft-light），塑造引擎盖天光与腰线金属光泽 */}
+        {shouldTint && paint.sheenOpacity > 0 ? (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
             style={{
               ...maskStyle,
-              background: `linear-gradient(155deg, rgba(255, 255, 255, 0) 0%, rgba(${paint.specularRgb || '225, 232, 245'}, ${paint.specularOpacity}) 38%, rgba(255, 255, 255, 0) 65%)`,
-              mixBlendMode: 'screen',
+              background: `radial-gradient(ellipse 68% 34% at 40% 34%, rgba(${paint.sheenRgb}, ${paint.sheenOpacity}) 0%, rgba(${paint.sheenRgb}, 0) 72%), linear-gradient(178deg, rgba(${paint.sheenRgb}, ${(paint.sheenOpacity * 0.95).toFixed(3)}) 0%, rgba(180, 190, 205, 0.04) 42%, rgba(10, 12, 16, 0.24) 70%, rgba(190, 198, 210, 0.09) 100%)`,
+              mixBlendMode: 'soft-light',
             }}
           />
         ) : null}

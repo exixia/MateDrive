@@ -13,7 +13,7 @@ import {
   triggerBlobDownload,
   waitForFontsReady,
 } from '@/lib/share-image'
-import { paintPalette } from '@/lib/tesla-image'
+import { getPaintCanvasLut256, paintPalette } from '@/lib/tesla-image'
 import { formatDuration } from '@/lib/utils'
 
 type PlacePrivacyMode = 'city' | 'hidden' | 'full'
@@ -183,47 +183,134 @@ async function renderTintedCarCanvas(
   // 第 1 层：去底透明基准 2D 车型图
   carCtx.drawImage(baseImg, 0, 0, widthPx, heightPx)
 
-  // 第 2 & 3 层：按车漆调色板在遮罩范围内叠色与金属高光（Cybertruck 无 mask 自动跳过）
+  // 第 2 & 3 层：3D 钣金亮度 256 阶金属清漆 LUT 像素映射 + soft-light 棚拍柔光反射（Cybertruck 无 mask 自动跳过）
   if (maskImg) {
     const paint = paintPalette(exteriorColor)
-    const tintCanvas = document.createElement('canvas')
-    tintCanvas.width = widthPx
-    tintCanvas.height = heightPx
-    const tintCtx = tintCanvas.getContext('2d')
-    if (tintCtx) {
-      const grad = tintCtx.createLinearGradient(0, 0, 0, heightPx)
-      grad.addColorStop(0, paint.top)
-      grad.addColorStop(0.5, paint.mid)
-      grad.addColorStop(1, paint.bottom)
-      tintCtx.fillStyle = grad
-      tintCtx.fillRect(0, 0, widthPx, heightPx)
-      tintCtx.globalCompositeOperation = 'destination-in'
-      tintCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
+    const lut = getPaintCanvasLut256(paint)
 
-      carCtx.save()
-      carCtx.globalCompositeOperation = 'multiply'
-      carCtx.drawImage(tintCanvas, 0, 0)
-      carCtx.restore()
+    const maskCanvas = document.createElement('canvas')
+    maskCanvas.width = widthPx
+    maskCanvas.height = heightPx
+    const maskCtx = maskCanvas.getContext('2d')
+
+    if (maskCtx) {
+      maskCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
+      const baseImageData = carCtx.getImageData(0, 0, widthPx, heightPx)
+      const maskData = maskCtx.getImageData(0, 0, widthPx, heightPx).data
+      const data = baseImageData.data
+      const pixelCount = widthPx * heightPx
+
+      // 预提取 Rec.709 感知亮度，随后做轻量 3×3 高斯加权柔化（跳过透明边缘避免暗边），对齐 DOM 0.55px 降噪
+      const rawLum = new Uint8Array(pixelCount)
+      for (let p = 0; p < pixelCount; p += 1) {
+        const idx = p * 4
+        if (data[idx + 3] > 0) {
+          rawLum[p] = Math.round(
+            0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2]
+          )
+        }
+      }
+
+      for (let y = 0; y < heightPx; y += 1) {
+        const rowOffset = y * widthPx
+        for (let x = 0; x < widthPx; x += 1) {
+          const p = rowOffset + x
+          const idx = p * 4
+          const maskAlpha = maskData[idx + 3]
+          if (maskAlpha === 0 || data[idx + 3] === 0) continue
+
+          // 3×3 轻量高斯核 [1,2,1; 2,4,2; 1,2,1] 仅对有效非透明邻域加权平滑
+          let lumSum = rawLum[p] * 4
+          let weightSum = 4
+          if (x > 0 && data[(p - 1) * 4 + 3] > 0) {
+            lumSum += rawLum[p - 1] * 2
+            weightSum += 2
+          }
+          if (x + 1 < widthPx && data[(p + 1) * 4 + 3] > 0) {
+            lumSum += rawLum[p + 1] * 2
+            weightSum += 2
+          }
+          if (y > 0) {
+            const up = p - widthPx
+            if (data[up * 4 + 3] > 0) {
+              lumSum += rawLum[up] * 2
+              weightSum += 2
+            }
+            if (x > 0 && data[(up - 1) * 4 + 3] > 0) {
+              lumSum += rawLum[up - 1]
+              weightSum += 1
+            }
+            if (x + 1 < widthPx && data[(up + 1) * 4 + 3] > 0) {
+              lumSum += rawLum[up + 1]
+              weightSum += 1
+            }
+          }
+          if (y + 1 < heightPx) {
+            const down = p + widthPx
+            if (data[down * 4 + 3] > 0) {
+              lumSum += rawLum[down] * 2
+              weightSum += 2
+            }
+            if (x > 0 && data[(down - 1) * 4 + 3] > 0) {
+              lumSum += rawLum[down - 1]
+              weightSum += 1
+            }
+            if (x + 1 < widthPx && data[(down + 1) * 4 + 3] > 0) {
+              lumSum += rawLum[down + 1]
+              weightSum += 1
+            }
+          }
+
+          const lum = Math.min(255, Math.max(0, Math.round(lumSum / weightSum)))
+          const lutIdx = lum * 3
+          const m = maskAlpha / 255
+          const invM = 1 - m
+          data[idx] = Math.round(data[idx] * invM + lut[lutIdx] * m)
+          data[idx + 1] = Math.round(data[idx + 1] * invM + lut[lutIdx + 1] * m)
+          data[idx + 2] = Math.round(data[idx + 2] * invM + lut[lutIdx + 2] * m)
+        }
+      }
+
+      carCtx.putImageData(baseImageData, 0, 0)
     }
 
-    if (paint.specularOpacity > 0) {
-      const specCanvas = document.createElement('canvas')
-      specCanvas.width = widthPx
-      specCanvas.height = heightPx
-      const specCtx = specCanvas.getContext('2d')
-      if (specCtx) {
-        const specGrad = specCtx.createLinearGradient(0, 0, widthPx * 0.85, heightPx)
-        specGrad.addColorStop(0.18, 'rgba(255,255,255,0)')
-        specGrad.addColorStop(0.45, `rgba(255,255,255,${paint.specularOpacity})`)
-        specGrad.addColorStop(0.72, 'rgba(255,255,255,0)')
-        specCtx.fillStyle = specGrad
-        specCtx.fillRect(0, 0, widthPx, heightPx)
-        specCtx.globalCompositeOperation = 'destination-in'
-        specCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
+    if (paint.sheenOpacity > 0) {
+      const sheenCanvas = document.createElement('canvas')
+      sheenCanvas.width = widthPx
+      sheenCanvas.height = heightPx
+      const sheenCtx = sheenCanvas.getContext('2d')
+      if (sheenCtx) {
+        // 垂直 178° 棚拍天光 → 腰线暗部地平线 → 下裙边地面反光渐变
+        const vGrad = sheenCtx.createLinearGradient(widthPx * 0.48, 0, widthPx * 0.52, heightPx)
+        vGrad.addColorStop(0, `rgba(${paint.sheenRgb}, ${(paint.sheenOpacity * 0.95).toFixed(3)})`)
+        vGrad.addColorStop(0.42, 'rgba(180, 190, 205, 0.04)')
+        vGrad.addColorStop(0.7, 'rgba(10, 12, 16, 0.24)')
+        vGrad.addColorStop(1, 'rgba(190, 198, 210, 0.09)')
+        sheenCtx.fillStyle = vGrad
+        sheenCtx.fillRect(0, 0, widthPx, heightPx)
+
+        // 引擎盖左前上方柔光箱椭圆高光（40%, 34%，半径 68% × 34%）
+        const cx = widthPx * 0.4
+        const cy = heightPx * 0.34
+        const rx = widthPx * 0.68
+        const ry = heightPx * 0.34
+        sheenCtx.save()
+        sheenCtx.translate(cx, cy)
+        sheenCtx.scale(1, ry / rx)
+        const rGrad = sheenCtx.createRadialGradient(0, 0, 0, 0, 0, rx)
+        rGrad.addColorStop(0, `rgba(${paint.sheenRgb}, ${paint.sheenOpacity})`)
+        rGrad.addColorStop(0.72, `rgba(${paint.sheenRgb}, 0)`)
+        rGrad.addColorStop(1, `rgba(${paint.sheenRgb}, 0)`)
+        sheenCtx.fillStyle = rGrad
+        sheenCtx.fillRect(-rx, -rx, rx * 2, rx * 2)
+        sheenCtx.restore()
+
+        sheenCtx.globalCompositeOperation = 'destination-in'
+        sheenCtx.drawImage(maskImg, 0, 0, widthPx, heightPx)
 
         carCtx.save()
-        carCtx.globalCompositeOperation = 'screen'
-        carCtx.drawImage(specCanvas, 0, 0)
+        carCtx.globalCompositeOperation = 'soft-light'
+        carCtx.drawImage(sheenCanvas, 0, 0)
         carCtx.restore()
       }
     }

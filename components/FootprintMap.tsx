@@ -634,7 +634,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
               onTouchStart={(event) => event.stopPropagation()}
               onTouchMove={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
-              className={`flex shrink-0 flex-col gap-1.5 px-6 ${
+              className={`flex shrink-0 flex-col gap-2 px-6 ${
                 sheetExpanded ? 'pb-2.5 hairline-b' : 'pb-2'
               }`}
             >
@@ -646,7 +646,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                   <button
                     type="button"
                     onClick={() => handleSelectProvince(null)}
-                    className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[12.5px] leading-4 transition-colors active:opacity-70 ${
+                    className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[14px] leading-5 transition-colors active:opacity-70 ${
                       effectiveProvince == null ? 'font-semibold ink-primary' : 'font-normal ink-muted'
                     }`}
                   >
@@ -654,7 +654,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                     {effectiveProvince == null ? (
                       <span
                         aria-hidden="true"
-                        className="absolute bottom-0 left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full"
+                        className="absolute bottom-0 left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full"
                         style={{ background: 'var(--accent-sky)' }}
                       />
                     ) : null}
@@ -666,7 +666,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                         key={prov.label}
                         type="button"
                         onClick={() => handleSelectProvince(prov.label)}
-                        className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[12.5px] leading-4 tabular-nums transition-colors active:opacity-70 ${
+                        className={`relative shrink-0 whitespace-nowrap pb-1.5 text-[14px] leading-5 tabular-nums transition-colors active:opacity-70 ${
                           isProvSel ? 'font-semibold ink-primary' : 'font-normal ink-muted'
                         }`}
                       >
@@ -674,7 +674,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                         {isProvSel ? (
                           <span
                             aria-hidden="true"
-                            className="absolute bottom-0 left-1/2 h-[2px] w-3.5 -translate-x-1/2 rounded-full"
+                            className="absolute bottom-0 left-1/2 h-[2px] w-4 -translate-x-1/2 rounded-full"
                             style={{ background: 'var(--accent-sky)' }}
                           />
                         ) : null}
@@ -688,7 +688,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                 {visibleCities.length > 0 ? (
                   <div
                     ref={cityStripRef}
-                    className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-3.5 overflow-x-auto"
+                    className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-4 overflow-x-auto"
                     style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
                   >
                     {visibleCities.map((city) => {
@@ -702,7 +702,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                           }}
                           type="button"
                           onClick={() => handleSelectCity(city.city)}
-                          className={`inline-flex shrink-0 items-baseline whitespace-nowrap text-[12px] leading-4 tabular-nums transition-colors active:opacity-70 ${
+                          className={`inline-flex shrink-0 items-baseline whitespace-nowrap text-[13.5px] leading-5 tabular-nums transition-colors active:opacity-70 ${
                             isSel ? 'font-semibold ink-primary' : 'font-normal ink-secondary'
                           }`}
                         >
@@ -716,7 +716,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                               />
                             ) : null}
                           </span>
-                          <span className="ml-1 pb-1.5 text-[11px] ink-muted">
+                          <span className="ml-1 pb-1.5 text-[12px] ink-muted">
                             {city.visit_count}
                           </span>
                         </button>
@@ -736,7 +736,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
                       if (!sortMenuOpen) updateSortMenuPos()
                       setSortMenuOpen((open) => !open)
                     }}
-                    className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2.5 pb-1.5 text-[12px] font-medium leading-4 ink-secondary transition-colors hover:ink-primary active:opacity-70"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2.5 pb-1.5 text-[13px] font-medium leading-5 ink-secondary transition-colors hover:ink-primary active:opacity-70"
                     style={{ borderColor: 'var(--hairline)' }}
                   >
                     <span>{activeSortLabel}</span>

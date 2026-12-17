@@ -100,7 +100,7 @@ flowchart TD
 ## 5. 本地车型资产与动态车漆着色
 
 - `public/cars/` 内置 8 款车型去底透明 PNG（`<id>.png`）及 7 张车身漆面 Alpha 遮罩（`<id>-mask.png`，排除车窗、车灯、轮毂与轮廓线；Cybertruck 保持不锈钢原色）。
-- 前端组件 `components/CarIllustration.tsx` 通过 `isolation: isolate` + `mask-image` + 三段金属漆渐变（`mix-blend-mode: multiply`）+ 受遮罩裁切的斜向金属高光层（`mix-blend-mode: screen`）还原官方色泽，并由纯 CSS 驱动深色主题棚拍背光与地面投影，避免 SSR/CSR 水合闪烁。
+- 前端组件 `components/CarIllustration.tsx` 采用三层合成渲染全系 14 款官方金属/珠光车漆（`isolation: isolate` 防混合穿透，Cybertruck 无遮罩跳过第 2、3 层直出原图）：第 1 层为去底透明车辆 PNG；第 2 层在 `mask-image` 裁切容器内对底图副本施加内联 SVG 滤镜（`sRGB` 下 `feColorMatrix` Rec.709 感知亮度提取 → `0.55px` 微高斯降噪 → 65 阶 `feComponentTransfer` 金属清漆 LUT 映射 → `feComposite` 锁定原始 Alpha）；第 3 层叠加受遮罩裁切的 `mix-blend-mode: soft-light` 棚拍柔光箱与垂直地平线反射渐变。年度回顾海报（`components/RecapShareModal.tsx`）同步使用 `getPaintCanvasLut256` 256 阶像素级 LUT 与 `soft-light` 渐变，保证 iOS Safari 与桌面端导出质感 1:1 一致；深色主题棚拍背光与地面投影仍由纯 CSS 驱动，避免 SSR/CSR 水合闪烁。
 
 ## 6. 数据库表与零侵入边界
 

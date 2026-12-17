@@ -8,10 +8,16 @@ export interface PaintPalette {
   mid: string
   /** 下部暗面色（100%） */
   bottom: string
-  /** 金属斜向反光层（mix-blend-mode: screen）强度 */
+  /** 兼容保留：金属反光强度 */
   specularOpacity: number
-  /** 金属反光高光 RGB（默认冷白 225, 232, 245；星光金等暖漆使用暖白） */
+  /** 兼容保留：金属反光高光 RGB（默认冷白 225, 232, 245；星光金等暖漆使用暖白） */
   specularRgb?: string
+  /** 3D 钣金亮度 8 锚点映射表（[0..1 Rec.709 感知亮度, #RRGGBB]） */
+  stops: ReadonlyArray<readonly [number, string]>
+  /** 棚拍柔光与地平线反射层（mix-blend-mode: soft-light）强度 */
+  sheenOpacity: number
+  /** 棚拍柔光高光 RGB */
+  sheenRgb: string
   /** 是否属于深色车漆：深色主题下增加柔和背光与轮廓分离 */
   isDarkPaint: boolean
 }
@@ -21,144 +27,396 @@ const PAINT_MAP: Record<string, PaintPalette> = {
   StealthGrey: {
     key: 'StealthGrey',
     name: '星空灰',
-    swatch: '#444954',
+    swatch: '#434853',
     top: '#6E7482',
-    mid: '#444954',
-    bottom: '#252830',
-    specularOpacity: 0.28,
+    mid: '#434853',
+    bottom: '#21242B',
+    specularOpacity: 0.2,
+    sheenOpacity: 0.2,
+    sheenRgb: '240, 245, 252',
     isDarkPaint: true,
+    stops: [
+      [0.0, '#090A0D'],
+      [0.4, '#14161B'],
+      [0.68, '#21242B'],
+      [0.79, '#2F333C'],
+      [0.87, '#434853'],
+      [0.93, '#5E6573'],
+      [0.97, '#808896'],
+      [1.0, '#A5AEBC'],
+    ],
   },
   MidnightSilver: {
     key: 'MidnightSilver',
     name: '冷光银',
-    swatch: '#5E6570',
-    top: '#7D8490',
-    mid: '#5B626D',
-    bottom: '#393F48',
-    specularOpacity: 0.26,
+    swatch: '#5A6372',
+    top: '#788293',
+    mid: '#5A6372',
+    bottom: '#2F3540',
+    specularOpacity: 0.22,
+    sheenOpacity: 0.22,
+    sheenRgb: '240, 245, 252',
     isDarkPaint: true,
+    stops: [
+      [0.0, '#0E1014'],
+      [0.4, '#1D2128'],
+      [0.68, '#2F3540'],
+      [0.79, '#434A57'],
+      [0.87, '#5A6372'],
+      [0.93, '#788293'],
+      [0.97, '#9AA4B5'],
+      [1.0, '#C0C9D8'],
+    ],
   },
   Quicksilver: {
     key: 'Quicksilver',
     name: '快银',
-    swatch: '#949CA6',
-    top: '#C4CBD4',
-    mid: '#949CA6',
-    bottom: '#636A73',
-    specularOpacity: 0.34,
-    isDarkPaint: false,
-  },
-  GlacierBlue: {
-    key: 'GlacierBlue',
-    name: '冰河蓝',
-    swatch: '#7396B2',
-    top: '#9EC0D9',
-    mid: '#7396B2',
-    bottom: '#4E6D87',
+    swatch: '#949CA8',
+    top: '#D2DAE5',
+    mid: '#87909E',
+    bottom: '#464D58',
     specularOpacity: 0.28,
+    sheenOpacity: 0.28,
+    sheenRgb: '245, 250, 255',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#14171C'],
+      [0.4, '#282D35'],
+      [0.68, '#464D58'],
+      [0.79, '#646C79'],
+      [0.87, '#87909E'],
+      [0.93, '#AEB7C4'],
+      [0.97, '#D2DAE5'],
+      [1.0, '#F3F7FC'],
+    ],
+  },
+  SilverMetallic: {
+    key: 'SilverMetallic',
+    name: '经典银',
+    swatch: '#A6AEBA',
+    top: '#DCE2EA',
+    mid: '#9CA4B0',
+    bottom: '#5E6570',
+    specularOpacity: 0.22,
+    sheenOpacity: 0.22,
+    sheenRgb: '245, 248, 255',
+    isDarkPaint: false,
+    stops: [
+      [0.0, '#1A1D22'],
+      [0.4, '#363B43'],
+      [0.68, '#5E6570'],
+      [0.79, '#7C8490'],
+      [0.87, '#9CA4B0'],
+      [0.93, '#BDC5D0'],
+      [0.97, '#DCE2EA'],
+      [1.0, '#F6F8FB'],
+    ],
   },
   StarlightGold: {
     key: 'StarlightGold',
     name: '星光金',
-    swatch: '#B6B4B0',
-    top: '#E6E5E2',
-    mid: '#B6B4B0',
-    bottom: '#66635E',
-    specularOpacity: 0.4,
-    specularRgb: '255, 255, 255',
+    swatch: '#B5B0A6',
+    top: '#E3DFD8',
+    mid: '#A49E95',
+    bottom: '#5C5852',
+    specularOpacity: 0.25,
+    specularRgb: '255, 252, 246',
+    sheenOpacity: 0.25,
+    sheenRgb: '255, 252, 246',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#191816'],
+      [0.4, '#363430'],
+      [0.68, '#5C5852'],
+      [0.79, '#7E7971'],
+      [0.87, '#A49E95'],
+      [0.93, '#C7C2B9'],
+      [0.97, '#E3DFD8'],
+      [1.0, '#FCFBF8'],
+    ],
   },
   PearlWhite: {
     key: 'PearlWhite',
     name: '珍珠白',
     swatch: '#F3F5F8',
     top: '#FFFFFF',
-    mid: '#F5F7FA',
-    bottom: '#E5EAF0',
-    specularOpacity: 0.14,
+    mid: '#EDF0F5',
+    bottom: '#BEC5D0',
+    specularOpacity: 0.12,
+    sheenOpacity: 0.12,
+    sheenRgb: '255, 255, 255',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#22262E'],
+      [0.4, '#5E6572'],
+      [0.68, '#9DA5B2'],
+      [0.79, '#BEC5D0'],
+      [0.87, '#DAE0E8'],
+      [0.93, '#EDF0F5'],
+      [0.97, '#F7F9FC'],
+      [1.0, '#FFFFFF'],
+    ],
   },
   SolidBlack: {
     key: 'SolidBlack',
     name: '纯黑',
-    swatch: '#26292F',
-    top: '#444852',
-    mid: '#292C33',
-    bottom: '#16181C',
-    specularOpacity: 0.26,
+    swatch: '#1C1E24',
+    top: '#343841',
+    mid: '#20232A',
+    bottom: '#0E1014',
+    specularOpacity: 0.2,
+    sheenOpacity: 0.2,
+    sheenRgb: '240, 244, 250',
     isDarkPaint: true,
+    stops: [
+      [0.0, '#030405'],
+      [0.4, '#08090C'],
+      [0.68, '#0E1014'],
+      [0.79, '#15171C'],
+      [0.87, '#20232A'],
+      [0.93, '#343841'],
+      [0.97, '#575C66'],
+      [1.0, '#848A94'],
+    ],
   },
   DiamondBlack: {
     key: 'DiamondBlack',
     name: '星钻黑',
-    swatch: '#23262C',
-    top: '#484D58',
-    mid: '#262930',
-    bottom: '#14161A',
-    specularOpacity: 0.32,
+    swatch: '#20232A',
+    top: '#3E4451',
+    mid: '#262A33',
+    bottom: '#111318',
+    specularOpacity: 0.24,
+    sheenOpacity: 0.24,
+    sheenRgb: '238, 244, 252',
     isDarkPaint: true,
+    stops: [
+      [0.0, '#040507'],
+      [0.4, '#0A0B0E'],
+      [0.68, '#111318'],
+      [0.79, '#191C23'],
+      [0.87, '#262A33'],
+      [0.93, '#3E4451'],
+      [0.97, '#646C7B'],
+      [1.0, '#929BA8'],
+    ],
+  },
+  GlacierBlue: {
+    key: 'GlacierBlue',
+    name: '冰河蓝',
+    swatch: '#6A8FA9',
+    top: '#ACCBE2',
+    mid: '#6287A4',
+    bottom: '#2F485C',
+    specularOpacity: 0.24,
+    sheenOpacity: 0.24,
+    sheenRgb: '235, 246, 255',
+    isDarkPaint: false,
+    stops: [
+      [0.0, '#0C141C'],
+      [0.4, '#1B2B38'],
+      [0.68, '#2F485C'],
+      [0.79, '#456680'],
+      [0.87, '#6287A4'],
+      [0.93, '#83A8C4'],
+      [0.97, '#ACCBE2'],
+      [1.0, '#DCECF8'],
+    ],
   },
   DeepBlue: {
     key: 'DeepBlue',
     name: '深海蓝',
-    swatch: '#254275',
-    top: '#3B5E99',
-    mid: '#264376',
-    bottom: '#16284A',
-    specularOpacity: 0.28,
+    swatch: '#254882',
+    top: '#6B92CF',
+    mid: '#284C8A',
+    bottom: '#13264A',
+    specularOpacity: 0.24,
+    sheenOpacity: 0.24,
+    sheenRgb: '225, 238, 255',
     isDarkPaint: true,
+    stops: [
+      [0.0, '#050A14'],
+      [0.4, '#0B162B'],
+      [0.68, '#13264A'],
+      [0.79, '#1C3769'],
+      [0.87, '#284C8A'],
+      [0.93, '#3E68AD'],
+      [0.97, '#6B92CF'],
+      [1.0, '#A8C3EC'],
+    ],
   },
   UltraRed: {
     key: 'UltraRed',
     name: '烈焰红',
-    swatch: '#9D1F28',
-    top: '#C4323B',
-    mid: '#9B1E26',
-    bottom: '#671218',
-    specularOpacity: 0.28,
+    swatch: '#9B1B26',
+    top: '#E35B65',
+    mid: '#9B1B26',
+    bottom: '#4F0D14',
+    specularOpacity: 0.24,
+    sheenOpacity: 0.24,
+    sheenRgb: '255, 234, 236',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#120305'],
+      [0.4, '#2B070B'],
+      [0.68, '#4F0D14'],
+      [0.79, '#73131C'],
+      [0.87, '#9B1B26'],
+      [0.93, '#C42B37'],
+      [0.97, '#E35B65'],
+      [1.0, '#F59CA3'],
+    ],
   },
   RedMultiCoat: {
     key: 'RedMultiCoat',
     name: '中国红',
-    swatch: '#B8252E',
-    top: '#D93B44',
-    mid: '#B6242C',
-    bottom: '#80171E',
-    specularOpacity: 0.25,
+    swatch: '#B5232D',
+    top: '#EC6770',
+    mid: '#B5232D',
+    bottom: '#631118',
+    specularOpacity: 0.22,
+    sheenOpacity: 0.22,
+    sheenRgb: '255, 236, 236',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#170406'],
+      [0.4, '#36090D'],
+      [0.68, '#631118'],
+      [0.79, '#8C1922'],
+      [0.87, '#B5232D'],
+      [0.93, '#D93A44'],
+      [0.97, '#EC6770'],
+      [1.0, '#F6B8BD'],
+    ],
   },
   MidnightCherryRed: {
     key: 'MidnightCherryRed',
     name: '午夜樱桃红',
-    swatch: '#621926',
-    top: '#852838',
-    mid: '#611825',
-    bottom: '#3B0D15',
-    specularOpacity: 0.28,
+    swatch: '#611828',
+    top: '#B8556B',
+    mid: '#66182A',
+    bottom: '#300A13',
+    specularOpacity: 0.24,
+    sheenOpacity: 0.24,
+    sheenRgb: '255, 230, 238',
     isDarkPaint: true,
-  },
-  SilverMetallic: {
-    key: 'SilverMetallic',
-    name: '经典银',
-    swatch: '#A8B0BA',
-    top: '#CFD5DC',
-    mid: '#A8B0BA',
-    bottom: '#7E8690',
-    specularOpacity: 0.26,
-    isDarkPaint: false,
+    stops: [
+      [0.0, '#0A0204'],
+      [0.4, '#1A050A'],
+      [0.68, '#300A13'],
+      [0.79, '#4A101D'],
+      [0.87, '#66182A'],
+      [0.93, '#8C283E'],
+      [0.97, '#B8556B'],
+      [1.0, '#E094A4'],
+    ],
   },
   StainlessSteel: {
     key: 'StainlessSteel',
     name: '不锈钢原色',
     swatch: '#B7BFC9',
-    top: '#FFFFFF',
-    mid: '#FFFFFF',
-    bottom: '#FFFFFF',
+    top: '#E0E5EC',
+    mid: '#A6AEB8',
+    bottom: '#69707A',
     specularOpacity: 0,
+    sheenOpacity: 0.18,
+    sheenRgb: '245, 248, 252',
     isDarkPaint: false,
+    stops: [
+      [0.0, '#1C1F24'],
+      [0.4, '#3D424A'],
+      [0.68, '#69707A'],
+      [0.79, '#878F99'],
+      [0.87, '#A6AEB8'],
+      [0.93, '#C5CCD5'],
+      [0.97, '#E0E5EC'],
+      [1.0, '#F5F7FA'],
+    ],
   },
+}
+
+interface PaintFilterTables {
+  r: string
+  g: string
+  b: string
+}
+
+const paintFilterTableCache = new Map<string, PaintFilterTables>()
+const paintCanvasLutCache = new Map<string, Uint8ClampedArray>()
+
+function parseHexRgb(hex: string): readonly [number, number, number] {
+  const cleaned = hex.replace('#', '').trim()
+  const num = parseInt(cleaned, 16)
+  if (!Number.isFinite(num)) return [128, 128, 128]
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255]
+}
+
+function samplePaintStopsRgb(
+  stops: ReadonlyArray<readonly [number, string]>,
+  lum: number
+): readonly [number, number, number] {
+  if (stops.length === 0) return [128, 128, 128]
+  const clamped = Math.max(0, Math.min(1, lum))
+  if (clamped <= stops[0][0]) return parseHexRgb(stops[0][1])
+  const last = stops[stops.length - 1]
+  if (clamped >= last[0]) return parseHexRgb(last[1])
+
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const [p0, c0] = stops[i]
+    const [p1, c1] = stops[i + 1]
+    if (clamped >= p0 && clamped <= p1) {
+      const span = p1 - p0
+      const t = span > 0 ? (clamped - p0) / span : 0
+      const [r0, g0, b0] = parseHexRgb(c0)
+      const [r1, g1, b1] = parseHexRgb(c1)
+      return [r0 + (r1 - r0) * t, g0 + (g1 - g0) * t, b0 + (b1 - b0) * t]
+    }
+  }
+  return parseHexRgb(last[1])
+}
+
+/**
+ * 为 SVG `<feComponentTransfer>` 生成 65 阶（i / 64）金属清漆 LUT tableValues（按车漆 key 缓存）。
+ */
+export function getPaintFilterTables(paint: PaintPalette): PaintFilterTables {
+  const cached = paintFilterTableCache.get(paint.key)
+  if (cached) return cached
+
+  const steps = 64
+  const rVals: string[] = []
+  const gVals: string[] = []
+  const bVals: string[] = []
+  for (let i = 0; i <= steps; i += 1) {
+    const [r, g, b] = samplePaintStopsRgb(paint.stops, i / steps)
+    rVals.push((r / 255).toFixed(4))
+    gVals.push((g / 255).toFixed(4))
+    bVals.push((b / 255).toFixed(4))
+  }
+  const tables: PaintFilterTables = {
+    r: rVals.join(' '),
+    g: gVals.join(' '),
+    b: bVals.join(' '),
+  }
+  paintFilterTableCache.set(paint.key, tables)
+  return tables
+}
+
+/**
+ * 为 Canvas 2D 海报导出生成 256 阶（256 * 3）RGB 查找表（不依赖 iOS Safari 不支持的 ctx.filter）。
+ */
+export function getPaintCanvasLut256(paint: PaintPalette): Uint8ClampedArray {
+  const cached = paintCanvasLutCache.get(paint.key)
+  if (cached) return cached
+
+  const lut = new Uint8ClampedArray(256 * 3)
+  for (let i = 0; i < 256; i += 1) {
+    const [r, g, b] = samplePaintStopsRgb(paint.stops, i / 255)
+    lut[i * 3] = Math.round(r)
+    lut[i * 3 + 1] = Math.round(g)
+    lut[i * 3 + 2] = Math.round(b)
+  }
+  paintCanvasLutCache.set(paint.key, lut)
+  return lut
 }
 
 /**
