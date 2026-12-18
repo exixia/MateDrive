@@ -638,16 +638,34 @@ function SetupWizardInner() {
                   type="button"
                   disabled={testing || saving}
                   onClick={handleTestDb}
-                  className="btn-secondary flex h-[46px] flex-1 items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-70"
+                  className="btn-secondary inline-grid h-[46px] flex-1 place-items-center rounded-full px-3 text-[14px] font-medium transition-opacity duration-150 active:opacity-70"
                 >
-                  {testing ? t('setup.testing') : t('setup.testBtn')}
+                  <span className={`col-start-1 row-start-1 whitespace-nowrap ${testing ? 'invisible' : ''}`}>
+                    {t('setup.testBtn')}
+                  </span>
+                  <span
+                    aria-hidden={!testing}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${testing ? '' : 'invisible'}`}
+                  >
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                    <span>{t('setup.testing')}</span>
+                  </span>
                 </button>
                 <button
                   type="submit"
                   disabled={saving || testing}
-                  className="btn-primary flex h-[46px] flex-[1.3] items-center justify-center rounded-full text-[14px] font-medium transition-opacity active:opacity-80"
+                  className="btn-primary inline-grid h-[46px] flex-[1.3] place-items-center rounded-full px-3 text-[14px] font-medium transition-opacity duration-150 active:opacity-80"
                 >
-                  {saving ? t('common.saving') : t('setup.saveEnter')}
+                  <span className={`col-start-1 row-start-1 whitespace-nowrap ${saving ? 'invisible' : ''}`}>
+                    {t('setup.saveEnter')}
+                  </span>
+                  <span
+                    aria-hidden={!saving}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${saving ? '' : 'invisible'}`}
+                  >
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                    <span>{t('common.saving')}</span>
+                  </span>
                 </button>
               </div>
 

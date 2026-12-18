@@ -72,8 +72,8 @@ export default function AnalyticsPage() {
 
   const summary = data?.summary
   const buckets = data?.tempBuckets ?? [
-    { id: 'lt_m10', label: '<-10°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
-    { id: 'm10_0', label: '-10~0°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
+    { id: 'lt_m10', label: '<\u221210°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
+    { id: 'm10_0', label: '\u221210~0°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
     { id: '0_10', label: '0~10°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
     { id: '10_20', label: '10~20°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },
     { id: '20_30', label: '20~30°', trips: 0, avgWhPerKm: null, rangeEfficiencyPct: null },

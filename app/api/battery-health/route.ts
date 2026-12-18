@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   if (isDemoRequest(request)) {
     const carId = resolveDemoCarId(new URL(request.url).searchParams.get('carId'))
     return NextResponse.json(getDemoBatteryHealth(carId), {
-      headers: { 'X-MateDrive-Demo': '1' },
+      headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
     })
   }
   try {

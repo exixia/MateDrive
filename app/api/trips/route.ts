@@ -52,7 +52,7 @@ export async function GET(request: Request) {
           resolveDemoLocaleFromRequest(request)
         ),
         {
-        headers: { 'X-MateDrive-Demo': '1' },
+        headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
       })
     }
     const forceRefresh = shouldBypassCache(request)

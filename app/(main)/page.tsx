@@ -67,6 +67,7 @@ export default function HomePage() {
   const { cars, car, carId, loading: carsLoading, selectCar, refreshCars } = useSelectedCar()
   const { toggleTheme } = useTheme()
   const {
+    locale,
     t,
     isHKRegion,
     distanceUnit,
@@ -90,17 +91,17 @@ export default function HomePage() {
   const refreshAbortRef = useRef<AbortController | null>(null)
   const lastStatusSyncAtRef = useRef<number>(0)
 
-  const persistedSnapshot = useMemo(() => readStatusSnapshot(carId), [carId])
+  const persistedSnapshot = useMemo(() => readStatusSnapshot(carId, locale), [carId, locale])
   const handleStatusSuccess = useCallback(
     (fresh: VehicleStatus) => {
-      writeStatusSnapshot(carId, fresh)
+      writeStatusSnapshot(carId, fresh, locale)
       lastStatusSyncAtRef.current = Date.now()
       setBackgroundSyncFailed(false)
     },
-    [carId]
+    [carId, locale]
   )
 
-  const statusKey = carId != null ? `status:${carId}` : null
+  const statusKey = carId != null ? `status:${locale}:${carId}` : null
   const statusUrl = carId != null ? `/api/status?carId=${carId}` : null
   const {
     data: status,
@@ -176,7 +177,7 @@ export default function HomePage() {
         }
         const fresh = (await response.json()) as VehicleStatus
         if (!disposed && !nextController.signal.aborted) {
-          writeStatusSnapshot(carId, fresh)
+          writeStatusSnapshot(carId, fresh, locale)
           lastStatusSyncAtRef.current = Date.now()
           setStatusData(fresh)
           setBackgroundSyncFailed(false)
@@ -216,7 +217,7 @@ export default function HomePage() {
       controller?.abort()
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [carId, isActiveTelemetryState, refreshCars, setStatusData])
+  }, [carId, isActiveTelemetryState, locale, refreshCars, setStatusData])
 
   const versionInfo = useVersionCheck()
   const dismissedVersion = useSyncExternalStore(
@@ -287,7 +288,7 @@ export default function HomePage() {
       if (!response.ok) throw new Error('同步失败')
       const data = (await response.json()) as VehicleStatus
       if (controller.signal.aborted) return
-      writeStatusSnapshot(carId, data)
+      writeStatusSnapshot(carId, data, locale)
       lastStatusSyncAtRef.current = Date.now()
       setStatusData(data)
       setBackgroundSyncFailed(false)
@@ -527,14 +528,25 @@ export default function HomePage() {
             </div>
             <Link
               href="/charges?tab=health"
-              className="mt-1.5 inline-flex items-center gap-0.5 text-[13px] tabular-nums ink-muted active:opacity-60"
+              className="mt-1.5 inline-flex items-center gap-1 text-[13px] leading-none tabular-nums ink-muted transition-opacity duration-150 active:opacity-60"
             >
               <span>
                 {status?.batteryHealthPct != null
                   ? t('home.rangeAndHealth', { pct: status.batteryHealthPct.toFixed(1) })
                   : t('home.rangeAndHealthFallback')}
               </span>
-              <span aria-hidden="true">›</span>
+              <svg
+                className="h-3 w-3 shrink-0 opacity-70"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4.5 2.5 8 6l-3.5 3.5" />
+              </svg>
             </Link>
           </div>
         </div>
@@ -595,7 +607,18 @@ export default function HomePage() {
                   })}
                   {lowTire.count > 1 ? t('home.lowTireMulti', { count: lowTire.count }) : ''}
                 </span>
-                <span aria-hidden="true">{tireStripOpen ? '▴' : '›'}</span>
+                <svg
+                  className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-150 ${tireStripOpen ? '-rotate-90' : ''}`}
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" />
+                </svg>
               </button>
 
               {tireStripOpen ? (

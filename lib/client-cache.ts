@@ -10,6 +10,11 @@ interface SwrEntry<T> {
 
 const MAX_CLIENT_ENTRIES = 80
 const swrStore = new Map<string, SwrEntry<unknown>>()
+let cacheEpoch = 0
+
+export function getClientCacheEpoch(): number {
+  return cacheEpoch
+}
 
 export function getClientCache<T>(key: string): { data: T; ageMs: number } | null {
   const entry = swrStore.get(key)
@@ -25,7 +30,8 @@ export function invalidateClientCachePrefix(prefix: string): void {
   }
 }
 
-export function setClientCache<T>(key: string, data: T): void {
+export function setClientCache<T>(key: string, data: T, expectedEpoch?: number): void {
+  if (expectedEpoch !== undefined && expectedEpoch !== cacheEpoch) return
   if (swrStore.has(key)) swrStore.delete(key)
   swrStore.set(key, { data, updatedAt: Date.now() })
   while (swrStore.size > MAX_CLIENT_ENTRIES) {
@@ -62,6 +68,7 @@ export async function fetchSharedVehicles<T>(options?: {
   if (!force && vehiclesState.inflight) {
     return vehiclesState.inflight as Promise<T[]>
   }
+  const reqEpoch = cacheEpoch
   const controller = new AbortController()
   const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null
   const promise = fetch(withBasePath('/api/vehicles'), {
@@ -74,8 +81,10 @@ export async function fetchSharedVehicles<T>(options?: {
     })
     .then((data: unknown) => {
       const list = Array.isArray(data) ? data : []
-      vehiclesState.data = list
-      vehiclesState.expiresAt = Date.now() + VEHICLES_CLIENT_TTL_MS
+      if (reqEpoch === cacheEpoch) {
+        vehiclesState.data = list
+        vehiclesState.expiresAt = Date.now() + VEHICLES_CLIENT_TTL_MS
+      }
       return list as T[]
     })
     .finally(() => {
@@ -89,6 +98,7 @@ export async function fetchSharedVehicles<T>(options?: {
 }
 
 export function clearClientCaches(): void {
+  cacheEpoch += 1
   swrStore.clear()
   vehiclesState.data = null
   vehiclesState.expiresAt = 0

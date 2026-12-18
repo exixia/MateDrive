@@ -70,6 +70,7 @@ function computeTripWhPerKm(trip: Trip): number | null {
 
 export default function FootprintMap({ selectedCarId, preset = 'month', from = '', to = '' }: FootprintMapProps) {
   const {
+    locale,
     t,
     tPlural,
     formatDistanceWithUnit,
@@ -156,7 +157,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     }
   }, [sortMenuOpen, updateSortMenuPos])
 
-  const fpKey = `footprint-v7:${scopeKey}`
+  const fpKey = `footprint-v7:${locale}:${scopeKey}`
   const cachedFp = getClientCache<FootprintPayload>(fpKey)?.data
   const [fpState, setFpState] = useState<{ key: string; data: FootprintPayload; error: string | null }>(() => ({
     key: fpKey,
@@ -164,7 +165,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     error: null,
   }))
 
-  const tripsKey = `fp-trips-v3:${scopeKey}|${selectedCity ?? ''}|${sortOrder}`
+  const tripsKey = `fp-trips-v3:${locale}:${scopeKey}|${selectedCity ?? ''}|${sortOrder}`
   const cachedTrips = getClientCache<{ trips: Trip[]; hasMore: boolean; total: number }>(tripsKey)?.data
   const [tripsState, setTripsState] = useState<{
     key: string
@@ -194,7 +195,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     if (to) url.searchParams.set('to', to)
     url.searchParams.set('carId', String(selectedCarId))
 
-    fetch(url.toString(), { signal: controller.signal })
+    fetch(url.toString(), { cache: 'no-store', signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error('获取足迹数据失败')
         return response.json()
@@ -241,7 +242,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     url.searchParams.set('page', String(page))
     url.searchParams.set('limit', '20')
 
-    fetch(url.toString(), { signal: controller.signal })
+    fetch(url.toString(), { cache: 'no-store', signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
       .then((data: PaginatedTrips | null) => {
         if (cancelled || !data) return
@@ -558,6 +559,7 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
               : 'translateY(calc(74dvh - max(36dvh, 260px)))',
             willChange: 'transform',
             background: 'var(--sheet-bg)',
+            boxShadow: 'var(--sheet-highlight)',
             backdropFilter: 'blur(20px)',
             WebkitBackdropFilter: 'blur(20px)',
             transitionDuration: 'var(--dur-sheet)',

@@ -10,7 +10,10 @@ import { getJsonSetting } from '@/lib/settings'
 export async function GET(request: Request) {
   if (isDemoRequest(request)) {
     return NextResponse.json(getDemoCars(resolveDemoLocaleFromRequest(request)), {
-      headers: { 'X-MateDrive-Demo': '1' },
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-MateDrive-Demo': '1',
+      },
     })
   }
   try {

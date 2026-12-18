@@ -8,6 +8,7 @@ const STATUS_SNAPSHOT_PREFIX = 'matedrive_status_snapshot_v1:'
 interface StoredSnapshot<T> {
   data: T
   savedAt: number
+  locale?: string
 }
 
 export function readVehiclesSnapshot<T>(): T[] | null {
@@ -33,23 +34,32 @@ export function writeVehiclesSnapshot<T>(cars: T[]): void {
   }
 }
 
-export function readStatusSnapshot(carId: number | null): VehicleStatus | null {
+export function readStatusSnapshot(carId: number | null, locale?: string): VehicleStatus | null {
   if (typeof window === 'undefined' || carId == null) return null
   try {
     const raw = window.localStorage.getItem(`${STATUS_SNAPSHOT_PREFIX}${carId}`)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredSnapshot<VehicleStatus>
     if (!parsed || !parsed.data || typeof parsed.data !== 'object') return null
+    if (locale && parsed.locale && parsed.locale !== locale) return null
     return parsed.data
   } catch {
     return null
   }
 }
 
-export function writeStatusSnapshot(carId: number | null, status: VehicleStatus): void {
+export function writeStatusSnapshot(
+  carId: number | null,
+  status: VehicleStatus,
+  locale?: string
+): void {
   if (typeof window === 'undefined' || carId == null) return
   try {
-    const payload: StoredSnapshot<VehicleStatus> = { data: status, savedAt: Date.now() }
+    const payload: StoredSnapshot<VehicleStatus> = {
+      data: status,
+      savedAt: Date.now(),
+      ...(locale ? { locale } : {}),
+    }
     window.localStorage.setItem(`${STATUS_SNAPSHOT_PREFIX}${carId}`, JSON.stringify(payload))
   } catch {
     // 忽略无痕模式或配额限制

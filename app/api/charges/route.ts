@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       getDemoCharges(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request)),
       {
-      headers: { 'X-MateDrive-Demo': '1' },
+      headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
     })
   }
   try {

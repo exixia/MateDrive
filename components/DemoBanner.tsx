@@ -48,20 +48,21 @@ export default function DemoBanner() {
   if (!demoState.active) return null
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-2.5 z-40 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[max(6px,env(safe-area-inset-top))] z-40 flex justify-center px-4">
       <div
         role="status"
-        className="pointer-events-auto inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[13px] font-medium"
+        className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-tight tracking-[0.01em]"
         style={{
           background: 'var(--dock-bg)',
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          color: 'var(--ink-secondary)',
-          boxShadow: 'var(--dock-shadow)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
+          color: 'var(--ink-muted)',
+          border: '1px solid var(--dock-border)',
+          boxShadow: 'var(--sheet-highlight)',
         }}
       >
         <span
-          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full opacity-90"
           style={{ background: 'var(--accent-green)' }}
           aria-hidden="true"
         />
@@ -71,7 +72,7 @@ export default function DemoBanner() {
             type="button"
             disabled={exiting}
             onClick={handleExitDemo}
-            className="ml-0.5 font-medium transition-opacity active:opacity-60"
+            className="ml-0.5 font-medium transition-opacity duration-150 active:opacity-60"
             style={{ color: 'var(--accent-sky)' }}
           >
             {t('demo.exit')}

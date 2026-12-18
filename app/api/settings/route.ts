@@ -11,7 +11,12 @@ import {
 } from '@/lib/app-config'
 import { normalizeCarModelId } from '@/lib/car-models'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
-import { DEMO_PREFS_COOKIE_NAME, isDemoRequest, isEnvDemoMode } from '@/lib/demo-mode'
+import {
+  DEMO_PREFS_COOKIE_NAME,
+  isDemoRequest,
+  isEnvDemoMode,
+  resolveDemoLocaleFromRequest,
+} from '@/lib/demo-mode'
 import { isSupportedLocale, LOCALE_COOKIE_NAME, normalizeLocaleCode } from '@/lib/i18n/config'
 import { MAX_PASSWORD_LENGTH, verifyPasswordAsync } from '@/lib/passwords'
 import { getServerPreferencesSnapshot } from '@/lib/preferences-server'
@@ -66,19 +71,36 @@ function mask(value: string | null): string | null {
 
 export async function GET(request: Request) {
   if (isDemoRequest(request)) {
+    const demoLocale = resolveDemoLocaleFromRequest(request)
     const prefSnapshot = await getServerPreferencesSnapshot()
-    return NextResponse.json({
-      demoMode: { active: true, envForced: isEnvDemoMode() },
-      db: { configured: false, source: 'none', host: '', port: 5432, database: 'teslamate', user: 'teslamate', hasPassword: false },
-      amap: { jsKeyMask: null, securityConfigured: false, webConfigured: false },
-      tariffRules: {
-        '1': [{ id: 'demo-valley', label: '谷时电价', start: '22:00', end: '08:00', price: 0.33 }],
+    return NextResponse.json(
+      {
+        demoMode: { active: true, envForced: isEnvDemoMode() },
+        db: { configured: false, source: 'none', host: '', port: 5432, database: 'teslamate', user: 'teslamate', hasPassword: false },
+        amap: { jsKeyMask: null, securityConfigured: false, webConfigured: false },
+        tariffRules: {
+          '1': [
+            {
+              id: 'demo-valley',
+              label: demoLocale === 'en' ? 'Off-Peak' : '谷时电价',
+              start: '22:00',
+              end: '08:00',
+              price: demoLocale === 'en' ? 0.24 : 0.33,
+            },
+          ],
+        },
+        carModelOverrides: {},
+        preferences: prefSnapshot.preferences,
+        teslamateDefaults: prefSnapshot.teslamateDefaults,
+        resolvedPreferences: prefSnapshot,
       },
-      carModelOverrides: {},
-      preferences: prefSnapshot.preferences,
-      teslamateDefaults: prefSnapshot.teslamateDefaults,
-      resolvedPreferences: prefSnapshot,
-    })
+      {
+        headers: {
+          'Cache-Control': 'no-store',
+          'X-MateDrive-Demo': '1',
+        },
+      }
+    )
   }
   try {
     await ensureInitialPassword()

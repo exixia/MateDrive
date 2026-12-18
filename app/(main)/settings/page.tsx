@@ -257,7 +257,10 @@ export default function SettingsPage() {
     patch: Partial<StoredPreferencesConfig>,
     toastKey = 'settings.prefsSaved'
   ) {
-    await savePayload({ preferences: patch }, { key: toastKey })
+    const { ok } = await savePayload({ preferences: patch }, { key: toastKey })
+    if (ok && patch.locale !== undefined) {
+      await loadAll()
+    }
   }
 
   const currentGeoRules: TariffSegment[] = selectedGeoId ? tariffRules[selectedGeoId] || [] : []
@@ -1050,9 +1053,18 @@ export default function SettingsPage() {
                   type="button"
                   disabled={dbTesting || saving}
                   onClick={handleTestDb}
-                  className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium active:opacity-70"
+                  className="btn-secondary inline-grid min-h-[38px] shrink-0 place-items-center rounded-full px-4 py-2 text-[13px] font-medium active:opacity-70"
                 >
-                  {dbTesting ? t('setup.testing') : t('setup.testBtn')}
+                  <span className={`col-start-1 row-start-1 whitespace-nowrap ${dbTesting ? 'invisible' : ''}`}>
+                    {t('setup.testBtn')}
+                  </span>
+                  <span
+                    aria-hidden={!dbTesting}
+                    className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${dbTesting ? '' : 'invisible'}`}
+                  >
+                    <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                    <span>{t('setup.testing')}</span>
+                  </span>
                 </button>
                 <button
                   type="submit"

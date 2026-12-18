@@ -125,7 +125,26 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
     [samples]
   )
 
-  const [activeIdx, setActiveIdx] = useState<number>(() => Math.floor(validSamples.length / 2))
+  const peakIdx = useMemo(() => {
+    let maxKw = -Infinity
+    for (let i = 0; i < validSamples.length; i += 1) {
+      const kw = validSamples[i].powerKw
+      if (kw != null && kw > maxKw) maxKw = kw
+    }
+    if (!Number.isFinite(maxKw)) return Math.floor(validSamples.length / 2)
+    // 交流慢充平顶平台取中位点，避免峰值微标注贴在最左端
+    const plateauIndices: number[] = []
+    for (let i = 0; i < validSamples.length; i += 1) {
+      const kw = validSamples[i].powerKw
+      if (kw != null && kw >= maxKw - 0.15) plateauIndices.push(i)
+    }
+    return plateauIndices.length > 0
+      ? plateauIndices[Math.floor(plateauIndices.length / 2)]
+      : 0
+  }, [validSamples])
+
+  const [activeIdx, setActiveIdx] = useState<number | null>(null)
+  const isScrubbing = activeIdx !== null
 
   if (validSamples.length < 2) {
     return (
@@ -174,11 +193,35 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
   const { linePath: powerPath, areaPath } = buildPowerPaths(powerSamples, scaleX, scalePowerY)
   const batteryPath = buildSmoothBatteryPath(validSamples, scaleX, scaleBatteryY)
 
-  const safeIdx = Math.min(validSamples.length - 1, Math.max(0, activeIdx))
+  const safeIdx = Math.min(validSamples.length - 1, Math.max(0, activeIdx ?? peakIdx))
   const cur = validSamples[safeIdx]
   const crossX = scaleX(cur.ms)
   const crossKwY = cur.powerKw != null ? scalePowerY(cur.powerKw) : null
   const crossSocY = cur.battery != null ? scaleBatteryY(cur.battery) : null
+
+  const peakSample = validSamples[Math.min(validSamples.length - 1, Math.max(0, peakIdx))]
+  const peakX = scaleX(peakSample.ms)
+  const peakY = peakSample.powerKw != null ? scalePowerY(peakSample.powerKw) : null
+  const peakLabelText =
+    peakSample.powerKw != null && peakSample.powerKw > 0
+      ? t('chargeDetail.peakPowerTag', {
+          value: `${peakSample.powerKw.toFixed(1).replace(/\.0$/, '')} kW`,
+        })
+      : null
+  const peakNearTop = peakY != null && peakY < Y_TOP + 13
+  let peakAnchor: 'start' | 'middle' | 'end' = 'middle'
+  let peakTextX = peakX
+  if (peakX < X0 + 66) {
+    peakAnchor = 'start'
+    peakTextX = peakX + (peakNearTop ? 6 : 2)
+  } else if (peakX > X1 - 66) {
+    peakAnchor = 'end'
+    peakTextX = peakX - (peakNearTop ? 6 : 2)
+  } else if (peakNearTop) {
+    peakAnchor = peakX > (X0 + X1) / 2 ? 'end' : 'start'
+    peakTextX = peakAnchor === 'end' ? peakX - 6 : peakX + 6
+  }
+  const peakTextY = peakY == null ? Y_TOP + 8 : peakNearTop ? Math.max(Y_TOP + 7, peakY + 3) : peakY - 6
 
   const t1 = formatTime(startMs + spanMs / 3)
   const t2 = formatTime(startMs + (spanMs * 2) / 3)
@@ -241,6 +284,11 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
             updateFromClientX(event.clientX)
           }
         }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') {
+            setActiveIdx(null)
+          }
+        }}
       >
         {/* 左 Y 轴（功率 kW） */}
         <text x="26" y="18" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
@@ -296,40 +344,82 @@ export default function ChargeCurve({ samples }: { samples: ChargeSample[] }) {
           ) : null}
         </g>
 
-        {/* 拖动标线与功率/电量双交点高亮（150ms follow 平滑跟随） */}
-        <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
-          <line x1={0} y1={Y_TOP} x2={0} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.32" />
-        </g>
-        {crossSocY != null ? (
+        {/* 静默极值微标注：未拖动游标时展示峰值功率，拖动时自动淡出让位给实时读数 */}
+        {peakY != null && peakLabelText ? (
           <g
-            className="chart-crosshair"
-            style={{ transform: `translate(${crossX}px, ${crossSocY}px)` }}
+            style={{
+              opacity: isScrubbing ? 0 : 1,
+              transition: 'opacity 140ms ease',
+              pointerEvents: 'none',
+            }}
           >
             <circle
-              cx={0}
-              cy={0}
-              r="3.4"
-              fill="#F59E0B"
-              stroke="var(--canvas-bg)"
-              strokeWidth="1.2"
-            />
-          </g>
-        ) : null}
-        {crossKwY != null ? (
-          <g
-            className="chart-crosshair"
-            style={{ transform: `translate(${crossX}px, ${crossKwY}px)` }}
-          >
-            <circle
-              cx={0}
-              cy={0}
-              r="3.8"
+              cx={peakX}
+              cy={peakY}
+              r="2.8"
               fill="var(--accent-green)"
               stroke="var(--canvas-bg)"
               strokeWidth="1.2"
             />
+            <text
+              x={peakTextX}
+              y={peakTextY}
+              textAnchor={peakAnchor}
+              fill="var(--accent-green-text)"
+              fontSize="9.5"
+              fontWeight="500"
+              stroke="var(--canvas-bg)"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              style={{ paintOrder: 'stroke' }}
+            >
+              {peakLabelText}
+            </text>
           </g>
         ) : null}
+
+        {/* 拖动标线与功率/电量双交点高亮（仅在交互时显现，150ms follow 平滑跟随） */}
+        <g
+          style={{
+            opacity: isScrubbing ? 1 : 0,
+            transition: 'opacity 140ms ease',
+            pointerEvents: 'none',
+          }}
+        >
+          <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
+            <line x1={0} y1={Y_TOP} x2={0} y2={Y_BOT} stroke="var(--ink-primary)" strokeWidth="1" opacity="0.32" />
+          </g>
+          {crossSocY != null ? (
+            <g
+              className="chart-crosshair"
+              style={{ transform: `translate(${crossX}px, ${crossSocY}px)` }}
+            >
+              <circle
+                cx={0}
+                cy={0}
+                r="3.4"
+                fill="#F59E0B"
+                stroke="var(--canvas-bg)"
+                strokeWidth="1.2"
+              />
+            </g>
+          ) : null}
+          {crossKwY != null ? (
+            <g
+              className="chart-crosshair"
+              style={{ transform: `translate(${crossX}px, ${crossKwY}px)` }}
+            >
+              <circle
+                cx={0}
+                cy={0}
+                r="3.8"
+                fill="var(--accent-green)"
+                stroke="var(--canvas-bg)"
+                strokeWidth="1.2"
+              />
+            </g>
+          ) : null}
+        </g>
 
         {/* X 轴时间刻度（起止 + 中间节点） */}
         <text x={X0} y="116" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">

@@ -174,7 +174,7 @@ export async function GET(request: Request) {
       return NextResponse.json(
         getDemoFootprint(demoCarId, range, type, resolveDemoLocaleFromRequest(request)),
         {
-        headers: { 'X-MateDrive-Demo': '1' },
+        headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
       })
     }
     const page = Math.min(50, Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1))

@@ -56,7 +56,7 @@ export async function GET(
           fromCache: true,
         },
         {
-          headers: { 'X-MateDrive-Demo': '1' },
+          headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
         }
       )
     }

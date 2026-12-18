@@ -1058,19 +1058,21 @@ export default function RecapShareModal({
                   type="button"
                   disabled={!previewUrl || rendering || exporting !== null}
                   onClick={handleDownload}
-                  className="btn-secondary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-opacity active:opacity-70 disabled:opacity-40"
+                  className="btn-secondary inline-grid min-h-[44px] shrink-0 place-items-center rounded-full px-4 text-[15px] font-medium transition-opacity duration-150 active:opacity-70 disabled:opacity-40"
                 >
-                  {exporting === 'download' ? (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
-                      />
-                      <span>{t('tripShare.exporting')}</span>
-                    </>
-                  ) : (
-                    t('tripShare.saveAction')
-                  )}
+                  <span className={`col-start-1 row-start-1 whitespace-nowrap ${exporting === 'download' ? 'invisible' : ''}`}>
+                    {t('tripShare.saveAction')}
+                  </span>
+                  <span
+                    aria-hidden={exporting !== 'download'}
+                    className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${exporting === 'download' ? '' : 'invisible'}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 animate-spin rounded-full border-[1.75px] border-current border-t-transparent"
+                    />
+                    <span>{t('tripShare.exporting')}</span>
+                  </span>
                 </button>
               </>
             ) : (

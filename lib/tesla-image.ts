@@ -556,7 +556,9 @@ export function trimTitle(
     return translated !== key ? translated : fallback
   }
   if (text.includes('plaid')) return pick('car.trim.plaid', 'Plaid')
-  if (text.includes('performance')) return pick('car.trim.performance', '高性能全轮驱动')
+  if (text.includes('performance') || /(^|\s)(\d{2})?p($|\s)/.test(text)) {
+    return pick('car.trim.performance', '高性能全轮驱动')
+  }
   if (text.includes('lr awd') || text.includes('long range awd') || text.includes('long range dual') || text.includes('74d')) {
     return pick('car.trim.lrAwd', '长续航全轮驱动')
   }

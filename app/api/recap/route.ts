@@ -143,7 +143,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       getDemoRecap(demoCarId, period, range, resolveDemoLocaleFromRequest(request)),
       {
-      headers: { 'X-MateDrive-Demo': '1' },
+      headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
     })
   }
 

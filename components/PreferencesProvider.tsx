@@ -6,11 +6,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
 import type { StoredPreferencesConfig } from '@/lib/app-config'
 import { withBasePath } from '@/lib/base-path'
+import { clearClientCaches } from '@/lib/client-cache'
 import {
   getLocaleMeta,
   LOCALE_COOKIE_NAME,
@@ -51,6 +53,7 @@ import {
   resolveUnits,
   speedUnitLabel,
   tempUnitLabel,
+  toTypographicMinus,
   type ResolvedUnits,
 } from '@/lib/units'
 
@@ -162,6 +165,7 @@ export function PreferencesProvider({
   children: React.ReactNode
 }) {
   const [locale, setLocale] = useState<SupportedLocale>(initial.locale)
+  const localeRef = useRef<SupportedLocale>(initial.locale)
   const [messages, setMessages] = useState<MessageDict>(initial.messages)
   const [preferences, setPreferences] = useState<Required<StoredPreferencesConfig>>(
     initial.preferences
@@ -220,6 +224,9 @@ export function PreferencesProvider({
       writeLocaleCookie(nextLocale)
     }
 
+    const localeChanged = nextLocale !== localeRef.current
+    localeRef.current = nextLocale
+
     const nextMessages = await loadLocaleMessages(nextLocale)
     setMessages(nextMessages)
     setLocale(nextLocale)
@@ -227,6 +234,10 @@ export function PreferencesProvider({
     setTeslamateDefaults(snapshot.teslamateDefaults)
     if (typeof snapshot.isHKRegion === 'boolean') {
       setServerIsHKRegion(snapshot.isHKRegion)
+    }
+    // 语言切换后立即失效客户端 SWR 缓存与车辆/首页快照，确保 Demo 车名、地址与充电地点即时同步
+    if (localeChanged) {
+      clearClientCaches()
     }
   }, [])
 
@@ -278,6 +289,8 @@ export function PreferencesProvider({
   const setQuickLocale = useCallback(
     async (nextLocale: SupportedLocale, options?: { persistToServer?: boolean }) => {
       const normalized = normalizeLocaleCode(nextLocale) ?? 'en'
+      const localeChanged = normalized !== localeRef.current
+      localeRef.current = normalized
       writeLocaleCookie(normalized)
       const nextMessages = await loadLocaleMessages(normalized)
       setMessages(nextMessages)
@@ -290,6 +303,9 @@ export function PreferencesProvider({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ locale: normalized }),
         }).catch(() => undefined)
+      }
+      if (localeChanged) {
+        clearClientCaches()
       }
     },
     []
@@ -372,14 +388,15 @@ export function PreferencesProvider({
       },
       formatTemp: (c, digits = 1) => {
         if (c == null || !Number.isFinite(c)) return '—'
-        return convertTemp(c, units.temperatureUnit).toFixed(digits)
+        return toTypographicMinus(convertTemp(c, units.temperatureUnit).toFixed(digits))
       },
       formatTempWithUnit: (c, digits = 1) => {
         if (c == null || !Number.isFinite(c)) return '—'
-        return `${convertTemp(c, units.temperatureUnit).toFixed(digits)}${tUnit}`
+        return `${toTypographicMinus(convertTemp(c, units.temperatureUnit).toFixed(digits))}${tUnit}`
       },
       formatPressure: (bar) => formatPressureValue(bar, units.pressureUnit),
-      formatElevationWithUnit: (m) => `${Math.round(convertElevation(m, units.distanceUnit))}${elUnit}`,
+      formatElevationWithUnit: (m) =>
+        `${toTypographicMinus(String(Math.round(convertElevation(m, units.distanceUnit))))}${elUnit}`,
       formatCurrency: (amount, digits = 2) =>
         formatCurrencyAmount(amount, units.currency, bcp47, digits),
       formatTempBucket: (bucketId) => formatTempBucketLabel(bucketId, units.temperatureUnit),

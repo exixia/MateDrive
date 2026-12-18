@@ -54,8 +54,8 @@ export interface AnalyticsResponse {
 }
 
 const TEMP_BUCKET_DEFS = [
-  { id: 'lt_m10', label: '<-10°' },
-  { id: 'm10_0', label: '-10~0°' },
+  { id: 'lt_m10', label: '<\u221210°' },
+  { id: 'm10_0', label: '\u221210~0°' },
   { id: '0_10', label: '0~10°' },
   { id: '10_20', label: '10~20°' },
   { id: '20_30', label: '20~30°' },
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       getDemoAnalytics(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request)),
       {
-      headers: { 'X-MateDrive-Demo': '1' },
+      headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
     })
   }
 

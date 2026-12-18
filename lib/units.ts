@@ -115,15 +115,22 @@ export function elevationUnitLabel(unit: ResolvedLengthUnit): string {
   return unit === 'mi' ? 'ft' : 'm'
 }
 
+export const MINUS_SIGN = '\u2212'
+
+/** 将展示型数字字符串中的 ASCII 连字符负号替换为排版真减号 − (U+2212) */
+export function toTypographicMinus(text: string): string {
+  return text.replace(/^-/, MINUS_SIGN)
+}
+
 export function formatNumber(
   value: number,
   bcp47: string,
   options?: Intl.NumberFormatOptions
 ): string {
   try {
-    return new Intl.NumberFormat(bcp47, options).format(value)
+    return toTypographicMinus(new Intl.NumberFormat(bcp47, options).format(value))
   } catch {
-    return String(value)
+    return toTypographicMinus(String(value))
   }
 }
 
@@ -148,7 +155,7 @@ export function formatTempValue(
 ): string {
   if (celsius == null || !Number.isFinite(celsius)) return '—'
   const converted = convertTemp(celsius, unit)
-  return `${converted.toFixed(fractionDigits)}°${unit}`
+  return `${toTypographicMinus(converted.toFixed(fractionDigits))}°${unit}`
 }
 
 export function formatPressureValue(
@@ -181,9 +188,9 @@ export function formatTempBucketLabel(bucketId: string, unit: ResolvedTempUnit):
   }
   switch (bucketId) {
     case 'lt_m10':
-      return '<-10°'
+      return '<\u221210°'
     case 'm10_0':
-      return '-10~0°'
+      return '\u221210~0°'
     case '0_10':
       return '0~10°'
     case '10_20':

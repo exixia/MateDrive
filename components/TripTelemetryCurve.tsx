@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
 import type { Position } from '@/lib/database'
 import { downsampleLTTB } from '@/lib/trajectory'
+import { toTypographicMinus } from '@/lib/units'
 
 const WIDTH = 320
 const HEIGHT = 130
@@ -128,7 +129,20 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
   const svgRef = useRef<SVGSVGElement>(null)
 
   const samples = useMemo(() => downsampleTelemetry(positions, 160), [positions])
-  const [activeIdx, setActiveIdx] = useState<number>(() => Math.floor(samples.length / 2))
+  const peakIdx = useMemo(() => {
+    let bestIdx = 0
+    let bestSpeed = -Infinity
+    for (let i = 0; i < samples.length; i += 1) {
+      const spd = samples[i].speedKmh
+      if (spd != null && spd > bestSpeed) {
+        bestSpeed = spd
+        bestIdx = i
+      }
+    }
+    return bestIdx
+  }, [samples])
+  const [activeIdx, setActiveIdx] = useState<number | null>(null)
+  const isScrubbing = activeIdx !== null
 
   const speedPointsCount = useMemo(
     () => samples.filter((s) => s.speedKmh != null).length,
@@ -218,7 +232,7 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         ? buildSegmentedPath(samples, (pt) => pt.powerKw, scaleX, scaleSecY, false)
         : { linePath: '', areaPath: '' }
 
-  const safeIdx = Math.min(samples.length - 1, Math.max(0, activeIdx))
+  const safeIdx = Math.min(samples.length - 1, Math.max(0, activeIdx ?? peakIdx))
   const cur = samples[safeIdx]
   const crossX = scaleX(cur.ms)
   const crossSpeedY =
@@ -230,6 +244,31 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         ? scaleSecY(cur.powerKw)
         : null
 
+  const peakSample = samples[Math.min(samples.length - 1, Math.max(0, peakIdx))]
+  const peakX = scaleX(peakSample.ms)
+  const peakY =
+    peakSample.speedKmh != null
+      ? scaleSpeedY(Math.max(0, convertSpeed(peakSample.speedKmh)))
+      : null
+  const peakLabelText =
+    peakSample.speedKmh != null && peakSample.speedKmh > 0
+      ? t('tripDetail.peakSpeedTag', { value: formatSpeedWithUnit(peakSample.speedKmh) })
+      : null
+  const peakNearTop = peakY != null && peakY < Y_TOP + 13
+  let peakAnchor: 'start' | 'middle' | 'end' = 'middle'
+  let peakTextX = peakX
+  if (peakX < X0 + 66) {
+    peakAnchor = 'start'
+    peakTextX = peakX + (peakNearTop ? 6 : 2)
+  } else if (peakX > X1 - 66) {
+    peakAnchor = 'end'
+    peakTextX = peakX - (peakNearTop ? 6 : 2)
+  } else if (peakNearTop) {
+    peakAnchor = peakX > (X0 + X1) / 2 ? 'end' : 'start'
+    peakTextX = peakAnchor === 'end' ? peakX - 6 : peakX + 6
+  }
+  const peakTextY = peakY == null ? Y_TOP + 8 : peakNearTop ? Math.max(Y_TOP + 7, peakY + 3) : peakY - 6
+
   const t1 = formatTime(startMs + spanMs / 3)
   const t2 = formatTime(startMs + (spanMs * 2) / 3)
 
@@ -240,7 +279,7 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         : '—'
       : secondaryMode === 'power'
         ? cur.powerKw != null
-          ? `${cur.powerKw > 0 ? '+' : ''}${Math.round(cur.powerKw)} kW`
+          ? `${cur.powerKw > 0 ? '+' : ''}${toTypographicMinus(String(Math.round(cur.powerKw)))} kW`
           : '—'
         : null
 
@@ -321,6 +360,11 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
             updateFromClientX(event.clientX)
           }
         }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === 'mouse') {
+            setActiveIdx(null)
+          }
+        }}
       >
         {/* 左 Y 轴（速度） */}
         <text x="26" y="18" textAnchor="end" fill="var(--ink-muted)" fontSize="9.5">
@@ -337,13 +381,13 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
         {secondaryMode !== 'none' ? (
           <>
             <text x="288" y="18" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
-              {Math.round(secMax)}
+              {toTypographicMinus(String(Math.round(secMax)))}
             </text>
             <text x="288" y="62" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
-              {Math.round((secMax + secMin) / 2)}
+              {toTypographicMinus(String(Math.round((secMax + secMin) / 2)))}
             </text>
             <text x="288" y="104" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">
-              {Math.round(secMin)}
+              {toTypographicMinus(String(Math.round(secMin)))}
             </text>
           </>
         ) : null}
@@ -400,48 +444,90 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
           ) : null}
         </g>
 
-        {/* 拖动标线与当前节点（150ms follow 平滑跟随） */}
-        <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
-          <line
-            x1={0}
-            y1={Y_TOP}
-            x2={0}
-            y2={Y_BOT}
-            stroke="var(--ink-primary)"
-            strokeWidth="1"
-            opacity="0.32"
-          />
-        </g>
-        {crossSecY != null ? (
+        {/* 静默极值微标注：未拖动游标时展示最高速度点，拖动时自动淡出让位给实时读数 */}
+        {peakY != null && peakLabelText ? (
           <g
-            className="chart-crosshair"
-            style={{ transform: `translate(${crossX}px, ${crossSecY}px)` }}
+            style={{
+              opacity: isScrubbing ? 0 : 1,
+              transition: 'opacity 140ms ease',
+              pointerEvents: 'none',
+            }}
           >
             <circle
-              cx={0}
-              cy={0}
-              r="3"
-              fill={secondaryColor}
-              stroke="var(--canvas-bg)"
-              strokeWidth="1"
-            />
-          </g>
-        ) : null}
-        {crossSpeedY != null ? (
-          <g
-            className="chart-crosshair"
-            style={{ transform: `translate(${crossX}px, ${crossSpeedY}px)` }}
-          >
-            <circle
-              cx={0}
-              cy={0}
-              r="3.8"
+              cx={peakX}
+              cy={peakY}
+              r="2.8"
               fill="var(--accent-sky)"
               stroke="var(--canvas-bg)"
               strokeWidth="1.2"
             />
+            <text
+              x={peakTextX}
+              y={peakTextY}
+              textAnchor={peakAnchor}
+              fill="var(--accent-sky)"
+              fontSize="9.5"
+              fontWeight="500"
+              stroke="var(--canvas-bg)"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              style={{ paintOrder: 'stroke' }}
+            >
+              {peakLabelText}
+            </text>
           </g>
         ) : null}
+
+        {/* 拖动标线与当前节点（仅在交互时显现，150ms follow 平滑跟随） */}
+        <g
+          style={{
+            opacity: isScrubbing ? 1 : 0,
+            transition: 'opacity 140ms ease',
+            pointerEvents: 'none',
+          }}
+        >
+          <g className="chart-crosshair" style={{ transform: `translateX(${crossX}px)` }}>
+            <line
+              x1={0}
+              y1={Y_TOP}
+              x2={0}
+              y2={Y_BOT}
+              stroke="var(--ink-primary)"
+              strokeWidth="1"
+              opacity="0.32"
+            />
+          </g>
+          {crossSecY != null ? (
+            <g
+              className="chart-crosshair"
+              style={{ transform: `translate(${crossX}px, ${crossSecY}px)` }}
+            >
+              <circle
+                cx={0}
+                cy={0}
+                r="3"
+                fill={secondaryColor}
+                stroke="var(--canvas-bg)"
+                strokeWidth="1"
+              />
+            </g>
+          ) : null}
+          {crossSpeedY != null ? (
+            <g
+              className="chart-crosshair"
+              style={{ transform: `translate(${crossX}px, ${crossSpeedY}px)` }}
+            >
+              <circle
+                cx={0}
+                cy={0}
+                r="3.8"
+                fill="var(--accent-sky)"
+                stroke="var(--canvas-bg)"
+                strokeWidth="1.2"
+              />
+            </g>
+          ) : null}
+        </g>
 
         {/* X 轴时间刻度 */}
         <text x={X0} y="121" textAnchor="start" fill="var(--ink-muted)" fontSize="9.5">

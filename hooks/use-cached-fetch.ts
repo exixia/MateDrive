@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { withBasePath } from '@/lib/base-path'
-import { getClientCache, setClientCache } from '@/lib/client-cache'
+import { getClientCache, getClientCacheEpoch, setClientCache } from '@/lib/client-cache'
 
 export interface UseCachedFetchOptions<T> {
   initialData?: T | null
@@ -30,20 +30,23 @@ export function preloadCachedFetch<T>(
   const existing = inflightPreloads.get(key)
   if (existing) return existing as Promise<T | null>
 
-  const promise = fetch(withBasePath(url))
+  const reqEpoch = getClientCacheEpoch()
+  const promise = fetch(withBasePath(url), { cache: 'no-store' })
     .then((res) => {
       if (!res.ok) return null
       return res.json() as Promise<T>
     })
     .then((payload) => {
       if (payload != null) {
-        setClientCache(key, payload)
+        setClientCache(key, payload, reqEpoch)
       }
       return payload
     })
     .catch(() => null)
     .finally(() => {
-      inflightPreloads.delete(key)
+      if (inflightPreloads.get(key) === promise) {
+        inflightPreloads.delete(key)
+      }
     })
 
   inflightPreloads.set(key, promise)
@@ -82,6 +85,7 @@ export function useCachedFetch<T>(
     onSuccessRef.current = options?.onSuccess
   }, [options?.onSuccess])
 
+  const [cacheVersion, setCacheVersion] = useState(0)
   const [lastValidData, setLastValidData] = useState<T | null>(initialData)
 
   const [fetchState, setFetchState] = useState<{
@@ -102,6 +106,16 @@ export function useCachedFetch<T>(
     count: 0,
   })
 
+  useEffect(() => {
+    const onCacheCleared = () => {
+      setLastValidData(null)
+      setFetchState(null)
+      setCacheVersion((v) => v + 1)
+    }
+    window.addEventListener('matedrive-cache-cleared', onCacheCleared)
+    return () => window.removeEventListener('matedrive-cache-cleared', onCacheCleared)
+  }, [])
+
   const retryCount = key && retryState.key === key ? retryState.count : 0
 
   useEffect(() => {
@@ -111,6 +125,7 @@ export function useCachedFetch<T>(
 
     let cancelled = false
     let timedOut = false
+    const reqEpoch = getClientCacheEpoch()
     const controller = new AbortController()
     let slowTimer: ReturnType<typeof setTimeout> | null = null
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null
@@ -145,7 +160,7 @@ export function useCachedFetch<T>(
       }, timeoutMs)
     }
 
-    fetch(withBasePath(url), { signal: controller.signal })
+    fetch(withBasePath(url), { cache: 'no-store', signal: controller.signal })
       .then((res) => {
         if (res.status === 504) {
           const timeoutErr = new Error('请求超时') as Error & { isTimeout?: boolean }
@@ -156,10 +171,10 @@ export function useCachedFetch<T>(
         return res.json() as Promise<T>
       })
       .then((payload) => {
-        if (cancelled) return
+        if (cancelled || reqEpoch !== getClientCacheEpoch()) return
         if (slowTimer) clearTimeout(slowTimer)
         if (timeoutTimer) clearTimeout(timeoutTimer)
-        setClientCache(key, payload)
+        setClientCache(key, payload, reqEpoch)
         setLastValidData(payload)
         onSuccessRef.current?.(payload)
         setPhaseState({ key, attempt: retryCount, pending: false, slow: false })
@@ -194,7 +209,7 @@ export function useCachedFetch<T>(
       if (timeoutTimer) clearTimeout(timeoutTimer)
       controller.abort()
     }
-  }, [key, url, ttlMs, retryCount, slowThresholdMs, timeoutMs])
+  }, [key, url, ttlMs, retryCount, slowThresholdMs, timeoutMs, cacheVersion])
 
   const retry = useCallback(() => {
     if (!key) return

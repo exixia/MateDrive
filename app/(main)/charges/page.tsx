@@ -241,7 +241,7 @@ function ChargesPageInner() {
             label={t('health.degradation')}
             value={
               healthData?.degradationPct != null
-                ? `-${(animatedDegradationPct ?? healthData.degradationPct).toFixed(1)}`
+                ? `\u2212${(animatedDegradationPct ?? healthData.degradationPct).toFixed(1)}`
                 : '—'
             }
             unit={healthData?.degradationPct != null ? '%' : undefined}
