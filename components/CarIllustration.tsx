@@ -31,7 +31,10 @@ export default function CarIllustration({
   const shouldTint = Boolean(asset.mask)
   // Safari/WebKit 对 filter: url(#...) 中的冒号敏感，清洗 useId() 生成安全唯一滤镜 ID
   const rawId = useId()
-  const filterId = `md-paint-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '')
+  const filterId = `md-paint-${safeId}`
+  const ambientShadowId = `md-amb-${safeId}`
+  const contactShadowId = `md-cnt-${safeId}`
   const filterTables = shouldTint ? getPaintFilterTables(paint) : null
 
   const maskStyle: React.CSSProperties | undefined = asset.mask
@@ -55,19 +58,58 @@ export default function CarIllustration({
         }`}
       />
 
-      {/* 双主题自适应地面椭圆投影 */}
-      <div
-        aria-hidden="true"
-        className="car-stage-shadow pointer-events-none absolute bottom-[6%] left-[10%] right-[10%] h-[11%] rounded-full"
-      />
+      {/* 与 1000×520 车型底图严格 1:1 像素对齐的舞台容器 */}
+      <div className="relative aspect-[1000/520] w-full">
+        {/* 3/4 透视精准贴地投影：斜向底盘柔影 + 三处轮胎接地接触 AO，彻底消除后轮悬空感 */}
+        <svg
+          viewBox="0 0 1000 520"
+          aria-hidden="true"
+          focusable="false"
+          className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+        >
+          <defs>
+            <radialGradient id={ambientShadowId} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" style={{ stopColor: 'var(--car-shadow-ambient-0)' }} />
+              <stop offset="58%" style={{ stopColor: 'var(--car-shadow-ambient-58)' }} />
+              <stop offset="100%" style={{ stopColor: 'var(--car-shadow-zero)' }} />
+            </radialGradient>
+            <radialGradient id={contactShadowId} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" style={{ stopColor: 'var(--car-shadow-contact-0)' }} />
+              <stop offset="52%" style={{ stopColor: 'var(--car-shadow-contact-52)' }} />
+              <stop offset="100%" style={{ stopColor: 'var(--car-shadow-zero)' }} />
+            </radialGradient>
+          </defs>
+          {/* 整车斜向底盘环境影（沿 3/4 透视地板轴倾斜，覆盖前唇至后轮） */}
+          <ellipse
+            cx="520"
+            cy="440"
+            rx="395"
+            ry="50"
+            transform="rotate(-6.5 520 440)"
+            fill={`url(#${ambientShadowId})`}
+          />
+          {/* 前后轮门槛连线承托柔影（实测车轮接地轴倾角 -10.7°） */}
+          <ellipse
+            cx="690"
+            cy="448"
+            rx="235"
+            ry="23"
+            transform="rotate(-10.7 690 448)"
+            fill={`url(#${ambientShadowId})`}
+          />
+          {/* 三处可见轮胎精准接地接触影（远前轮 / 近前轮 / 近后轮） */}
+          <ellipse cx="168" cy="454" rx="72" ry="13" fill={`url(#${contactShadowId})`} />
+          <ellipse cx="495" cy="488" rx="88" ry="16" fill={`url(#${contactShadowId})`} />
+          <ellipse cx="882" cy="415" rx="74" ry="14" fill={`url(#${contactShadowId})`} />
+        </svg>
 
-      {/* 外层容器严格设置 isolation: isolate，防止混合模式穿透到页面背景 */}
-      <div
-        className={`car-stage-body relative aspect-[1000/520] w-full ${
-          paint.isDarkPaint ? 'car-stage-body--dark-paint' : ''
-        }`}
-        style={{ isolation: 'isolate' }}
-      >
+        {/* 车身外层容器严格设置 isolation: isolate，防止混合模式穿透到页面背景 */}
+        <div
+          className={`car-stage-body relative h-full w-full ${
+            paint.isDarkPaint ? 'car-stage-body--dark-paint' : ''
+          }`}
+          style={{ isolation: 'isolate' }}
+        >
         {/* 内联 SVG 滤镜定义（禁止使用 display:none，保持在渲染树中以确保 Safari/iOS PWA 生效） */}
         {shouldTint && filterTables ? (
           <svg
@@ -143,6 +185,7 @@ export default function CarIllustration({
             }}
           />
         ) : null}
+        </div>
       </div>
     </>
   )

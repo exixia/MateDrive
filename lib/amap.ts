@@ -245,9 +245,17 @@ function simplifyAmapAddress(formattedAddress: string, addressComponent?: any): 
         .trim()
     }
 
-    // 如果还是太长，截取前面的部分
+    // 如果还是太长，优先剥离末尾括号副注，再截断并清理未闭合左括号
     if (simplified.length > 25) {
-      simplified = simplified.substring(0, 25) + '...'
+      const noTailBracket = simplified
+        .replace(/\s*(?:\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】)\s*$/, '')
+        .trim()
+      if (noTailBracket.length >= 2 && noTailBracket.length <= 25) {
+        simplified = noTailBracket
+      } else {
+        const cut = simplified.substring(0, 25).replace(/[(（\[【][^()（）\[\]【】]*$/, '').trim()
+        simplified = `${cut || simplified.substring(0, 25)}…`
+      }
     }
   }
 

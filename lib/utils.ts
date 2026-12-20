@@ -9,6 +9,26 @@ export function formatDateWithTimezone(date: Date | string): Date {
   return new Date(date)
 }
 
+const TRAILING_BRACKET_PAIR_RE = /\s*(?:\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】)\s*$/
+const TRAILING_PUNCT_RE = /[\s·•\-—/／,，、:：]+$/
+
+function stripUnclosedTrailingBracket(value: string): string {
+  const pairs: ReadonlyArray<[string, string]> = [
+    ['(', ')'],
+    ['（', '）'],
+    ['[', ']'],
+    ['【', '】'],
+  ]
+  let current = value
+  for (const [open, close] of pairs) {
+    const lastOpen = current.lastIndexOf(open)
+    if (lastOpen > 0 && current.indexOf(close, lastOpen + 1) === -1) {
+      current = current.slice(0, lastOpen)
+    }
+  }
+  return current.replace(TRAILING_PUNCT_RE, '').trim()
+}
+
 // 简化地址显示
 export function simplifyAddress(address: string | null): string {
   if (!address) return '未知位置'
@@ -36,13 +56,40 @@ export function simplifyAddress(address: string | null): string {
     .replace(/\s+/g, ' ')
     .trim()
 
-  // 如果还是太长，取前面的关键部分
-  if (simplified.length > 14) {
-    const parts = simplified.split(/\s+/)
-    simplified = parts.slice(0, 2).join('')
-    if (simplified.length > 14) {
-      simplified = simplified.slice(0, 14)
+  // 清理上游或历史缓存中可能残留的未闭合尾部括号（如 "新华百货CCparkE馆(拉"）
+  const cleanedUnclosed = stripUnclosedTrailingBracket(simplified)
+  if (cleanedUnclosed.length >= 2) {
+    simplified = cleanedUnclosed
+  }
+
+  // 超长时优先剥离高德 POI 常见的末尾括号副注（如 "(西门)"、"(拉萨路店)"），避免硬切留下半截括号
+  const MAX_LEN = 16
+  while (simplified.length > MAX_LEN && TRAILING_BRACKET_PAIR_RE.test(simplified)) {
+    const stripped = simplified.replace(TRAILING_BRACKET_PAIR_RE, '').trim()
+    if (stripped.length < 2) break
+    simplified = stripped
+  }
+
+  // 剥离括号后仍然超长时，按语言自然截断并清理尾部残缺括号与标点
+  if (simplified.length > MAX_LEN) {
+    const hasCjk = /[\u4e00-\u9fff]/.test(simplified)
+    let cut: string
+    if (!hasCjk && simplified.includes(' ')) {
+      const words = simplified.split(' ')
+      const kept: string[] = []
+      for (const word of words) {
+        const next = kept.length ? `${kept.join(' ')} ${word}` : word
+        if (next.length > MAX_LEN && kept.length > 0) break
+        kept.push(word)
+      }
+      cut = kept.join(' ').slice(0, MAX_LEN)
+    } else {
+      cut = simplified.slice(0, MAX_LEN)
     }
+
+    const safeCut = stripUnclosedTrailingBracket(cut)
+    const base = safeCut.length >= 2 ? safeCut : cut.replace(TRAILING_PUNCT_RE, '').trim()
+    simplified = base.length < simplified.length ? `${base}…` : base
   }
 
   return simplified || candidate || '未知位置'

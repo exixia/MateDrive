@@ -39,6 +39,11 @@
   --topbar-bg: rgba(247, 248, 250, 0.84);
   --sheet-bg: rgba(247, 248, 250, 0.95);
   --sheet-highlight: none;
+  --car-shadow-ambient-0: rgba(17, 24, 39, 0.13);
+  --car-shadow-ambient-58: rgba(17, 24, 39, 0.055);
+  --car-shadow-contact-0: rgba(17, 24, 39, 0.28);
+  --car-shadow-contact-52: rgba(17, 24, 39, 0.1);
+  --car-shadow-zero: rgba(17, 24, 39, 0);
   --toast-bg: rgba(17, 24, 39, 0.92);
   --toast-ink: #FFFFFF;
   --scrim: rgba(17, 24, 39, 0.28);
@@ -96,6 +101,11 @@
   --topbar-bg: rgba(17, 19, 24, 0.84);
   --sheet-bg: rgba(17, 19, 24, 0.95);
   --sheet-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --car-shadow-ambient-0: rgba(0, 0, 0, 0.52);
+  --car-shadow-ambient-58: rgba(0, 0, 0, 0.22);
+  --car-shadow-contact-0: rgba(0, 0, 0, 0.78);
+  --car-shadow-contact-52: rgba(0, 0, 0, 0.3);
+  --car-shadow-zero: rgba(0, 0, 0, 0);
   --toast-bg: rgba(243, 244, 246, 0.94);
   --toast-ink: #111827;
   --scrim: rgba(0, 0, 0, 0.56);
@@ -380,25 +390,6 @@
 [data-theme="dark"] .car-stage-backlight,
 .dark .car-stage-backlight {
   opacity: 1;
-}
-
-.car-stage-shadow {
-  background: radial-gradient(
-    ellipse at center,
-    rgba(17, 24, 39, 0.16) 0%,
-    rgba(17, 24, 39, 0.06) 56%,
-    transparent 80%
-  );
-}
-
-[data-theme="dark"] .car-stage-shadow,
-.dark .car-stage-shadow {
-  background: radial-gradient(
-    ellipse at center,
-    rgba(0, 0, 0, 0.62) 0%,
-    rgba(0, 0, 0, 0.22) 55%,
-    transparent 80%
-  );
 }
 
 [data-theme="dark"] .car-stage-body,

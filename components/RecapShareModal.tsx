@@ -472,29 +472,43 @@ export default function RecapShareModal({
           ctx.fillRect(carX - 24, carY - 12, carDrawW + 48, carDrawH + 24)
         }
 
-        // 柔和羽化的 3/4 视角贴地投影（沿车轮接地轴微倾 + 径向羽化无硬边，避免悬空感）
-        ctx.save()
-        const shadowCx = CARD_W / 2 + 2
-        const shadowCy = carY + carDrawH - 15
-        const shadowRx = carDrawW * 0.41
-        ctx.translate(shadowCx, shadowCy)
-        ctx.rotate((-5.5 * Math.PI) / 180)
-        ctx.scale(1, 0.14)
-        const shadowGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, shadowRx)
-        if (template === 'telemetry') {
-          shadowGrad.addColorStop(0, 'rgba(0,0,0,0.62)')
-          shadowGrad.addColorStop(0.55, 'rgba(0,0,0,0.28)')
-          shadowGrad.addColorStop(1, 'rgba(0,0,0,0)')
-        } else {
-          shadowGrad.addColorStop(0, 'rgba(15,23,42,0.22)')
-          shadowGrad.addColorStop(0.55, 'rgba(15,23,42,0.08)')
-          shadowGrad.addColorStop(1, 'rgba(15,23,42,0)')
+        // 3/4 透视精准贴地投影（沿实测车轮接地轴微倾 + 三处轮胎接触 AO，彻底消除后轮悬空感）
+        const isDarkCanvas = template === 'telemetry'
+        const shadowRgb = isDarkCanvas ? '0,0,0' : '15,23,42'
+        const ambientAlpha = isDarkCanvas ? 0.54 : 0.14
+        const contactAlpha = isDarkCanvas ? 0.78 : 0.28
+        const drawEllipticalShadow = (
+          nx: number,
+          ny: number,
+          nrx: number,
+          nry: number,
+          deg: number,
+          alpha: number
+        ) => {
+          ctx.save()
+          const cx = carX + carDrawW * nx
+          const cy = carY + carDrawH * ny
+          const rx = carDrawW * nrx
+          const ry = carDrawH * nry
+          ctx.translate(cx, cy)
+          if (deg !== 0) ctx.rotate((deg * Math.PI) / 180)
+          ctx.scale(1, ry / Math.max(rx, 1))
+          const grad = ctx.createRadialGradient(0, 0, 1, 0, 0, rx)
+          grad.addColorStop(0, `rgba(${shadowRgb},${alpha})`)
+          grad.addColorStop(0.55, `rgba(${shadowRgb},${(alpha * 0.38).toFixed(3)})`)
+          grad.addColorStop(1, `rgba(${shadowRgb},0)`)
+          ctx.fillStyle = grad
+          ctx.beginPath()
+          ctx.arc(0, 0, rx, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
         }
-        ctx.fillStyle = shadowGrad
-        ctx.beginPath()
-        ctx.arc(0, 0, shadowRx, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.restore()
+        // 整车斜向底盘影 + 前后轮连线补影 + 三轮接地接触影
+        drawEllipticalShadow(0.52, 0.846, 0.395, 0.096, -6.5, ambientAlpha)
+        drawEllipticalShadow(0.69, 0.862, 0.235, 0.044, -10.7, ambientAlpha)
+        drawEllipticalShadow(0.168, 0.873, 0.072, 0.025, 0, contactAlpha)
+        drawEllipticalShadow(0.495, 0.938, 0.088, 0.031, 0, contactAlpha)
+        drawEllipticalShadow(0.882, 0.798, 0.074, 0.027, 0, contactAlpha)
 
         ctx.drawImage(carSprite, carX, carY, carDrawW, carDrawH)
         y += carBlockH

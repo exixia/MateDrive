@@ -12,6 +12,7 @@ import { useAnimatedNumber } from '@/hooks/use-animated-number'
 import { useCachedFetch } from '@/hooks/use-cached-fetch'
 import type { GlobalDatePreset } from '@/hooks/use-date-range'
 import { useSelectedCar } from '@/hooks/use-selected-car'
+import { buildMonotoneCubicPath } from '@/lib/chart-path'
 import { formatDuration } from '@/lib/utils'
 import type { BatteryHealthSummary, ChargeRecord, ChargesResponse } from '@/lib/vehicle-data'
 
@@ -186,7 +187,7 @@ function ChargesPageInner() {
       const y = 16 + ((maxSoh - p.healthPct) / spanSoh) * 84
       return { ...p, x, y, i }
     })
-    const pathD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ')
+    const pathD = buildMonotoneCubicPath(coords)
     const validOdos = points
       .map((p) => p.odometerKm)
       .filter((v): v is number => v != null && v > 0)

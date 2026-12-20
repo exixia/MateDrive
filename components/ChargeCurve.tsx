@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { buildMonotoneCubicPath } from '@/lib/chart-path'
 import type { ChargeSample } from '@/lib/vehicle-data'
 
 const WIDTH = 320
@@ -15,24 +16,6 @@ const Y_BOT = 98
 
 interface TimedSample extends ChargeSample {
   ms: number
-}
-
-function pointsToSmoothPath(pts: Array<{ x: number; y: number }>): string {
-  if (pts.length === 0) return ''
-  if (pts.length === 1) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`
-  if (pts.length === 2) {
-    return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)} L${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`
-  }
-
-  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`
-  for (let i = 1; i < pts.length - 1; i += 1) {
-    const midX = (pts[i].x + pts[i + 1].x) / 2
-    const midY = (pts[i].y + pts[i + 1].y) / 2
-    d += ` Q${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)} ${midX.toFixed(1)},${midY.toFixed(1)}`
-  }
-  const last = pts[pts.length - 1]
-  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`
-  return d
 }
 
 function buildPowerPaths(
@@ -59,7 +42,8 @@ function buildPowerPaths(
   const areaParts: string[] = []
   for (const seg of segments) {
     if (seg.length === 0) continue
-    const path = pointsToSmoothPath(seg)
+    const path = buildMonotoneCubicPath(seg)
+    if (!path) continue
     lineParts.push(path)
     if (seg.length >= 2) {
       const first = seg[0]
@@ -109,7 +93,7 @@ function buildSmoothBatteryPath(
     anchors.push({ ms: last.ms, soc: last.battery! })
   }
 
-  return pointsToSmoothPath(
+  return buildMonotoneCubicPath(
     anchors.map((pt) => ({ x: scaleX(pt.ms), y: scaleY(pt.soc) }))
   )
 }

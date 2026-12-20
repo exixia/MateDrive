@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { buildMonotoneCubicPath } from '@/lib/chart-path'
 import type { Position } from '@/lib/database'
 import { downsampleLTTB } from '@/lib/trajectory'
 import { toTypographicMinus } from '@/lib/units'
@@ -97,9 +98,8 @@ function buildSegmentedPath(
   const areaParts: string[] = []
   for (const seg of segments) {
     if (seg.length === 0) continue
-    const path = seg
-      .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      .join(' ')
+    const path = buildMonotoneCubicPath(seg)
+    if (!path) continue
     lineParts.push(path)
     if (withArea && seg.length >= 2) {
       const first = seg[0]

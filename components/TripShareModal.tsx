@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { withBasePath } from '@/lib/base-path'
+import { traceMonotoneCubicCanvas } from '@/lib/chart-path'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
 import type { Position, Trip } from '@/lib/database'
 import { simplifyTrajectory } from '@/lib/trajectory'
@@ -730,25 +731,21 @@ export default function TripShareModal({
           })
         }
 
-        // 3a. 背景层：海拔地形剪影（极淡暖琥珀填充 + 1px 低饱和度细轮廓）
+        // 3a. 背景层：海拔地形剪影（单调三次平滑曲线 + 极淡暖琥珀填充）
         if (dualProfile.elevation.length >= 2) {
           const elevPts = mapSeriesToPoints(dualProfile.elevation)
           ctx.beginPath()
-          elevPts.forEach((p, idx) => {
-            if (idx === 0) ctx.moveTo(p.x, p.y)
-            else ctx.lineTo(p.x, p.y)
-          })
-          ctx.lineTo(elevPts[elevPts.length - 1].x, pBot)
-          ctx.lineTo(elevPts[0].x, pBot)
-          ctx.closePath()
-          ctx.fillStyle = 'rgba(217, 119, 6, 0.08)'
-          ctx.fill()
+          const elevSpan = traceMonotoneCubicCanvas(ctx, elevPts)
+          if (elevSpan) {
+            ctx.lineTo(elevSpan.last.x, pBot)
+            ctx.lineTo(elevSpan.first.x, pBot)
+            ctx.closePath()
+            ctx.fillStyle = 'rgba(217, 119, 6, 0.08)'
+            ctx.fill()
+          }
 
           ctx.beginPath()
-          elevPts.forEach((p, idx) => {
-            if (idx === 0) ctx.moveTo(p.x, p.y)
-            else ctx.lineTo(p.x, p.y)
-          })
+          traceMonotoneCubicCanvas(ctx, elevPts)
           ctx.strokeStyle = 'rgba(217, 119, 6, 0.36)'
           ctx.lineWidth = 1
           ctx.lineCap = 'round'
@@ -756,7 +753,7 @@ export default function TripShareModal({
           ctx.stroke()
         }
 
-        // 3b. 前景层：蓝色速度实线（无多余填充与阴影），无速度时回退电量曲线
+        // 3b. 前景层：单调三次平滑蓝色速度实线，无速度时回退电量曲线
         const fgSeries =
           dualProfile.speed.length >= 2
             ? dualProfile.speed
@@ -766,10 +763,7 @@ export default function TripShareModal({
         if (fgSeries.length >= 2) {
           const fgPts = mapSeriesToPoints(fgSeries)
           ctx.beginPath()
-          fgPts.forEach((p, idx) => {
-            if (idx === 0) ctx.moveTo(p.x, p.y)
-            else ctx.lineTo(p.x, p.y)
-          })
+          traceMonotoneCubicCanvas(ctx, fgPts)
           ctx.strokeStyle = sky
           ctx.lineWidth = 1.8
           ctx.lineCap = 'round'
