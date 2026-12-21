@@ -42,7 +42,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function buildAgentGuide(origin: string, token: string, locale: string): string {
+function buildAgentGuide(
+  origin: string,
+  token: string,
+  locale: string,
+  defaultCoord: 'gcj02' | 'wgs84'
+): string {
   const baseUrl = `${origin}${withBasePath('')}`.replace(/\/+$/, '')
   const isZh = locale === 'zh' || locale === 'zh-TW'
   if (isZh) {
@@ -52,6 +57,7 @@ function buildAgentGuide(origin: string, token: string, locale: string): string 
       `- 服务地址：${baseUrl}`,
       `- 鉴权请求头：Authorization: Bearer ${token}`,
       '- 权限边界：严格只读（仅允许 GET/HEAD），禁止修改配置或写入数据。',
+      `- 坐标系说明：/api/trips/{id} 默认跟随当前地图源输出 ${defaultCoord.toUpperCase()}（可通过 ?coord=wgs84 或 ?coord=gcj02 显式覆盖，响应顶层会返回 coordSystem 字段）。`,
       '',
       '## 可用只读接口（全部返回 JSON，可选 ?carId=<id> 切换车辆）',
       `- GET ${baseUrl}/api/vehicles                # 车辆列表（id / 车型 / 车漆）`,
@@ -59,7 +65,7 @@ function buildAgentGuide(origin: string, token: string, locale: string): string 
       `- GET ${baseUrl}/api/charges?preset=all      # 充电汇总与记录（preset: month|3m|year|all 或 from/to）`,
       `- GET ${baseUrl}/api/charges/{id}            # 单次充电详情、功率/电量曲线与分时账单`,
       `- GET ${baseUrl}/api/trips?preset=month      # 行程列表`,
-      `- GET ${baseUrl}/api/trips/{id}              # 单次行程详情与 GPS/速度/海拔/功率轨迹点`,
+      `- GET ${baseUrl}/api/trips/{id}?maxPoints=160&coord=${defaultCoord} # 单次行程详情与逐点经纬度/速度/海拔/功率轨迹（maxPoints 最高 1000）`,
       `- GET ${baseUrl}/api/trips/{id}/score        # 单次行程驾驶效率评分`,
       `- GET ${baseUrl}/api/analytics?preset=month  # 周期能耗、温区分布与驾驶评分汇总`,
       `- GET ${baseUrl}/api/footprint?preset=all    # 城市足迹与跨城路线统计`,
@@ -78,6 +84,7 @@ function buildAgentGuide(origin: string, token: string, locale: string): string 
     `- Base URL: ${baseUrl}`,
     `- Auth Header: Authorization: Bearer ${token}`,
     '- Scope: Strictly read-only (GET/HEAD only); config & write endpoints are blocked.',
+    `- Coordinates: /api/trips/{id} defaults to ${defaultCoord.toUpperCase()} (following your map provider; override with ?coord=wgs84 or ?coord=gcj02; response includes coordSystem).`,
     '',
     '## Available Read-Only Endpoints (JSON, optional ?carId=<id>)',
     `- GET ${baseUrl}/api/vehicles                # Vehicle list (id / model / paint)`,
@@ -85,7 +92,7 @@ function buildAgentGuide(origin: string, token: string, locale: string): string 
     `- GET ${baseUrl}/api/charges?preset=all      # Charging summary & sessions (preset: month|3m|year|all)`,
     `- GET ${baseUrl}/api/charges/{id}            # Single charge detail, power/SoC curve & tariff breakdown`,
     `- GET ${baseUrl}/api/trips?preset=month      # Trip list`,
-    `- GET ${baseUrl}/api/trips/{id}              # Single trip detail & GPS/speed/elevation/power samples`,
+    `- GET ${baseUrl}/api/trips/{id}?maxPoints=160&coord=${defaultCoord} # Trip detail & per-point lat/lng/speed/elevation/power samples (maxPoints up to 1000)`,
     `- GET ${baseUrl}/api/trips/{id}/score        # Driving efficiency score for a trip`,
     `- GET ${baseUrl}/api/analytics?preset=month  # Period efficiency, temp buckets & driving scores`,
     `- GET ${baseUrl}/api/footprint?preset=all    # City footprints & intercity routes`,
@@ -99,13 +106,16 @@ function buildAgentGuide(origin: string, token: string, locale: string): string 
 }
 
 export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
-  const { t, locale, formatDateTime } = usePreferences()
+  const { t, locale, units, formatDateTime } = usePreferences()
+  const mapProvider = units.mapProvider
+  const defaultCoord: 'gcj02' | 'wgs84' = mapProvider === 'amap' ? 'gcj02' : 'wgs84'
   const [expanded, setExpanded] = useState(false)
   const [tokens, setTokens] = useState<PublicApiToken[]>([])
   const [maxTokens, setMaxTokens] = useState(10)
   const [demoDisabled, setDemoDisabled] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [nameInput, setNameInput] = useState('')
+  const [acknowledged, setAcknowledged] = useState(false)
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -143,6 +153,10 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
       onToast(t('settings.apiTokensNameRequired'))
       return
     }
+    if (!acknowledged) {
+      onToast(t('settings.apiTokensAckRequired'))
+      return
+    }
     setCreating(true)
     try {
       const res = await fetch(withBasePath('/api/api-tokens'), {
@@ -163,6 +177,7 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
       if (Array.isArray(data.tokens)) setTokens(data.tokens)
       setFreshToken({ token: data.token, name: data.item?.name || trimmed })
       setNameInput('')
+      setAcknowledged(false)
       onToast(t('settings.apiTokensCreated'))
     } finally {
       setCreating(false)
@@ -222,7 +237,7 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
 
   async function handleCopyGuide(tokenValue: string) {
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const guide = buildAgentGuide(origin, tokenValue, locale)
+    const guide = buildAgentGuide(origin, tokenValue, locale, defaultCoord)
     const ok = await copyText(guide)
     onToast(ok ? t('settings.apiTokensGuideCopied') : t('settings.apiTokensCopyFailed'))
   }
@@ -299,35 +314,69 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
                 </div>
               ) : null}
 
-              {/* 新建命名令牌表单 */}
-              <form className="flex gap-2" onSubmit={handleCreate}>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={nameInput}
-                  disabled={creating || tokens.length >= maxTokens}
-                  onChange={(event) => setNameInput(event.target.value)}
-                  placeholder={t('settings.apiTokensNamePlaceholder')}
-                  aria-label={t('settings.apiTokensNameLabel')}
-                  className="min-w-0 flex-1 rounded-lg px-3 py-2 text-[14px] outline-none ink-primary disabled:opacity-50"
-                  style={{ background: 'var(--surface-tint)' }}
-                />
-                <button
-                  type="submit"
-                  disabled={creating || !nameInput.trim() || tokens.length >= maxTokens}
-                  className="btn-primary inline-grid min-h-[38px] shrink-0 place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-80 disabled:opacity-45"
-                >
-                  <span className={`col-start-1 row-start-1 whitespace-nowrap ${creating ? 'invisible' : ''}`}>
-                    {t('settings.apiTokensCreateBtn')}
+              {/* 坐标系规则与数据开放范围告知（生成前需确认） */}
+              <div
+                className="space-y-2 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed"
+                style={{ background: 'var(--surface-tint)' }}
+              >
+                <div className="font-medium ink-primary">{t('settings.apiTokensScopeTitle')}</div>
+                <ul className="space-y-1 pl-4 list-disc ink-secondary">
+                  <li>{t('settings.apiTokensScopeLive')}</li>
+                  <li>{t('settings.apiTokensScopeTrips')}</li>
+                  <li>{t('settings.apiTokensScopeCharges')}</li>
+                </ul>
+                <p className="ink-muted">
+                  {mapProvider === 'amap'
+                    ? t('settings.apiTokensCoordAmap')
+                    : t('settings.apiTokensCoordOsm')}
+                </p>
+                <p className="ink-muted">{t('settings.apiTokensScopeBlocked')}</p>
+              </div>
+
+              {/* 新建命名令牌表单（需勾选知情确认后方可生成） */}
+              <form className="space-y-2.5" onSubmit={handleCreate}>
+                <label className="flex cursor-pointer items-start gap-2.5 select-none">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    disabled={creating || tokens.length >= maxTokens}
+                    onChange={(event) => setAcknowledged(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--accent-sky)]"
+                  />
+                  <span className="text-[12.5px] leading-snug ink-secondary">
+                    {t('settings.apiTokensAckLabel')}
                   </span>
-                  <span
-                    aria-hidden={!creating}
-                    className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${creating ? '' : 'invisible'}`}
+                </label>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={nameInput}
+                    disabled={creating || tokens.length >= maxTokens}
+                    onChange={(event) => setNameInput(event.target.value)}
+                    placeholder={t('settings.apiTokensNamePlaceholder')}
+                    aria-label={t('settings.apiTokensNameLabel')}
+                    className="min-w-0 flex-1 rounded-lg px-3 py-2 text-[14px] outline-none ink-primary disabled:opacity-50"
+                    style={{ background: 'var(--surface-tint)' }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={creating || !acknowledged || !nameInput.trim() || tokens.length >= maxTokens}
+                    className="btn-primary inline-grid min-h-[38px] shrink-0 place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-80 disabled:opacity-45"
                   >
-                    <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
-                    <span>{t('settings.apiTokensCreating')}</span>
-                  </span>
-                </button>
+                    <span className={`col-start-1 row-start-1 whitespace-nowrap ${creating ? 'invisible' : ''}`}>
+                      {t('settings.apiTokensCreateBtn')}
+                    </span>
+                    <span
+                      aria-hidden={!creating}
+                      className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${creating ? '' : 'invisible'}`}
+                    >
+                      <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                      <span>{t('settings.apiTokensCreating')}</span>
+                    </span>
+                  </button>
+                </div>
               </form>
 
               {tokens.length >= maxTokens ? (
