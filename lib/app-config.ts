@@ -264,6 +264,7 @@ export function readLocalConfigFile(): LocalAppConfig | null {
       db: parsed.db,
       amap: parsed.amap,
       preferences: parsed.preferences,
+      apiTokens: Array.isArray(parsed.apiTokens) ? parsed.apiTokens : undefined,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     }
     globalForConfig.__matedriveConfigCache = { mtimeMs: stat.mtimeMs, data: normalized }
@@ -456,6 +457,7 @@ export function updateLocalConfig(updater: (current: LocalAppConfig) => LocalApp
     db: base.db ? { ...base.db } : undefined,
     amap: base.amap ? { ...base.amap } : undefined,
     preferences: base.preferences ? { ...base.preferences } : undefined,
+    apiTokens: base.apiTokens ? base.apiTokens.map((t) => ({ ...t })) : undefined,
   })
   writeLocalConfigFile(next)
   return next
