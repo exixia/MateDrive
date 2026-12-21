@@ -42,6 +42,17 @@ export interface StoredPreferencesConfig {
   mapProvider?: MapProvider
 }
 
+export interface StoredApiToken {
+  id: string
+  name: string
+  prefix: string
+  last4: string
+  hash: string
+  enabled: boolean
+  createdAt: string
+  lastUsedAt?: string | null
+}
+
 export interface LocalAppConfig {
   version: 1
   passwordHash?: string
@@ -51,6 +62,7 @@ export interface LocalAppConfig {
   db?: StoredDbConfig
   amap?: StoredAmapConfig
   preferences?: StoredPreferencesConfig
+  apiTokens?: StoredApiToken[]
   updatedAt: string
 }
 
@@ -570,4 +582,27 @@ export function saveLocalPreferencesConfig(
       preferences: nextPrefs,
     }
   })
+}
+
+export function getStoredApiTokens(): StoredApiToken[] {
+  const config = readLocalConfigFile()
+  if (!Array.isArray(config?.apiTokens)) return []
+  return config.apiTokens.filter(
+    (item): item is StoredApiToken =>
+      Boolean(item) &&
+      typeof item.id === 'string' &&
+      typeof item.name === 'string' &&
+      typeof item.hash === 'string' &&
+      typeof item.enabled === 'boolean'
+  )
+}
+
+export function updateStoredApiTokens(
+  updater: (current: StoredApiToken[]) => StoredApiToken[]
+): StoredApiToken[] {
+  const updated = updateLocalConfig((current) => ({
+    ...current,
+    apiTokens: updater(Array.isArray(current.apiTokens) ? current.apiTokens : []),
+  }))
+  return Array.isArray(updated.apiTokens) ? updated.apiTokens : []
 }

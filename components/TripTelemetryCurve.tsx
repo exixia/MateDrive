@@ -58,7 +58,7 @@ function downsampleTelemetry(positions: Position[], maxPoints = 160): TelemetryP
   }
   const elevSpan = Number.isFinite(minElev) && maxElev > minElev ? maxElev - minElev : 0
 
-  return downsampleLTTB(
+  const sampled = downsampleLTTB(
     parsed,
     maxPoints,
     (pt) => pt.ms,
@@ -69,6 +69,29 @@ function downsampleTelemetry(positions: Position[], maxPoints = 160): TelemetryP
       return normSpd * 0.72 + normElev * 0.28
     }
   )
+
+  // 强制保留全局最高速度点，避免 LTTB 抽稀跳过瞬时极速导致图上微标签与下方汇总极速差 1–2 km/h
+  let peakPoint: TelemetryPoint | null = null
+  for (const pt of parsed) {
+    if (pt.speedKmh != null && (peakPoint == null || pt.speedKmh > (peakPoint.speedKmh ?? -Infinity))) {
+      peakPoint = pt
+    }
+  }
+  if (peakPoint && sampled.length >= 3 && !sampled.some((pt) => pt.ms === peakPoint!.ms)) {
+    let replaceIdx = 1
+    let bestDist = Infinity
+    for (let i = 1; i < sampled.length - 1; i += 1) {
+      const dist = Math.abs(sampled[i].ms - peakPoint.ms)
+      if (dist < bestDist) {
+        bestDist = dist
+        replaceIdx = i
+      }
+    }
+    sampled[replaceIdx] = peakPoint
+    sampled.sort((a, b) => a.ms - b.ms)
+  }
+
+  return sampled
 }
 
 function buildSegmentedPath(
@@ -190,10 +213,23 @@ export default function TripTelemetryCurve({ positions }: { positions: Position[
     const converted = elevationValues.map(toDisplayElev)
     const rawMin = Math.min(...converted)
     const rawMax = Math.max(...converted)
-    const pad = Math.max(10, Math.round((rawMax - rawMin) * 0.15))
-    secMin = Math.floor((rawMin - pad) / 10) * 10
-    secMax = Math.ceil((rawMax + pad) / 10) * 10
-    if (secMax <= secMin) secMax = secMin + 20
+    const rawSpan = Math.max(rawMax - rawMin, 0)
+
+    // 将海拔作为背景地形剪影稳托在图表下半区，避免市区平路被拉伸成高墙遮挡前景蓝色速度曲线：
+    // - 平路/小起伏：峰值约占 25%–34% 高度
+    // - 山路/大起伏：峰值最高约占 45% 高度，轮廓清晰且始终让位于速度主峰
+    const unitScale = isFeet ? 3.28 : 1
+    const bottomPad = Math.max(Math.round(6 * unitScale), Math.round(rawSpan * 0.14))
+    const step =
+      rawSpan >= 200 * unitScale ? 50 : rawSpan >= 80 * unitScale ? 20 : 10
+    secMin = Math.floor((rawMin - bottomPad) / step) * step
+
+    const targetMaxRatio = Math.min(0.46, 0.3 + (rawSpan / (120 * unitScale)) * 0.16)
+    const minTotalSpan = Math.max(60 * unitScale, (rawMax - secMin) / targetMaxRatio)
+    // 跨度对齐到 2 * step，确保右轴中间刻度 (secMin + secMax) / 2 始终为整洁整数
+    const spanStep = step * 2
+    const alignedSpan = Math.max(spanStep, Math.ceil(minTotalSpan / spanStep) * spanStep)
+    secMax = secMin + alignedSpan
   } else if (secondaryMode === 'power') {
     const rawMin = Math.min(0, ...powerValues)
     const rawMax = Math.max(20, ...powerValues)

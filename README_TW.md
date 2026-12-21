@@ -85,6 +85,7 @@ MateDrive 直連你現有的 TeslaMate PostgreSQL 資料庫（**對 TeslaMate �
   - **高德地圖（中國大陸推薦）**：元件內隔離 `WGS-84 → GCJ-02` 偏移轉換，安全金鑰由服務端 `/_AMapService/*` 代理注入；
   - 完整支援「城市足跡（流動跨城飛線 + 中心樞紐光環）」與「軌跡熱力（城市對數熱力光暈 + 發光橙色走廊）」雙模式，以及底部可上拉行程抽屜（支援最近優先 / 最長距離 / 最早優先排序）。
 - **多語系與智慧單位體系**：無路由前綴輕量級多語系（`English` / `简体中文` / `繁體中文` / `Deutsch`），自動跟隨瀏覽器語言即時生效；里程（`km`/`mi`）、溫度（`°C`/`°F`）與胎壓（`bar`/`psi`）預設自動繼承 TeslaMate 資料庫 `settings` 表設定，並支援在設定頁手動覆寫及自訂貨幣符號與 12/24 小時制。
+- **唯讀 API 權杖與 AI Agent 資料分析**：支援於設定頁建立多把獨立命名的唯讀權杖（僅儲存 SHA-256 雜湊，零明文落盤），支援一鍵暫停/恢復/刪除與最近使用時間追蹤；嚴格放行 12 個車輛資料唯讀介面（含即時車況、單次充電曲線與電費、行程軌跡、能耗分析、足跡與電池健康），並支援一鍵複製 Agent 對接說明。
 - **零 `.env` 啟動與安全隔離**：
   - 掛載 `/app/data` 即可啟動，無須提前手寫 `.env`；首次自動產生隨機主金鑰 `.secret` 並以預設密碼 `matedrive` 啟動，登入後強制修改密碼並引導填寫資料庫連線（內建連通性測試，儲存即熱重載無須重啟容器）；
   - 所有資料庫密碼與地圖金鑰均採用 **AES-256-GCM** 加密儲存；
@@ -128,7 +129,41 @@ docker compose logs -f matedrive
 
 > **持久化提示**：請務必保留 `/app/data` 掛載目錄或卷（內含自動產生的 `.secret` 主金鑰與加密後的 `config.json`）。容器升級或重建時只要 `/app/data` 資料不變，所有密碼、資料庫連線與地圖金鑰都會自動保留；映像檔啟動時會自動修正 `/app/data` 權限並降權執行，相容 Synology / QNAP / 飛牛等 NAS 的本地目錄掛載。
 
-### 2. 獨立 Docker 執行 / 本地原始碼建置
+### 2. 讓 AI Agent 幫你一鍵部署（不會寫 Docker 設定也適用）
+
+若不想手動編輯 `docker-compose.yml`，可直接將以下對應情境的指令複製給具備終端機權限的 AI Agent（如 Claude Code、Codex、OpenClaw、Cursor 等），依需求二選一：
+
+#### 方案 A：合併到現有 TeslaMate `docker-compose.yml`（推薦，免對外開放 5432 連接埠）
+
+```text
+請幫我把 MateDrive 合併部署到我現有的 TeslaMate Docker Compose 中，要求如下：
+1. 先定位本機現有的 TeslaMate docker-compose.yml（或 compose.yml），修改前先備份；
+2. 絕對不要更動原有的 teslamate、database、grafana、mosquitto 服務與資料卷；
+3. 在同一份 compose 檔案中新增 matedrive 服務：
+   - image: ghcr.io/exixia/matedrive:latest
+   - container_name: matedrive
+   - restart: always
+   - ports: 對應 3333:3333（若 3333 已被佔用請告知或改用其他空閒連接埠）
+   - volumes: 掛載持久化目錄或命名卷到 /app/data（如 matedrive-data:/app/data）
+   - environment: TZ=Asia/Taipei
+   - 若原 compose 有自訂 networks，請讓 matedrive 加入與 database 相同的網路；
+4. 執行 docker compose up -d matedrive 啟動服務，並確認容器健康及 http://127.0.0.1:3333/api/health 正常回應；
+5. 完成後告訴我存取網址、預設密碼（matedrive），以及網頁初始化精靈中應填寫的資料庫主機名稱（通常為 database）。
+```
+
+#### 方案 B：使用獨立 `docker-compose.yml` 單獨部署（與 TeslaMate 目錄解耦）
+
+```text
+請幫我在獨立目錄（例如 ~/matedrive）建立一份獨立的 docker-compose.yml 來部署 MateDrive，不要修改我現有的 TeslaMate 設定，要求如下：
+1. 使用映像檔 ghcr.io/exixia/matedrive:latest，容器名稱 matedrive，restart: always，對應 3333:3333，持久化掛載 ./matedrive-data:/app/data，設定 TZ=Asia/Taipei；
+2. 檢查現有 TeslaMate database 容器所屬的 Docker 網路或主機 5432 連接埠：
+   - 若可透過 external: true 加入既有網路互通，優先採用以避免暴露 5432 連接埠；
+   - 否則說明需使用區網 IP:5432 連線；
+3. 執行 docker compose up -d 啟動服務，確認容器日誌正常且 http://127.0.0.1:3333/api/health 回應正常；
+4. 完成後提供存取網址、預設登入密碼（matedrive）以及網頁精靈要填寫的資料庫主機名稱。
+```
+
+### 3. 獨立 Docker 執行 / 本地原始碼建置
 
 ```bash
 docker run -d \
@@ -146,7 +181,7 @@ docker run -d \
 docker build -t matedrive:local .
 ```
 
-### 3. 地圖來源設定（支援免 Key 全球地圖 / 高德地圖）
+### 4. 地圖來源設定（支援免 Key 全球地圖 / 高德地圖）
 
 - **全球免費地圖（預設）**：內建 OpenStreetMap 極簡底圖（自適應明暗主題），無須填寫任何 Key 即可直接檢視足跡與行程軌跡。
 - **高德地圖（中國大陸推薦）**：如需中國大陸路網與中文地址解析，可在初始化引導頁或「設定 → 地圖來源」切換至高德地圖並填入：
@@ -154,7 +189,7 @@ docker build -t matedrive:local .
   - **安全金鑰 jscode**（由服務端 `/_AMapService/*` 代理轉發，絕不暴露給瀏覽器）
   - **Web 服務 Key**（用於服務端逆地理編碼與中文地名快取）
 
-### 4. 反向代理設定建議
+### 5. 反向代理設定建議
 
 若透過 Nginx / Caddy / Cloudflare 等反向代理對外提供服務（HTTPS），請透傳真實用戶端 IP 與協定標頭，確保登入限流與 `Secure` Cookie 正常運作：
 
@@ -164,6 +199,25 @@ proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
+
+## AI Agent 唯讀資料存取（Read-Only API Tokens）
+
+MateDrive 內建**多權杖唯讀 API 驗證**，讓 AI Agent、自動化腳本或手機捷徑安全讀取車輛資料進行分析，無須提供主帳號密碼或開放 PostgreSQL：
+
+1. 前往 **「設定 → 唯讀 API 權杖」**（預設收合），輸入備註名稱即可建立獨立權杖（最多 10 把）；
+2. **零明文落盤**：伺服器僅儲存 SHA-256 雜湊與遮罩（`md_ro_••••XXXX`），明文僅於建立當下顯示一次；
+3. **即時暫停 / 恢復 / 刪除**：隨時一鍵暫停（立即回傳 `401`）或恢復，並記錄最近使用時間；
+4. **一鍵複製 Agent 對接說明**：內附執行個體網址、請求標頭與 12 個唯讀介面清單，直接貼給 Agent 即可使用。
+
+支援 `Authorization: Bearer <token>` 與 `X-API-Key: <token>`：
+
+```bash
+curl -H "Authorization: Bearer md_ro_your_token" \
+  "http://<你的IP>:3333/api/analytics?preset=month"
+```
+
+- **嚴格唯讀白名單（僅限 `GET` / `HEAD`）**：`/api/vehicles`、`/api/status`、`/api/charges`、`/api/charges/[id]`、`/api/trips`、`/api/trips/[id]`、`/api/trips/[id]/score`、`/api/analytics`、`/api/footprint`、`/api/battery-health`、`/api/recap`、`/api/geofences`。
+- **嚴格權限隔離**：所有寫入方法、設定/密碼/權杖管理介面與 `/_AMapService/*` 代理皆一律回傳 `403`。
 
 ## 環境變數說明（全部可選）
 

@@ -714,7 +714,7 @@ export default function TripShareModal({
         const pTop = profileLabelY + 9
         const pBot = profileLabelY + 45
 
-        const mapSeriesToPoints = (values: number[]) => {
+        const mapSeriesToPoints = (values: number[], maxHeightRatio = 1) => {
           const sorted = [...values].sort((a, b) => a - b)
           const qLo = sorted[Math.floor((sorted.length - 1) * 0.03)]
           const qHi = sorted[Math.ceil((sorted.length - 1) * 0.97)]
@@ -722,18 +722,19 @@ export default function TripShareModal({
           const minV = qLo - rawSpan * 0.1
           const maxV = qHi + rawSpan * 0.1
           const spanV = Math.max(maxV - minV, 0.5)
+          const plotH = (pBot - pTop) * maxHeightRatio
           return values.map((v, i) => {
             const clamped = Math.max(minV, Math.min(maxV, v))
             return {
               x: pLeft + (i / (values.length - 1)) * (pRight - pLeft),
-              y: pBot - ((clamped - minV) / spanV) * (pBot - pTop),
+              y: pBot - ((clamped - minV) / spanV) * plotH,
             }
           })
         }
 
-        // 3a. 背景层：海拔地形剪影（单调三次平滑曲线 + 极淡暖琥珀填充）
+        // 3a. 背景层：海拔地形剪影（稳托在底部 48% 高度带，避免遮挡蓝色速度主线）
         if (dualProfile.elevation.length >= 2) {
-          const elevPts = mapSeriesToPoints(dualProfile.elevation)
+          const elevPts = mapSeriesToPoints(dualProfile.elevation, 0.48)
           ctx.beginPath()
           const elevSpan = traceMonotoneCubicCanvas(ctx, elevPts)
           if (elevSpan) {

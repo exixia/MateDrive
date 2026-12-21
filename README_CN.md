@@ -85,6 +85,7 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
   - **高德地图（中国大陆推荐）**：组件内隔离 `WGS-84 → GCJ-02` 偏移转换，安全密钥由服务端 `/_AMapService/*` 代理注入；
   - 完整支持「城市足迹（流动跨城飞线 + 中心枢纽光环）」与「轨迹热力（城市对数热力光晕 + 发光橙色走廊）」双模式及底部可上拉行程抽屉。
 - **多语言与智能单位体系**：无路由前缀轻量级多语言切换（`English` / `简体中文` / `繁體中文` / `Deutsch`），支持跟随浏览器自动匹配；里程（`km`/`mi`）、温度（`°C`/`°F`）与胎压（`bar`/`psi`）默认自动继承 TeslaMate 数据库 `settings` 表配置，并支持在设置页手动覆写及自定义货币符号与 12/24 小时制。
+- **只读 API 令牌与 AI Agent 数据分析**：支持在设置页创建多把独立命名的只读令牌（仅存 SHA-256 哈希，零明文落盘），支持一键暂停/恢复/删除与最近使用时间追踪；严格放行 12 个车辆数据只读接口（含实时车况、单次充电曲线与电费、行程轨迹、能耗分析、足迹与电池健康），并支持一键复制 Agent 对接说明。
 - **零 `.env` 启动与安全隔离**：
   - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
   - 所有数据库密码与地图密钥均采用 **AES-256-GCM** 加密存储；
@@ -128,7 +129,41 @@ docker compose logs -f matedrive
 
 > **持久化提示**：请务必保留 `/app/data` 挂载目录或卷（其中包含自动生成的 `.secret` 主密钥与加密后的 `config.json`）。容器升级或重建时只要 `/app/data` 数据不变，所有密码、数据库连接与地图密钥都会自动保留；镜像启动时会自动修正 `/app/data` 权限并降权运行，兼容飞牛 / 群晖等 NAS 的本地目录挂载。
 
-### 2. 独立 Docker 运行 / 本地源码构建
+### 2. 让 AI Agent 帮你一键部署（不会写 Docker 配置也适用）
+
+如果你不想手动编辑 `docker-compose.yml`，可以直接把下面对应场景的指令复制给具备终端权限的 AI Agent（如 Claude Code、Codex、OpenClaw、Cursor 等），按你的环境二选一：
+
+#### 方案 A：合并到现有 TeslaMate `docker-compose.yml`（推荐，无需对外暴露 5432 端口）
+
+```text
+请帮我把 MateDrive 合并部署到我现有的 TeslaMate Docker Compose 中，要求如下：
+1. 先定位我机器上现有的 TeslaMate docker-compose.yml（或 compose.yml），操作前先备份一份；
+2. 绝对不要修改原有的 teslamate、database、grafana、mosquitto 服务及数据卷；
+3. 在同一份 compose 文件中新增 matedrive 服务：
+   - image: ghcr.io/exixia/matedrive:latest
+   - container_name: matedrive
+   - restart: always
+   - ports: 映射 3333:3333（若 3333 端口已被占用请先告诉我或改为其他空闲端口）
+   - volumes: 挂载持久化目录或命名卷到 /app/data（如 matedrive-data:/app/data）
+   - environment: TZ=Asia/Shanghai
+   - 若原 compose 定义了自定义 networks，让 matedrive 加入与 database 相同的网络；
+4. 运行 docker compose up -d matedrive 启动服务，并验证容器状态和 http://127.0.0.1:3333/api/health 返回正常；
+5. 完成后告诉我访问地址、初始密码（matedrive），以及在网页初始化向导里应填写的数据库主机名（通常是 database）和端口。
+```
+
+#### 方案 B：使用独立 `docker-compose.yml` 单独部署（与 TeslaMate 目录解耦）
+
+```text
+请帮我在独立目录（例如 ~/matedrive）创建一份单独的 docker-compose.yml 来部署 MateDrive，不要修改我现有的 TeslaMate 配置，要求如下：
+1. 拉取镜像 ghcr.io/exixia/matedrive:latest，容器名 matedrive，restart: always，映射 3333:3333，持久化挂载 ./matedrive-data:/app/data，设置 TZ=Asia/Shanghai；
+2. 检查我当前运行的 TeslaMate database 容器所在网络或宿主机 5432 端口是否可达：
+   - 若 TeslaMate PostgreSQL 所在 Docker 网络可外部加入（external: true），优先通过只加入该网络互通，避免暴露 5432 端口；
+   - 否则说明需要通过宿主机局域网 IP:5432 连接；
+3. 运行 docker compose up -d 启动服务，验证容器日志无报错且 http://127.0.0.1:3333/api/health 健康检查正常；
+4. 完成后告诉我访问地址、初始登录密码（matedrive）以及网页向导中要填写的数据库主机名。
+```
+
+### 3. 独立 Docker 运行 / 本地源码构建
 
 ```bash
 docker run -d \
@@ -146,7 +181,7 @@ docker run -d \
 docker build -t matedrive:local .
 ```
 
-### 3. 地图源配置（支持免 Key 全球地图 / 高德地图）
+### 4. 地图源配置（支持免 Key 全球地图 / 高德地图）
 
 - **全球免费地图（默认）**：内置 OpenStreetMap 极简底图（自适应明暗主题），无需填写任何 Key 即可直接查看足迹与行程轨迹。
 - **高德地图（中国大陆推荐）**：如需更精细的国内路网与中文地址解析，可在初始化引导页或「设置 → 地图源」切换至高德地图并填入：
@@ -154,7 +189,7 @@ docker build -t matedrive:local .
   - **安全密钥 jscode**（由服务端 `/_AMapService/*` 代理转发，绝不暴露给浏览器）
   - **Web 服务 Key**（用于服务端逆地理编码与中文地名缓存）
 
-### 4. 反向代理配置建议
+### 5. 反向代理配置建议
 
 若通过 Nginx / Caddy / Cloudflare 等反向代理暴露到公网（HTTPS），请透传真实客户端 IP 与协议头，确保登录限流与 `Secure` Cookie 正常工作：
 
@@ -164,6 +199,25 @@ proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
+
+## AI Agent 只读数据接入（Read-Only API Tokens）
+
+MateDrive 内置**多令牌只读 API 鉴权**，方便你让 AI Agent、自动化脚本或快捷指令安全读取车辆数据做深度分析，而无需交出主账号登录密码或直接暴露 PostgreSQL 数据库：
+
+1. 进入 **「设置 → 只读 API 令牌」**（默认折叠），输入备注名（如 `数据分析 Agent`、`iOS 快捷指令`）即可生成独立令牌（最多 10 把）；
+2. **零明文落盘**：服务端仅保存令牌的 SHA-256 哈希与掩码（`md_ro_••••XXXX`），明文仅在生成瞬间展示一次；
+3. **随时一键暂停 / 恢复 / 删除**：怀疑脚本异常或临时停用时可一键暂停（立即 `401` 拦截，后续随时恢复无需重新配置）；支持查看每把令牌的最近调用时间；
+4. **一键复制 Agent 对接说明**：生成后点击「复制 Agent 对接说明」，直接粘贴给你的 AI Agent 即可开箱调用。
+
+调用方式支持标准 `Authorization: Bearer <token>`（同时兼容 `X-API-Key: <token>`）：
+
+```bash
+curl -H "Authorization: Bearer md_ro_your_token" \
+  "http://<你的IP>:3333/api/analytics?preset=month"
+```
+
+- **严格只读白名单（仅允许 `GET` / `HEAD`）**：`/api/vehicles`、`/api/status`、`/api/charges`、`/api/charges/[id]`、`/api/trips`、`/api/trips/[id]`、`/api/trips/[id]/score`、`/api/analytics`、`/api/footprint`、`/api/battery-health`、`/api/recap`、`/api/geofences`。
+- **绝对禁止越权**：任何写操作（`POST`/`PUT`/`PATCH`/`DELETE`）、配置/密码/令牌管理接口以及高德安全密钥代理 `/_AMapService/*` 均会直接返回 `403`。
 
 ## 环境变量说明（全部可选）
 

@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
+import ApiTokensSection from '@/components/ApiTokensSection'
 import InstallPrompt from '@/components/InstallPrompt'
 import { usePreferences } from '@/components/PreferencesProvider'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
@@ -1131,7 +1132,10 @@ export default function SettingsPage() {
           </section>
         ) : null}
 
-        {/* 7. 修改登录密码（可折叠） */}
+        {/* 7. 只读 API 令牌（供 AI Agent / 脚本只读拉取车辆数据，默认折叠） */}
+        <ApiTokensSection onToast={showToast} />
+
+        {/* 8. 修改登录密码（可折叠） */}
         <section className="py-4 text-[15px] hairline-b">
           <button
             type="button"

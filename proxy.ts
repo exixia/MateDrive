@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import {
+  extractApiToken,
+  isReadOnlyApiRoute,
+  verifyReadOnlyApiToken,
+} from '@/lib/api-tokens'
 import { getSetupState } from '@/lib/app-config'
 import { BASE_PATH } from '@/lib/base-path'
 import { DEMO_COOKIE_NAME, isEnvDemoMode } from '@/lib/demo-mode'
@@ -194,6 +199,52 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!session) {
+    const rawApiToken = extractApiToken(request.headers)
+    if (rawApiToken) {
+      const verification = verifyReadOnlyApiToken(rawApiToken)
+      if (verification.status === 'invalid') {
+        return NextResponse.json(
+          { error: '无效的只读 API 令牌', code: 'INVALID_API_TOKEN' },
+          { status: 401, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      if (verification.status === 'paused') {
+        return NextResponse.json(
+          { error: '该只读 API 令牌已暂停', code: 'API_TOKEN_PAUSED' },
+          { status: 401, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      const method = request.method.toUpperCase()
+      if (method !== 'GET' && method !== 'HEAD') {
+        return NextResponse.json(
+          { error: '只读 API 令牌禁止写入或修改操作', code: 'READ_ONLY_TOKEN' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      if (!isReadOnlyApiRoute(pathname)) {
+        return NextResponse.json(
+          { error: '该路径不在只读 API 令牌访问范围内', code: 'ENDPOINT_FORBIDDEN' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      if (setup.mustChangePassword) {
+        return NextResponse.json(
+          { error: '请先在网页端修改初始登录密码', setupStep: 'password' },
+          { status: 428, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      if (!setup.dbConfigured) {
+        return NextResponse.json(
+          { error: '请先在网页端配置 TeslaMate 数据库连接', setupStep: 'db' },
+          { status: 428, headers: { 'Cache-Control': 'no-store' } }
+        )
+      }
+      const response = NextResponse.next()
+      response.headers.set('Cache-Control', 'no-store')
+      response.headers.set('X-MateDrive-Auth', 'read-only-token')
+      return response
+    }
+
     if (isApiLike(pathname)) {
       return NextResponse.json({ error: '未登录' }, { status: 401 })
     }

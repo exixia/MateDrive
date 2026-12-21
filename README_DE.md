@@ -85,6 +85,7 @@ MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Daten
   - **AMap / Gaode (optional für Festlandchina)**: Integrierte `WGS-84 → GCJ-02`-Isolierung und serverseitiger Security-Key-Proxy (`/_AMapService/*`);
   - Unterstützt **Städte-Ansicht** (animierte Fluglinien + Hub-Puls) und **Heatmap** (logarithmischer Städte-Glow + leuchtende Korridore) sowie eine ausklappbare Fahrtenliste mit SQL-Sortierung (Neueste / Längste / Älteste).
 - **Mehrsprachigkeit & automatische Einheiten**: Nahtloser Wechsel zwischen `English`, `简体中文`, `繁體中文` und `Deutsch` ohne URL-Präfixe, inkl. automatischer Browser-Spracherkennung. Übernimmt Distanz- (`km`/`mi`), Temperatur- (`°C`/`°F`) und Reifendruckeinheiten (`bar`/`psi`) direkt aus TeslaMates `settings`-Tabelle, jederzeit überschreibbar samt Währungssymbol (`€` / `$` / `£` / `¥` / benutzerdefiniert) und 12h/24h-Format.
+- **Nur-Lese-API-Tokens für KI-Agenten**: Erstellen Sie in den Einstellungen bis zu 10 benannte Nur-Lese-Tokens (nur als SHA-256-Hash gespeichert, nie im Klartext) mit sofortigem Pausieren, Fortsetzen, Löschen und Nutzungszeitstempel. Deckt alle 12 Fahrzeugdaten-Endpunkte inkl. Einzellade-Details ab, samt 1-Klick-Agent-Anleitung.
 - **Zero-`.env`-Deployment & Sicherheit**:
   - Einfach `/app/data` einbinden und starten — keine `.env`-Datei erforderlich. Erzeugt beim ersten Start automatisch einen `.secret`-Schlüssel, erzwingt den Wechsel des Startpassworts `matedrive` und führt mit integriertem Verbindungstest und Hot-Reload durch die PostgreSQL-Einrichtung (ohne Container-Neustart);
   - Alle sensiblen Zugangsdaten werden mit **AES-256-GCM** verschlüsselt gespeichert;
@@ -128,7 +129,41 @@ docker compose logs -f matedrive
 
 > **Hinweis zur Persistenz**: Bewahren Sie das Volume/Verzeichnis `/app/data` stets auf (enthält den automatisch generierten `.secret`-Masterkey sowie die verschlüsselte `config.json`). Bei Container-Updates bleiben alle Einstellungen automatisch erhalten; der Entrypoint korrigiert Verzeichnisrechte für NAS-Bind-Mounts automatisch.
 
-### 2. Standalone Docker / Aus dem Quellcode bauen
+### 2. Deployment per KI-Agent (Prompt zum Kopieren)
+
+Wenn Sie `docker-compose.yml` nicht selbst bearbeiten möchten, kopieren Sie einfach den passenden Prompt für Ihren KI-Agenten (z. B. Claude Code, Codex, OpenClaw oder Cursor):
+
+#### Option A: In bestehende TeslaMate-`docker-compose.yml` integrieren (Empfohlen — Port 5432 bleibt privat)
+
+```text
+Bitte integriere MateDrive in meinen bestehenden TeslaMate-Docker-Compose-Stack:
+1. Finde meine bestehende TeslaMate docker-compose.yml (oder compose.yml) und erstelle vorab ein Backup.
+2. Ändere die bestehenden Dienste teslamate, database, grafana, mosquitto und deren Volumes NICHT.
+3. Füge den neuen Dienst matedrive hinzu:
+   - image: ghcr.io/exixia/matedrive:latest
+   - container_name: matedrive
+   - restart: always
+   - ports: "3333:3333" (falls belegt, melde es oder schlage einen freien Port vor)
+   - volumes: persistentes Volume oder Bind-Mount nach /app/data (z. B. matedrive-data:/app/data)
+   - environment: TZ=Europe/Berlin
+   - Falls benutzerdefinierte Netzwerke existieren, verbinde matedrive mit demselben Netzwerk wie database.
+4. Starte per `docker compose up -d matedrive` und prüfe Container-Status sowie `http://127.0.0.1:3333/api/health`.
+5. Nenne mir anschließend URL, Startpasswort (`matedrive`) und den DB-Hostnamen (meist `database`) für den Web-Assistenten.
+```
+
+#### Option B: Eigenständige `docker-compose.yml` (Unabhängig vom TeslaMate-Ordner)
+
+```text
+Bitte deploye MateDrive in einem eigenen Verzeichnis (z. B. ~/matedrive) mit einer separaten docker-compose.yml, ohne meine TeslaMate-Dateien anzufassen:
+1. Image `ghcr.io/exixia/matedrive:latest`, container_name `matedrive`, `restart: always`, Port `"3333:3333"`, Volume `./matedrive-data:/app/data`, Zeitzone `TZ=Europe/Berlin`.
+2. Prüfe das Netzwerk meines TeslaMate-database-Containers:
+   - Bevorzugt Beitritt zum bestehenden Docker-Netzwerk (`external: true`), sodass Port 5432 nicht nach außen geöffnet werden muss;
+   - Andernfalls gib die benötigte LAN-IP mit Port 5432 an.
+3. Starte mit `docker compose up -d`, prüfe Logs sowie `http://127.0.0.1:3333/api/health`.
+4. Gib mir URL, Startpasswort (`matedrive`) und den DB-Host für den Web-Assistenten zurück.
+```
+
+### 3. Standalone Docker / Aus dem Quellcode bauen
 
 ```bash
 docker run -d \
@@ -146,12 +181,12 @@ Lokal bauen:
 docker build -t matedrive:local .
 ```
 
-### 3. Kartenanbieter konfigurieren
+### 4. Kartenanbieter konfigurieren
 
 - **Weltweit (Standard)**: Funktioniert sofort mit **OpenStreetMap** — ohne API-Keys oder Konto.
 - **Festlandchina (Optional)**: Wechseln Sie während der Einrichtung oder unter **Einstellungen → Kartenanbieter** zu **AMap (Gaode)** und hinterlegen Sie Ihren Web JS API Key, Security Key (`jscode`, serverseitig über `/_AMapService/*` weitergeleitet) sowie Web Service Key.
 
-### 4. Reverse Proxy (HTTPS)
+### 5. Reverse Proxy (HTTPS)
 
 Wenn MateDrive hinter Nginx, Caddy oder Cloudflare betrieben wird, leiten Sie Client-IP und Protokoll-Header weiter, damit Login-Rate-Limiting und `Secure`-Cookies zuverlässig funktionieren:
 
@@ -161,6 +196,25 @@ proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
+
+## Nur-Lese-API-Zugang für KI-Agenten
+
+MateDrive bietet **Multi-Token-Nur-Lese-Authentifizierung**, damit KI-Agenten, Skripte oder Kurzbefehle Fahrzeugdaten sicher analysieren können — ohne Ihr Login-Passwort oder einen direkten PostgreSQL-Zugang preiszugeben:
+
+1. Öffnen Sie **Einstellungen → Nur-Lese-API-Tokens** (standardmäßig eingeklappt) und erstellen Sie benannte Tokens (bis zu 10 Stück).
+2. **Kein Klartext auf der Festplatte**: Gespeichert werden ausschließlich der SHA-256-Hash sowie eine Maske (`md_ro_••••XXXX`); der Klartext erscheint nur einmalig bei der Erstellung.
+3. **Sofort pausieren / fortsetzen / löschen**: Jedes Token lässt sich sofort pausieren (`401`), wieder aktivieren oder dauerhaft widerrufen, inkl. Zeitstempel der letzten Nutzung.
+4. **1-Klick-Agent-Anleitung**: Kopieren Sie Base-URL, Header und alle 12 Endpunkte direkt für Ihren KI-Agenten.
+
+Authentifizierung via `Authorization: Bearer <token>` (oder `X-API-Key: <token>`):
+
+```bash
+curl -H "Authorization: Bearer md_ro_your_token" \
+  "http://<Ihr-Host>:3333/api/analytics?preset=month"
+```
+
+- **Strikte Nur-Lese-Allowlist (nur `GET` / `HEAD`)**: `/api/vehicles`, `/api/status`, `/api/charges`, `/api/charges/[id]`, `/api/trips`, `/api/trips/[id]`, `/api/trips/[id]/score`, `/api/analytics`, `/api/footprint`, `/api/battery-health`, `/api/recap`, `/api/geofences`.
+- **Harte Sicherheitsgrenze**: Alle Schreibmethoden (`POST`/`PUT`/`PATCH`/`DELETE`), Einstellungs-/Passwort-/Token-Endpunkte sowie der AMap-Proxy (`/_AMapService/*`) werden mit `403` abgelehnt.
 
 ## Umgebungsvariablen (Alle optional)
 
