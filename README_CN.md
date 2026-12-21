@@ -15,9 +15,9 @@
 
 ---
 
-MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate 原表 100% 只读零侵入**），采用极简无框画廊风格与明暗双主题设计，支持**零 `.env` 一键部署 + 网页两步初始化引导**、**免 Key 全球地图与高德地图双引擎切换**、中英双语与自动单位换算，以及完整的 PWA 主屏幕安装体验。
+MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate 原表 100% 只读零侵入，不另建独立业务库**），采用极简无框画廊风格与明暗双主题设计，内置 **AI Agent 原生只读接入（16 个只读接口 + 动态 `/api/docs` 自述文档）**、**零 `.env` 一键部署 + 网页两步初始化引导**、**免 Key 全球地图与高德地图双引擎切换**、四语种（简体中文 / 繁體中文 / English / Deutsch）与自动单位换算，以及完整的 PWA 主屏幕安装体验。
 
-> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，升级至 Next.js 16 + React 19，重绘全部移动端页面与交互，并新增零 `.env` 本地加密持久化配置、两步引导初始化、动态车漆着色、充电 AC/DC 汇总与峰谷分时电价、温度-能耗分析、足迹飞线/热力双模式、中英双语与多单位换算、Leaflet/高德双地图引擎、轻量级 GitHub 版本检测与完整 PWA 体验。
+> **开源来源说明**：本项目基于 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）进行深度重构与二次开发，升级至 Next.js 16 + React 19，重绘全部移动端页面与交互，并新增 AI Agent 多令牌只读 API 与动态 `/api/docs`、零 `.env` 本地加密持久化配置、两步引导初始化、动态车漆着色、充电 AC/DC 汇总与峰谷分时电价、温度-能耗分析、足迹省份聚焦与飞线/热力双模式、四语种与多单位换算、Leaflet/高德双地图引擎、4 套隐私分享海报模板、轻量级 GitHub 版本检测与完整 PWA 体验。
 
 ## 界面预览
 
@@ -75,21 +75,18 @@ MateDrive 直连你现有的 TeslaMate PostgreSQL 数据库（**对 TeslaMate �
 
 ## 核心特性
 
-- **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
-- **车况主页与动态车漆**：根据 TeslaMate `exterior_color` 与车型字段匹配本地去底 2D 车型图并叠加三段金属漆质感；支持五格分段电池条、驻车掉电感知、胎压异常静默提醒（正常时隐藏，偏低时醒目展开四轮数据）与多车切换。
-- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；详情页提供可拖动双轴功率/电量曲线与时间刻度；支持基于 TeslaMate 地理围栏配置峰谷分时电价、手动补录费用，以及高电量样本反推电池健康衰减趋势。
+- **AI Agent 原生只读接入（`/api/docs` 自发现）**：在「设置 → AI Agent 接入」创建多把独立命名的只读令牌（仅存 SHA-256 哈希，零明文落盘），支持一键暂停 / 恢复 / 弹窗确认删除与最近使用追踪；开放 **16 个严格只读 `GET` 接口**（实时车况、按日汇总、历史驻车与哨兵掉电、行程与实际耗电 `energy_kwh`、逐点经纬度轨迹、充电坐标与功率曲线、OTA 更新历史、围栏坐标半径、能耗分析、足迹与电池健康），一键复制极简指令引导 Agent 自动读取 `GET /api/docs`（支持 `?format=json`）。
+- **极简画廊风与双主题 PWA**：全站无冗余卡片包裹、纯细线分隔，明暗双主题均通过 WCAG AA 对比度校准并同步 PWA 状态栏色；支持本地快照秒开、添加到主屏幕，离线时展示友好兜底页且绝不缓存敏感接口与认证页。
+- **车况主页与动态车漆**：根据 TeslaMate `exterior_color` 与车型字段匹配本地去底 2D 车型图并叠加 65 阶金属漆质感与真实贴地透视阴影；支持五格分段电池条、驻车掉电感知、胎压异常静默提醒与多车切换。
+- **充电记录、电池健康与峰谷电价**：按全局周期统计总充入电量、次数、时长与 AC/DC 占比；详情页提供单调三次样条平滑双轴功率/电量曲线与静默峰值标注；支持基于 TeslaMate 地理围栏配置峰谷分时电价、手动补录费用与已计价/未计价诚实分离统计，以及高电量样本反推电池健康衰减趋势。
 - **温度与能耗分析**：过滤短途噪点统计 6 个温区（`<-10°` 至 `>30°`）的平均能耗与续航达成率，汇总四维驾驶评分及周期亮点行程。
-- **隐私分享海报与年度回顾**：支持生成地址与时间可脱敏的行程分享海报与年度回顾卡片，提供 3x 高清导出及移动端系统原生分享（桌面端自动降级为图片下载）。
+- **4 套隐私分享海报与年度回顾**：内置航旅海报、纯净画廊、暗夜遥测、极简纪事 4 套无框模板，支持隐藏地图底图、地址脱敏（仅城市 / 全隐藏）与隐藏时间，提供 3x 高清 PNG 导出及移动端原生分享。
 - **双引擎全屏足迹与行程地图**：
   - **全球免费地图（默认免 Key）**：基于 Leaflet + OpenStreetMap（明暗双主题自适应底图配色），无需申请任何 API Key 即可开箱使用；
   - **高德地图（中国大陆推荐）**：组件内隔离 `WGS-84 → GCJ-02` 偏移转换，安全密钥由服务端 `/_AMapService/*` 代理注入；
-  - 完整支持「城市足迹（流动跨城飞线 + 中心枢纽光环）」与「轨迹热力（城市对数热力光晕 + 发光橙色走廊）」双模式及底部可上拉行程抽屉。
-- **多语言与智能单位体系**：无路由前缀轻量级多语言切换（`English` / `简体中文` / `繁體中文` / `Deutsch`），支持跟随浏览器自动匹配；里程（`km`/`mi`）、温度（`°C`/`°F`）与胎压（`bar`/`psi`）默认自动继承 TeslaMate 数据库 `settings` 表配置，并支持在设置页手动覆写及自定义货币符号与 12/24 小时制。
-- **只读 API 令牌与 AI Agent 数据分析**：支持在设置页创建多把独立命名的只读令牌（仅存 SHA-256 哈希，零明文落盘），支持一键暂停/恢复/删除与最近使用时间追踪；严格放行 12 个车辆数据只读接口（含实时车况、单次充电曲线与电费、行程轨迹、能耗分析、足迹与电池健康），并支持一键复制 Agent 对接说明。
-- **零 `.env` 启动与安全隔离**：
-  - 挂载 `/app/data` 即可启动，无需提前手写 `.env`；首次自动生成随机主密钥 `.secret` 并以初始密码 `matedrive` 启动，登录后强制修改密码并引导填写数据库连接（内置连通性测试，保存即热重载无需重启容器）；
-  - 所有数据库密码与地图密钥均采用 **AES-256-GCM** 加密存储；
-  - 首页仅在有新 Release 时展示可忽略的轻量更新胶囊（服务端缓存 6 小时，3 秒超时静默降级）。
+  - 支持「城市足迹（跨城流动飞线）」与「轨迹热力」双模式、省份联动筛选聚焦与底部可上拉行程抽屉。
+- **四语种与智能单位体系**：无路由前缀轻量级切换（`English` / `简体中文` / `繁體中文` / `Deutsch`），自动继承 TeslaMate `settings` 表单位并支持手动覆写里程、温度、胎压、货币符号与 12/24 小时制。
+- **零 `.env` 启动与三层安全隔离**：挂载 `/app/data` 即可启动，首次自动生成 `.secret` 主密钥并强制修改初始密码；所有数据库密码与地图密钥均采用 **AES-256-GCM** 加密存储；首页轻量更新胶囊每 6 小时静默检查新版本。
 
 ## 快速开始
 
@@ -148,7 +145,8 @@ docker compose logs -f matedrive
    - environment: TZ=Asia/Shanghai
    - 若原 compose 定义了自定义 networks，让 matedrive 加入与 database 相同的网络；
 4. 运行 docker compose up -d matedrive 启动服务，并验证容器状态和 http://127.0.0.1:3333/api/health 返回正常；
-5. 完成后告诉我访问地址、初始密码（matedrive），以及在网页初始化向导里应填写的数据库主机名（通常是 database）和端口。
+5. （推荐安全加固）如果我同意，请帮我在 TeslaMate 的 PostgreSQL 容器中创建一个仅对 TeslaMate 原表拥有 SELECT 权限的最小权限账号 matedrive_ro（不改任何 TeslaMate 原表），并把账号密码和数据库主机名（通常是 database）一起告诉我；
+6. 完成后告诉我访问地址、初始密码（matedrive），以及在网页初始化向导里应填写的数据库连接信息。
 ```
 
 #### 方案 B：使用独立 `docker-compose.yml` 单独部署（与 TeslaMate 目录解耦）
@@ -156,11 +154,12 @@ docker compose logs -f matedrive
 ```text
 请帮我在独立目录（例如 ~/matedrive）创建一份单独的 docker-compose.yml 来部署 MateDrive，不要修改我现有的 TeslaMate 配置，要求如下：
 1. 拉取镜像 ghcr.io/exixia/matedrive:latest，容器名 matedrive，restart: always，映射 3333:3333，持久化挂载 ./matedrive-data:/app/data，设置 TZ=Asia/Shanghai；
-2. 检查我当前运行的 TeslaMate database 容器所在网络或宿主机 5432 端口是否可达：
-   - 若 TeslaMate PostgreSQL 所在 Docker 网络可外部加入（external: true），优先通过只加入该网络互通，避免暴露 5432 端口；
-   - 否则说明需要通过宿主机局域网 IP:5432 连接；
+2. 检查我当前运行的 TeslaMate PostgreSQL（database）容器所在网络或宿主机 5432 端口是否可达：
+   - 若 MateDrive 与 TeslaMate 在同一台机器，优先在独立 compose 里声明该既有网络（external: true）让 matedrive 加入互通，避免对外暴露 5432 端口（主机名填 TeslaMate 数据库容器名或服务名）；
+   - 若跨机器部署，说明需要通过 TeslaMate 宿主机局域网 IP:5432 连接；
 3. 运行 docker compose up -d 启动服务，验证容器日志无报错且 http://127.0.0.1:3333/api/health 健康检查正常；
-4. 完成后告诉我访问地址、初始登录密码（matedrive）以及网页向导中要填写的数据库主机名。
+4. （推荐安全加固）无需修改 TeslaMate 配置，直接在 TeslaMate 的 PostgreSQL 容器中运行 scripts/setup-readonly-db.sh 或对应 SQL，创建对 TeslaMate 原表 100% 物理只读的最小权限账号 matedrive_ro；
+5. 完成后告诉我访问地址、初始登录密码（matedrive）以及网页向导中要填写的数据库主机名与只读账号信息。
 ```
 
 ### 3. 独立 Docker 运行 / 本地源码构建
@@ -200,24 +199,65 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-## AI Agent 只读数据接入（Read-Only API Tokens）
+## AI Agent 只读数据接入（AI Agent Access）
 
 MateDrive 内置**多令牌只读 API 鉴权**，方便你让 AI Agent、自动化脚本或快捷指令安全读取车辆数据做深度分析，而无需交出主账号登录密码或直接暴露 PostgreSQL 数据库：
 
-1. 进入 **「设置 → 只读 API 令牌」**（默认折叠），输入备注名（如 `数据分析 Agent`、`iOS 快捷指令`）即可生成独立令牌（最多 10 把）；
+1. 进入 **「设置 → AI Agent 接入」**（默认折叠），勾选数据访问范围确认并输入备注名（如 `数据分析 Agent`、`iOS 快捷指令`）即可生成独立令牌（最多 10 把）；
 2. **零明文落盘**：服务端仅保存令牌的 SHA-256 哈希与掩码（`md_ro_••••XXXX`），明文仅在生成瞬间展示一次；
-3. **随时一键暂停 / 恢复 / 删除**：怀疑脚本异常或临时停用时可一键暂停（立即 `401` 拦截，后续随时恢复无需重新配置）；支持查看每把令牌的最近调用时间；
-4. **一键复制 Agent 对接说明**：生成后点击「复制 Agent 对接说明」，直接粘贴给你的 AI Agent 即可开箱调用。
+3. **随时一键暂停 / 恢复 / 删除**：怀疑脚本异常或临时停用时可一键暂停（立即 `401` 拦截，后续随时恢复无需重新配置）；删除前带确认弹窗防误触，并支持查看每把令牌的最近调用时间；
+4. **一键复制给 Agent 的指令（自读 `/api/docs`）**：生成后紧贴表单下方展示明文区，点「复制给 Agent 的指令（含令牌）」即可粘贴给 AI Agent；Agent 会自动请求 `GET <你的实际入口>/api/docs`（支持 `?format=json`）读取全部 16 个只读接口、参数与字段说明，不再硬编码接口列表也不暴露内网 IP。
 
 调用方式支持标准 `Authorization: Bearer <token>`（同时兼容 `X-API-Key: <token>`）：
 
 ```bash
 curl -H "Authorization: Bearer md_ro_your_token" \
-  "http://<你的IP>:3333/api/analytics?preset=month"
+  "http://<你的IP>:3333/api/docs"
 ```
 
-- **严格只读白名单（仅允许 `GET` / `HEAD`）**：`/api/vehicles`、`/api/status`、`/api/charges`、`/api/charges/[id]`、`/api/trips`、`/api/trips/[id]`、`/api/trips/[id]/score`、`/api/analytics`、`/api/footprint`、`/api/battery-health`、`/api/recap`、`/api/geofences`。
-- **绝对禁止越权**：任何写操作（`POST`/`PUT`/`PATCH`/`DELETE`）、配置/密码/令牌管理接口以及高德安全密钥代理 `/_AMapService/*` 均会直接返回 `403`。
+- **严格只读白名单（仅允许 `GET` / `HEAD`，共 16 个接口）**：`/api/docs`、`/api/vehicles`、`/api/status`、`/api/daily`、`/api/charges`、`/api/charges/[id]`、`/api/trips`、`/api/trips/[id]`、`/api/trips/[id]/score`、`/api/parking`、`/api/updates`、`/api/analytics`、`/api/footprint`、`/api/battery-health`、`/api/recap`、`/api/geofences`（全部支持 `?from=YYYY-MM-DD&to=YYYY-MM-DD` 免 `preset` 日期过滤与 `?coord=gcj02|wgs84` 坐标系切换）。
+- **三层防写硬边界**：网关层对所有携带令牌的请求强制降权锁定只读（即使同带 Cookie 也绝不提权），所有写操作（`POST`/`PUT`/`PATCH`/`DELETE`）、配置/密码/令牌管理接口、高德安全密钥代理 `/_AMapService/*` 与 Demo 态写接口均会直接返回 `403`。
+
+## 进阶安全：PostgreSQL 最小权限只读账号（TeslaMate 原表内核级物理只读）
+
+MateDrive 本身不修改任何 TeslaMate 原始表，也不内置修改数据库账号的逻辑。如果你希望在**数据库内核层**彻底锁死对 TeslaMate 原始表的任何写入可能（**无论 MateDrive 与 TeslaMate 是合并部署还是独立 `docker-compose.yml` 单独部署均适用**），只需在 **TeslaMate 所在的 PostgreSQL 容器**中创建一个专用的 `matedrive_ro` 账号：
+
+### 方式 1：一键 Shell 脚本自动化创建（推荐）
+
+在运行 TeslaMate 数据库的宿主机（NAS / Linux 服务器）上执行本仓库内置的 [scripts/setup-readonly-db.sh](scripts/setup-readonly-db.sh)（自动识别 TeslaMate 的 PostgreSQL 容器、生成随机强密码、赋权并自检只读权限）：
+
+```bash
+# 克隆仓库或直接下载单文件后执行（默认：TeslaMate 原表 100% 只读，仅保留 MateDrive 3 张辅助表缓存写入）
+bash scripts/setup-readonly-db.sh
+
+# 若存在多个 postgres 容器，可手动指定容器名：
+bash scripts/setup-readonly-db.sh --container teslamate-database-1
+
+# 如需整库 100% 纯只读（开启 default_transaction_read_only = on，连辅助表也禁止写入）：
+bash scripts/setup-readonly-db.sh --strict-readonly
+```
+
+执行完成后，进入 MateDrive **「设置 → TeslaMate 数据库」**，将用户名与密码替换为脚本输出的 `matedrive_ro` 账号，点「测试连接」通过后「保存并热重载」即可（同机独立 Compose 建议按脚本提示加入 TeslaMate 的 `external` 网络，无需对外暴露 `5432`）。
+
+### 方式 2：让 AI Agent 帮你一键完成数据库只读加固（适合已独立部署的用户）
+
+```text
+请帮我为已部署的 MateDrive 配置 PostgreSQL 最小权限只读账号（我的 MateDrive 可能是独立 docker-compose 部署，未与 TeslaMate 合并），要求如下：
+1. 先定位正在运行的 TeslaMate PostgreSQL 容器名、数据库名与管理员用户，绝对不要修改 TeslaMate 现有的 docker-compose.yml、配置或任何原始表结构；
+2. 在该 PostgreSQL 容器内创建专用账号 matedrive_ro（使用随机 24 位强密码）：
+   - 对 public schema 下所有现有表及未来升级新增表（ALTER DEFAULT PRIVILEGES）严格仅授予 SELECT；
+   - 仅当 MateDrive 自身的 3 张辅助表（dashboard_settings、coordinate_addresses、trip_driving_scores）已存在时，仅对这 3 张表授予读写权限（切勿给任何 TeslaMate 原表写权限）；
+3. 用 matedrive_ro 连接数据库做只读校验，确认 cars/drives/charging_processes 的 INSERT/UPDATE/DELETE 权限全为 false 且 SELECT 正常；
+4. 检查 MateDrive 容器与 TeslaMate PostgreSQL 是否在同一 Docker 网络（若是独立 compose 且同机部署，可指导我通过 external 网络直连以避免暴露 5432）；
+5. 最后把生成的用户名、密码与数据库主机名整理给我，供我在 MateDrive 网页「设置 → TeslaMate 数据库」中测试并热重载切换。
+```
+
+## 数据隐私与安全架构
+
+- **不另建独立业务库，不复制或上传任何车辆数据**：所有行程、充电、电量、胎压与位置均直接从你自托管的 TeslaMate PostgreSQL 实时读取，零第三方云端上报或遥测；
+- **对 TeslaMate 原表 100% 零写入**：MateDrive 仅在你的 PostgreSQL 中按需维护 3 张轻量辅助表（`dashboard_settings` 存电价与车型覆写、`coordinate_addresses` 存高德地址缓存、`trip_driving_scores` 存驾驶评分缓存）；即便使用 `--strict-readonly` 禁用这 3 张表写入，主看板仍可完整只读运行；
+- **`/app/data` 仅存加密配置，不含任何行车记录**：仅保存主密钥 `.secret` 与 `config.json`（数据库密码与地图密钥均以 **AES-256-GCM** 加密，登录密码加盐慢哈希，AI Agent 令牌仅存 **SHA-256 哈希**），内存缓存重启即清空；
+- **网关层三层防写与密钥隔离**：登录态使用 `HttpOnly + SameSite=Lax` 签名 Cookie；API 令牌在网关层强制锁定只读白名单且永不提权；高德安全密钥仅由服务端代理注入，绝不暴露给浏览器或 Agent。
 
 ## 环境变量说明（全部可选）
 

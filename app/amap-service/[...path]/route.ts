@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { decryptSecret, getSetting } from '@/lib/settings'
 
 const ALLOWED_PATH = /^v[345]\/[a-zA-Z0-9_./-]+$/
 const MAX_BODY_BYTES = 64 * 1024
 
 async function forward(request: Request, context: { params: Promise<{ path: string[] }> }) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { error: '演示模式禁止访问地图密钥代理', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   try {
     const { path } = await context.params
     const joined = path.join('/')

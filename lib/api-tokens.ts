@@ -11,10 +11,14 @@ export const MAX_API_TOKENS = 10
 const LAST_USED_THROTTLE_MS = 60_000
 
 const EXACT_READ_ONLY_ROUTES = new Set([
+  '/api/docs',
   '/api/vehicles',
   '/api/status',
+  '/api/daily',
   '/api/charges',
   '/api/trips',
+  '/api/parking',
+  '/api/updates',
   '/api/analytics',
   '/api/footprint',
   '/api/battery-health',

@@ -6,11 +6,18 @@ import {
   readLocalConfigFile,
   saveLocalPassword,
 } from '@/lib/app-config'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { MAX_PASSWORD_LENGTH } from '@/lib/passwords'
 import { COOKIE_NAME } from '@/lib/session'
 import { setSetting } from '@/lib/settings'
 
 export async function POST(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { error: '演示模式禁止修改密码', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   const setup = getSetupState()
   if (!setup.mustChangePassword) {
     return NextResponse.json(

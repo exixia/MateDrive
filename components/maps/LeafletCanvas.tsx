@@ -75,6 +75,7 @@ function getHeatBrush(): HTMLCanvasElement {
 export default function LeafletCanvas({
   positions,
   cities,
+  focusCities,
   connections = [],
   viewMode,
   selectedCity,
@@ -248,9 +249,12 @@ export default function LeafletCanvas({
       1,
       ...heatCorridors.map((c) => Math.log1p(Math.max(1, c.trip_count)))
     )
+    const heatSourceCities = (
+      focusCities && focusCities.length > 0 ? focusCities : validCities
+    ).filter((c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude))
     const maxHeatLog = Math.max(
       1,
-      ...validCities.map((c) => Math.log1p(Math.max(1, c.visit_count)))
+      ...heatSourceCities.map((c) => Math.log1p(Math.max(1, c.visit_count)))
     )
 
     let dashPhase = 0
@@ -417,7 +421,7 @@ export default function LeafletCanvas({
           const brush = getHeatBrush()
           const r = HEAT_BRUSH_RADIUS
 
-          for (const city of validCities) {
+          for (const city of heatSourceCities) {
             const pt = map.latLngToContainerPoint([city.latitude, city.longitude])
             if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue
             const bx = pt.x * scale
@@ -495,7 +499,7 @@ export default function LeafletCanvas({
         rafRef.current = null
       }
     }
-  }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick])
+  }, [mapReady, loaded, cities, focusCities, connections, viewMode, selectedCity, themeTick])
 
   // 城市坐标钉（直接使用 WGS-84 经纬度，无 GCJ-02 偏移）
   useEffect(() => {
@@ -561,7 +565,7 @@ export default function LeafletCanvas({
     }
   }, [mapReady, loaded, cities, connections, viewMode, selectedCity, themeTick, zoomTick])
 
-  // 视角自适应：首次加载、切换车辆/时间范围或清除城市筛选时重算视野
+  // 视角自适应：首次加载、切换车辆/时间范围/省份或清除城市筛选时重算视野
   useEffect(() => {
     const map = mapRef.current
     if (!mapReady || !map || !loaded) return
@@ -569,28 +573,31 @@ export default function LeafletCanvas({
     const clearedCity = prevSelectedCityRef.current !== null && selectedCity === null
     prevSelectedCityRef.current = selectedCity
 
-    const validCities = cities.filter(
-      (c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
-    )
-    if (validCities.length === 0) return
+    const targetCities = (
+      focusCities && focusCities.length > 0 ? focusCities : cities
+    ).filter((c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude))
+    if (targetCities.length === 0) return
 
     if (selectedCity == null && (lastFitKeyRef.current !== fitKey || clearedCity)) {
+      const isInitialFit = lastFitKeyRef.current === null
       lastFitKeyRef.current = fitKey
-      if (validCities.length === 1) {
-        map.setView([validCities[0].latitude, validCities[0].longitude], 10, { animate: false })
+      if (targetCities.length === 1) {
+        map.setView([targetCities[0].latitude, targetCities[0].longitude], 8.5, {
+          animate: !isInitialFit,
+        })
       } else {
         const bounds = L.latLngBounds(
-          validCities.map((c) => [c.latitude, c.longitude] as [number, number])
+          targetCities.map((c) => [c.latitude, c.longitude] as [number, number])
         )
         map.fitBounds(bounds, {
           paddingTopLeft: [36, 90],
           paddingBottomRight: [36, 260],
-          maxZoom: 11,
-          animate: false,
+          maxZoom: 10,
+          animate: !isInitialFit,
         })
       }
     }
-  }, [mapReady, loaded, fitKey, selectedCity, positions.length, cities])
+  }, [mapReady, loaded, fitKey, selectedCity, positions.length, cities, focusCities])
 
   // 选中城市时平滑聚焦
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
-import { getTripsPaginated, isPgTimeoutError, type TripSortOrder } from '@/lib/database'
+import { convertCoordPoint, resolveApiCoordSystem, type CoordSystem } from '@/lib/coord-system'
+import { getTripsPaginated, isPgTimeoutError, type PaginatedTrips, type TripSortOrder } from '@/lib/database'
 import { getDemoTripsPaginated, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { resolveHomeRange } from '@/lib/periods'
@@ -22,8 +23,30 @@ const querySchema = z.object({
   to: z.string().optional(),
   city: z.string().optional(),
   sort: z.string().optional(),
+  coord: z.string().optional(),
   refresh: z.string().optional(),
 })
+
+function mapTripListCoords(data: PaginatedTrips, coordSystem: CoordSystem) {
+  if (coordSystem !== 'gcj02') {
+    return { ...data, coordSystem }
+  }
+  return {
+    ...data,
+    coordSystem,
+    trips: data.trips.map((trip) => {
+      const start = convertCoordPoint(trip.start_latitude, trip.start_longitude, 'gcj02')
+      const end = convertCoordPoint(trip.end_latitude, trip.end_longitude, 'gcj02')
+      return {
+        ...trip,
+        start_latitude: start.latitude,
+        start_longitude: start.longitude,
+        end_latitude: end.latitude,
+        end_longitude: end.longitude,
+      }
+    }),
+  }
+}
 
 export async function GET(request: Request) {
   try {
@@ -38,43 +61,52 @@ export async function GET(request: Request) {
     const city = parsed.city?.trim() || undefined
     const sort: TripSortOrder =
       parsed.sort === 'longest' || parsed.sort === 'oldest' ? parsed.sort : 'newest'
-    if (isDemoRequest(request)) {
+    const hasRangeFilter = Boolean(parsed.preset || parsed.from?.trim() || parsed.to?.trim())
+    const effectivePreset = parsed.preset || (hasRangeFilter ? 'custom' : '')
+    const demo = isDemoRequest(request)
+    const coordSystem = await resolveApiCoordSystem(parsed.coord, demo)
+    if (demo) {
       const demoCarId = resolveDemoCarId(parsed.carId)
-      const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
-      return NextResponse.json(
-        getDemoTripsPaginated(
-          page,
-          limit,
-          demoCarId,
-          range,
-          city,
-          sort,
-          resolveDemoLocaleFromRequest(request)
-        ),
-        {
+      const range = hasRangeFilter
+        ? resolveHomeRange(effectivePreset, parsed.from, parsed.to)
+        : undefined
+      const data = getDemoTripsPaginated(
+        page,
+        limit,
+        demoCarId,
+        range,
+        city,
+        sort,
+        resolveDemoLocaleFromRequest(request)
+      )
+      return NextResponse.json(mapTripListCoords(data, coordSystem), {
         headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
       })
     }
     const forceRefresh = shouldBypassCache(request)
     const carId = await resolveCarId(parsed.carId, { forceRefresh })
     if (carId == null) {
-      return NextResponse.json({ trips: [], total: 0, page, limit, hasMore: false })
+      return NextResponse.json({ trips: [], total: 0, page, limit, hasMore: false, coordSystem })
     }
     const version = await getCarDataVersion(carId, forceRefresh)
-    const periodKey = parsed.preset ? rangeCacheKey(parsed.preset, parsed.from, parsed.to) : 'none'
-    const cacheKey = `trips:${carId}:${periodKey}:c${city ?? ''}:s${sort}:p${page}:l${limit}:${version}`
+    const periodKey = hasRangeFilter
+      ? rangeCacheKey(effectivePreset, parsed.from, parsed.to)
+      : 'none'
+    const cacheKey = `trips-v3:${carId}:${periodKey}:c${city ?? ''}:s${sort}:p${page}:l${limit}:${version}`
 
     const { value: tripsData, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
-      resolveRangeQueryTtl(parsed.preset, parsed.to),
+      resolveRangeQueryTtl(effectivePreset, parsed.to),
       () => {
-        const range = parsed.preset ? resolveHomeRange(parsed.preset, parsed.from, parsed.to) : undefined
+        const range = hasRangeFilter
+          ? resolveHomeRange(effectivePreset, parsed.from, parsed.to)
+          : undefined
         return getTripsPaginated(page, limit, carId, range, city, sort)
       },
       { forceRefresh }
     )
     
-    return NextResponse.json(tripsData, {
+    return NextResponse.json(mapTripListCoords(tripsData as PaginatedTrips, coordSystem), {
       headers: { 'X-MateDrive-Cache': hit ? 'HIT' : 'MISS' },
     })
   } catch (error: any) {

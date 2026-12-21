@@ -141,6 +141,8 @@ export interface ChargeRecord {
   geofenceId: number | null
   place: string | null
   address: string | null
+  latitude?: number | null
+  longitude?: number | null
   outsideTemp: number | null
   startRangeKm: number | null
   endRangeKm: number | null
@@ -849,11 +851,14 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       a.neighbourhood,
       a.city,
       a.state,
+      p.latitude,
+      p.longitude,
       ${powerSubquery} AS power_kw,
       ${isDcSubquery} AS is_dc
     FROM charging_processes cp
     LEFT JOIN geofences g ON cp.geofence_id = g.id
     LEFT JOIN addresses a ON cp.address_id = a.id
+    LEFT JOIN positions p ON cp.position_id = p.id
     WHERE cp.car_id = $1
   `
   listSql = appendTimeRange(listSql, listParams, range, 'cp.start_date')
@@ -968,6 +973,8 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
       chargeType: row.is_dc ? 'DC' : 'AC',
       geofenceId: numberOrNull(row.geofence_id),
       ...chargeLocation(row),
+      latitude: numberOrNull(row.latitude),
+      longitude: numberOrNull(row.longitude),
       outsideTemp: numberOrNull(row.outside_temp_avg),
       startRangeKm: numberOrNull(row.start_rated_range_km),
       endRangeKm: numberOrNull(row.end_rated_range_km),
@@ -1036,7 +1043,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
 
 export async function getChargeById(id: number): Promise<ChargeRecord | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
-  const cacheKey = `charge:${id}`
+  const cacheKey = `charge-v2:${id}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
@@ -1120,6 +1127,8 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
         chargeType: row.is_dc ? 'DC' : 'AC',
         geofenceId: numberOrNull(row.geofence_id),
         ...location,
+        latitude,
+        longitude,
         outsideTemp: numberOrNull(row.outside_temp_avg),
         startRangeKm: numberOrNull(row.start_rated_range_km),
         endRangeKm: numberOrNull(row.end_rated_range_km),

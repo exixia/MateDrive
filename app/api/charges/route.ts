@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { resolveCarId } from '@/lib/car-info'
+import { convertCoordPoint, resolveApiCoordSystem, type CoordSystem } from '@/lib/coord-system'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoCharges, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
@@ -10,18 +11,35 @@ import {
   serverCaches,
   shouldBypassCache,
 } from '@/lib/server-cache'
-import { getCarDataVersion, getCharges } from '@/lib/vehicle-data'
+import { getCarDataVersion, getCharges, type ChargesResponse } from '@/lib/vehicle-data'
+
+function mapChargeCoords(data: ChargesResponse, coordSystem: CoordSystem): ChargesResponse & { coordSystem: CoordSystem } {
+  return {
+    ...data,
+    coordSystem,
+    records: data.records.map((rec) => {
+      const pt = convertCoordPoint(rec.latitude, rec.longitude, coordSystem)
+      return {
+        ...rec,
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+      }
+    }),
+  }
+}
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
-  if (isDemoRequest(request)) {
+  const demo = isDemoRequest(request)
+  const coordSystem = await resolveApiCoordSystem(params.get('coord'), demo)
+
+  if (demo) {
     const carId = resolveDemoCarId(params.get('carId'))
     const preset = params.get('preset') || 'all'
     const from = params.get('from')
     const to = params.get('to')
-    return NextResponse.json(
-      getDemoCharges(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request)),
-      {
+    const data = getDemoCharges(carId, resolveHomeRange(preset, from, to), resolveDemoLocaleFromRequest(request))
+    return NextResponse.json(mapChargeCoords(data, coordSystem), {
       headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
     })
   }
@@ -35,14 +53,14 @@ export async function GET(request: Request) {
     const from = params.get('from')
     const to = params.get('to')
     const version = await getCarDataVersion(carId, forceRefresh)
-    const cacheKey = `charges-v3:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
+    const cacheKey = `charges-v4:${carId}:${rangeCacheKey(preset, from, to)}:${version}`
     const { value: charges, hit } = await serverCaches.query.getOrLoad(
       cacheKey,
       resolveRangeQueryTtl(preset, to),
       () => getCharges(carId, resolveHomeRange(preset, from, to)),
       { forceRefresh }
     )
-    return NextResponse.json(charges, {
+    return NextResponse.json(mapChargeCoords(charges as ChargesResponse, coordSystem), {
       headers: { 'X-MateDrive-Cache': hit ? 'HIT' : 'MISS' },
     })
   } catch (error) {

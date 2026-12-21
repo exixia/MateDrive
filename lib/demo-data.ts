@@ -542,6 +542,7 @@ function buildTripFromSeed(seed: DemoTripSeed): Trip {
     ascent: seed.ascent,
     descent: seed.descent,
     car_efficiency: car.efficiency,
+    energy_kwh: Number(Math.max(0, (startRange - endRange) * car.efficiency).toFixed(2)),
     overall_score: seed.carId === 1 ? 91 : 88,
   }
 }
@@ -1015,8 +1016,33 @@ const EN_CHARGE_OVERRIDES: Record<number, { place: string; address: string }> = 
   8102: { place: 'Marin Supercharger', address: '1000 Northgate Dr, San Rafael, CA' },
 }
 
+const DEMO_CHARGE_COORDS_ZH: Record<number, [number, number]> = {
+  8001: [30.2084, 120.212],
+  8002: [30.7642, 120.7555],
+  8003: [30.2084, 120.212],
+  8004: [31.3168, 120.6806],
+  8005: [30.2084, 120.212],
+  8006: [30.2084, 120.212],
+  8007: [29.7921, 121.6534],
+  8101: [31.2304, 121.4737],
+  8102: [31.3041, 121.5011],
+}
+
+const DEMO_CHARGE_COORDS_EN: Record<number, [number, number]> = {
+  8001: [37.4419, -122.143],
+  8002: [37.2358, -121.9624],
+  8003: [37.4419, -122.143],
+  8004: [36.5975, -121.8947],
+  8005: [37.4419, -122.143],
+  8006: [37.4419, -122.143],
+  8007: [36.9741, -122.0308],
+  8101: [37.7586, -122.3837],
+  8102: [38.0066, -122.5446],
+}
+
 function buildChargeRecord(seed: DemoChargeSeed, locale: DemoLocale = 'zh'): ChargeRecord {
   const ov = locale === 'en' ? EN_CHARGE_OVERRIDES[seed.id] : undefined
+  const coords = (locale === 'en' ? DEMO_CHARGE_COORDS_EN : DEMO_CHARGE_COORDS_ZH)[seed.id]
   const place = ov?.place ?? seed.place
   const address = ov?.address ?? seed.address
   const startDate = daysAgo(seed.daysBack, seed.startHour, 10)
@@ -1037,6 +1063,8 @@ function buildChargeRecord(seed: DemoChargeSeed, locale: DemoLocale = 'zh'): Cha
     geofenceId: seed.geofenceId,
     place,
     address,
+    latitude: coords ? coords[0] : null,
+    longitude: coords ? coords[1] : null,
     outsideTemp: seed.outsideTemp,
     startRangeKm: Number((seed.startBattery * 5.15).toFixed(1)),
     endRangeKm: Number((seed.endBattery * 5.15).toFixed(1)),
@@ -1384,5 +1412,322 @@ export function getDemoRecap(
             }
           : null,
     },
+  }
+}
+
+export function getDemoUpdates(carId: number, range: TimeRange, limit = 100) {
+  const id = resolveDemoCarId(carId)
+  const seeds = [
+    { id: id * 100 + 4, version: '2026.26.300.12', daysBack: 4, durationMin: 26 },
+    { id: id * 100 + 3, version: '2026.20.9', daysBack: 32, durationMin: 22 },
+    { id: id * 100 + 2, version: '2026.14.8', daysBack: 74, durationMin: 31 },
+    { id: id * 100 + 1, version: '2026.8.7', daysBack: 118, durationMin: 25 },
+  ]
+  const all = seeds
+    .map((s) => {
+      const start = daysAgo(s.daysBack, 2, 15)
+      const end = new Date(start.getTime() + s.durationMin * 60_000)
+      return {
+        id: s.id,
+        version: s.version,
+        startDate: start.toISOString(),
+        endDate: end.toISOString(),
+        durationMin: s.durationMin,
+      }
+    })
+    .filter((item) => inRange(new Date(item.startDate), range))
+  return {
+    carId: id,
+    total: all.length,
+    updates: all.slice(0, limit),
+  }
+}
+
+export function getDemoParking(
+  carId: number,
+  range: TimeRange,
+  limit = 60,
+  locale: DemoLocale = 'zh'
+) {
+  const id = resolveDemoCarId(carId)
+  const isEn = locale === 'en'
+  const homePlace = isEn
+    ? id === 1
+      ? 'Home · Palo Alto'
+      : 'Pier 70 Garage'
+    : id === 1
+      ? '星河湾地库'
+      : '滨海创意园'
+  const homeCoords: [number, number] = isEn
+    ? id === 1
+      ? [37.4419, -122.143]
+      : [37.7586, -122.3837]
+    : id === 1
+      ? [30.2084, 120.212]
+      : [31.2304, 121.4737]
+  const mallPlace = isEn ? 'Stanford Shopping Center' : '西湖银泰城地库'
+  const mallCoords: [number, number] = isEn ? [37.4436, -122.1714] : [30.2458, 120.1636]
+
+  const rawSeeds = [
+    {
+      daysBack: 0,
+      startHour: 8,
+      durationMin: 340,
+      asleepMin: 310,
+      onlineMin: 30,
+      offlineMin: 0,
+      startBattery: 81,
+      endBattery: 80,
+      drainKwh: 0.6,
+      sentryActive: false,
+      ongoing: true,
+      place: homePlace,
+      coords: homeCoords,
+    },
+    {
+      daysBack: 1,
+      startHour: 20,
+      durationMin: 690,
+      asleepMin: 655,
+      onlineMin: 35,
+      offlineMin: 0,
+      startBattery: 76,
+      endBattery: 75,
+      drainKwh: 0.5,
+      sentryActive: false,
+      ongoing: false,
+      place: homePlace,
+      coords: homeCoords,
+    },
+    {
+      daysBack: 3,
+      startHour: 13,
+      durationMin: 185,
+      asleepMin: 15,
+      onlineMin: 170,
+      offlineMin: 0,
+      startBattery: 68,
+      endBattery: 65,
+      drainKwh: 2.1,
+      sentryActive: true,
+      ongoing: false,
+      place: mallPlace,
+      coords: mallCoords,
+    },
+    {
+      daysBack: 7,
+      startHour: 21,
+      durationMin: 740,
+      asleepMin: 700,
+      onlineMin: 30,
+      offlineMin: 10,
+      startBattery: 84,
+      endBattery: 83,
+      drainKwh: 0.6,
+      sentryActive: false,
+      ongoing: false,
+      place: homePlace,
+      coords: homeCoords,
+    },
+  ]
+
+  const sessions = rawSeeds
+    .map((s) => {
+      const start = daysAgo(s.daysBack, s.startHour, 10)
+      const end = s.ongoing ? null : new Date(start.getTime() + s.durationMin * 60_000)
+      return {
+        startDate: start.toISOString(),
+        endDate: end ? end.toISOString() : null,
+        ongoing: s.ongoing,
+        durationMin: s.durationMin,
+        asleepMin: s.asleepMin,
+        onlineMin: s.onlineMin,
+        offlineMin: s.offlineMin,
+        sleepRatioPct: Number(((s.asleepMin / s.durationMin) * 100).toFixed(1)),
+        startBattery: s.startBattery,
+        endBattery: s.endBattery,
+        drainPct: Math.max(0, s.startBattery - s.endBattery),
+        drainKwh: s.drainKwh,
+        sentryActive: s.sentryActive,
+        place: s.place,
+        latitude: s.coords[0],
+        longitude: s.coords[1],
+      }
+    })
+    .filter((s) => inRange(new Date(s.startDate), range))
+    .slice(0, limit)
+
+  const totalParkedMin = sessions.reduce((acc, s) => acc + s.durationMin, 0)
+  const totalAsleepMin = sessions.reduce((acc, s) => acc + s.asleepMin, 0)
+  const totalOnlineMin = sessions.reduce((acc, s) => acc + s.onlineMin, 0)
+  const totalOfflineMin = sessions.reduce((acc, s) => acc + s.offlineMin, 0)
+  const totalDrainKwh = Number(sessions.reduce((acc, s) => acc + (s.drainKwh ?? 0), 0).toFixed(2))
+  const sentrySessions = sessions.filter((s) => s.sentryActive).length
+
+  const stateTimeline = sessions.flatMap((s) => {
+    const startMs = new Date(s.startDate).getTime()
+    const onlineEnd = new Date(startMs + s.onlineMin * 60_000)
+    const items = [
+      {
+        state: 'asleep',
+        startDate: onlineEnd.toISOString(),
+        endDate: s.endDate,
+        durationMin: s.asleepMin,
+      },
+      {
+        state: 'online',
+        startDate: s.startDate,
+        endDate: onlineEnd.toISOString(),
+        durationMin: s.onlineMin,
+      },
+    ]
+    return items.filter((i) => i.durationMin > 0)
+  })
+
+  return {
+    carId: id,
+    coordSystem: 'wgs84' as const,
+    summary: {
+      sessionCount: sessions.length,
+      totalParkedMin,
+      totalAsleepMin,
+      totalOnlineMin,
+      totalOfflineMin,
+      sleepRatioPct:
+        totalParkedMin > 0 ? Number(((totalAsleepMin / totalParkedMin) * 100).toFixed(1)) : 0,
+      totalDrainKwh,
+      sentrySessions,
+    },
+    sessions,
+    stateTimeline,
+  }
+}
+
+export function getDemoDaily(
+  carId: number,
+  range: TimeRange,
+  order: 'asc' | 'desc' = 'desc',
+  locale: DemoLocale = 'zh'
+) {
+  const id = resolveDemoCarId(carId)
+  const trips = DEMO_TRIP_SEEDS.filter((s) => s.carId === id)
+    .map((s) => buildTripFromSeed(localizeTripSeed(s, locale)))
+    .filter((t) => inRange(new Date(t.start_date), range))
+  const charges = getDemoCharges(id, range, locale)
+
+  type DayAcc = {
+    date: string
+    tripCount: number
+    distanceKm: number
+    drivingDurationMin: number
+    drivingEnergyKwh: number
+    avgWhPerKm: number | null
+    chargeCount: number
+    chargeAddedKwh: number
+    chargeUsedKwh: number
+    chargeCost: number
+    pricedChargeCount: number
+    unpricedChargeCount: number
+  }
+  const byDay = new Map<string, DayAcc>()
+  const ensure = (dateKey: string): DayAcc => {
+    let cur = byDay.get(dateKey)
+    if (!cur) {
+      cur = {
+        date: dateKey,
+        tripCount: 0,
+        distanceKm: 0,
+        drivingDurationMin: 0,
+        drivingEnergyKwh: 0,
+        avgWhPerKm: null,
+        chargeCount: 0,
+        chargeAddedKwh: 0,
+        chargeUsedKwh: 0,
+        chargeCost: 0,
+        pricedChargeCount: 0,
+        unpricedChargeCount: 0,
+      }
+      byDay.set(dateKey, cur)
+    }
+    return cur
+  }
+  const toDayKey = (d: Date) => {
+    const shifted = new Date(d.getTime() + 8 * 60 * 60 * 1000)
+    const y = shifted.getUTCFullYear()
+    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+    const day = String(shifted.getUTCDate()).padStart(2, '0')
+    return `${y}-${m}-${day}`
+  }
+
+  for (const t of trips) {
+    const row = ensure(toDayKey(new Date(t.start_date)))
+    row.tripCount += 1
+    row.distanceKm = Number((row.distanceKm + (t.distance ?? 0)).toFixed(1))
+    row.drivingDurationMin += t.duration_min ?? 0
+    row.drivingEnergyKwh = Number((row.drivingEnergyKwh + (t.energy_kwh ?? 0)).toFixed(2))
+  }
+  for (const c of charges.records) {
+    const row = ensure(toDayKey(new Date(c.startDate)))
+    row.chargeCount += 1
+    row.chargeAddedKwh = Number((row.chargeAddedKwh + (c.energyKwh ?? 0)).toFixed(2))
+    row.chargeUsedKwh = Number(
+      (row.chargeUsedKwh + (c.energyUsedKwh ?? c.energyKwh ?? 0)).toFixed(2)
+    )
+    if (c.cost != null && c.costSource != null) {
+      row.chargeCost = Number((row.chargeCost + c.cost).toFixed(2))
+      row.pricedChargeCount += 1
+    } else {
+      row.unpricedChargeCount += 1
+    }
+  }
+
+  const days = Array.from(byDay.values())
+    .map((d) => ({
+      ...d,
+      avgWhPerKm:
+        d.distanceKm > 0.5 && d.drivingEnergyKwh > 0
+          ? Math.round((d.drivingEnergyKwh * 1000) / d.distanceKm)
+          : null,
+    }))
+    .sort((a, b) => (order === 'asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)))
+
+  const totals = days.reduce(
+    (acc, d) => {
+      acc.tripCount += d.tripCount
+      acc.distanceKm = Number((acc.distanceKm + d.distanceKm).toFixed(1))
+      acc.drivingDurationMin += d.drivingDurationMin
+      acc.drivingEnergyKwh = Number((acc.drivingEnergyKwh + d.drivingEnergyKwh).toFixed(2))
+      acc.chargeCount += d.chargeCount
+      acc.chargeAddedKwh = Number((acc.chargeAddedKwh + d.chargeAddedKwh).toFixed(2))
+      acc.chargeUsedKwh = Number((acc.chargeUsedKwh + d.chargeUsedKwh).toFixed(2))
+      acc.chargeCost = Number((acc.chargeCost + d.chargeCost).toFixed(2))
+      acc.pricedChargeCount += d.pricedChargeCount
+      acc.unpricedChargeCount += d.unpricedChargeCount
+      return acc
+    },
+    {
+      tripCount: 0,
+      distanceKm: 0,
+      drivingDurationMin: 0,
+      drivingEnergyKwh: 0,
+      avgWhPerKm: null as number | null,
+      chargeCount: 0,
+      chargeAddedKwh: 0,
+      chargeUsedKwh: 0,
+      chargeCost: 0,
+      pricedChargeCount: 0,
+      unpricedChargeCount: 0,
+    }
+  )
+  totals.avgWhPerKm =
+    totals.distanceKm > 0.5 && totals.drivingEnergyKwh > 0
+      ? Math.round((totals.drivingEnergyKwh * 1000) / totals.distanceKm)
+      : null
+
+  return {
+    carId: id,
+    dayCount: days.length,
+    totals,
+    days,
   }
 }

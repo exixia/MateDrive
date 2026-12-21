@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getResolvedDbConfig } from '@/lib/app-config'
 import { testDbConnection } from '@/lib/database'
+import { isDemoRequest } from '@/lib/demo-mode'
 
 const testAttempts = new Map<string, { count: number; resetAt: number }>()
 const WINDOW_MS = 5 * 60 * 1000
@@ -33,6 +34,12 @@ function isRateLimited(key: string): boolean {
 }
 
 export async function POST(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { ok: false, error: '演示模式禁止测试外部数据库连接', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   if (isRateLimited(clientKey(request))) {
     return NextResponse.json({ ok: false, error: '测试过于频繁，请稍后再试' }, { status: 429 })
   }

@@ -117,9 +117,44 @@ function buildBootstrapErrorResponse(pathname: string, error: unknown): NextResp
   })
 }
 
+const DEMO_ALLOWED_READ_API = new Set([
+  '/api/demo',
+  '/api/settings',
+  '/api/preferences',
+  '/api/map-config',
+  '/api/map-tile',
+  '/api/version',
+  '/api/api-tokens',
+])
+
+const DEMO_ALLOWED_STATELESS_WRITE_API = new Set([
+  '/api/demo',
+  '/api/preferences',
+  '/api/settings',
+])
+
+function isDemoRequestAllowed(pathname: string, method: string): boolean {
+  const upper = method.toUpperCase()
+  if (!isApiLike(pathname)) {
+    return upper === 'GET' || upper === 'HEAD'
+  }
+  if (pathname.startsWith('/_AMapService') || pathname.startsWith('/amap-service')) {
+    return false
+  }
+  if (upper === 'GET' || upper === 'HEAD') {
+    return isReadOnlyApiRoute(pathname) || DEMO_ALLOWED_READ_API.has(pathname)
+  }
+  if (upper === 'POST' && pathname === '/api/demo') return true
+  if (upper === 'PUT' && DEMO_ALLOWED_STATELESS_WRITE_API.has(pathname)) return true
+  return false
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
   if (isStatic(pathname)) return NextResponse.next()
+
+  const method = request.method.toUpperCase()
+  const rawApiToken = extractApiToken(request.headers)
 
   // 环境变量强制演示模式（DEMO_MODE=true）：零数据库零配置直接开放全站互动演示（兼容只读 Serverless 环境）
   if (isEnvDemoMode()) {
@@ -129,6 +164,12 @@ export async function proxy(request: NextRequest) {
       homeUrl.search = ''
       return NextResponse.redirect(homeUrl)
     }
+    if (!isDemoRequestAllowed(pathname, method)) {
+      return NextResponse.json(
+        { error: '演示模式禁止写入或访问该接口', code: 'DEMO_READ_ONLY' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
     const response = NextResponse.next()
     if (isApiLike(pathname)) {
       response.headers.set('Cache-Control', 'no-store')
@@ -136,22 +177,33 @@ export async function proxy(request: NextRequest) {
     return response
   }
 
-  const demoCookieActive = request.cookies.get(DEMO_COOKIE_NAME)?.value === '1'
-
-  // 允许在未登录/未配置数据库时通过 /api/demo 开关或查询演示模式
-  if (pathname === '/api/demo') {
+  // 允许在未登录/未配置数据库时通过 /api/demo 开关或查询演示模式（仅限未携带只读令牌的浏览器请求）
+  if (pathname === '/api/demo' && !rawApiToken) {
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+      return NextResponse.json(
+        { error: '请求方法不支持' },
+        { status: 405, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
     const response = NextResponse.next()
     response.headers.set('Cache-Control', 'no-store')
     return response
   }
 
-  // Cookie 激活的互动演示模式：放行所有主站页面与只读接口
-  if (demoCookieActive) {
+  // Cookie 激活的互动演示模式：严格限制为只读演示页面/接口 + 纯前端 Cookie 级偏好切换，绝不放行真实写接口与高德代理
+  const demoCookieActive = request.cookies.get(DEMO_COOKIE_NAME)?.value === '1'
+  if (demoCookieActive && !rawApiToken) {
     if (pathname === '/login' || pathname === '/setup') {
       const homeUrl = request.nextUrl.clone()
       homeUrl.pathname = '/'
       homeUrl.search = ''
       return NextResponse.redirect(homeUrl)
+    }
+    if (!isDemoRequestAllowed(pathname, method)) {
+      return NextResponse.json(
+        { error: '演示模式禁止写入或访问该接口', code: 'DEMO_READ_ONLY' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
     }
     const response = NextResponse.next()
     if (isApiLike(pathname)) {
@@ -167,6 +219,51 @@ export async function proxy(request: NextRequest) {
     sessionSecret = getSessionSecret()
   } catch (error) {
     return buildBootstrapErrorResponse(pathname, error)
+  }
+
+  // 只要请求携带了只读 API 令牌，一律按最低权限的只读通道鉴权（即使同时带了任何 Cookie 也绝不提权写入）
+  if (rawApiToken) {
+    const verification = verifyReadOnlyApiToken(rawApiToken)
+    if (verification.status === 'invalid') {
+      return NextResponse.json(
+        { error: '无效的只读 API 令牌', code: 'INVALID_API_TOKEN' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (verification.status === 'paused') {
+      return NextResponse.json(
+        { error: '该只读 API 令牌已暂停', code: 'API_TOKEN_PAUSED' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (method !== 'GET' && method !== 'HEAD') {
+      return NextResponse.json(
+        { error: '只读 API 令牌禁止写入或修改操作', code: 'READ_ONLY_TOKEN' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (!isReadOnlyApiRoute(pathname)) {
+      return NextResponse.json(
+        { error: '该路径不在只读 API 令牌访问范围内', code: 'ENDPOINT_FORBIDDEN' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (setup.mustChangePassword) {
+      return NextResponse.json(
+        { error: '请先在网页端修改初始登录密码', setupStep: 'password' },
+        { status: 428, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (!setup.dbConfigured) {
+      return NextResponse.json(
+        { error: '请先在网页端配置 TeslaMate 数据库连接', setupStep: 'db' },
+        { status: 428, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    const response = NextResponse.next()
+    response.headers.set('Cache-Control', 'no-store')
+    response.headers.set('X-MateDrive-Auth', 'read-only-token')
+    return response
   }
 
   let session = await readSession(request.cookies.get(COOKIE_NAME)?.value, sessionSecret)
@@ -199,52 +296,6 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!session) {
-    const rawApiToken = extractApiToken(request.headers)
-    if (rawApiToken) {
-      const verification = verifyReadOnlyApiToken(rawApiToken)
-      if (verification.status === 'invalid') {
-        return NextResponse.json(
-          { error: '无效的只读 API 令牌', code: 'INVALID_API_TOKEN' },
-          { status: 401, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      if (verification.status === 'paused') {
-        return NextResponse.json(
-          { error: '该只读 API 令牌已暂停', code: 'API_TOKEN_PAUSED' },
-          { status: 401, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      const method = request.method.toUpperCase()
-      if (method !== 'GET' && method !== 'HEAD') {
-        return NextResponse.json(
-          { error: '只读 API 令牌禁止写入或修改操作', code: 'READ_ONLY_TOKEN' },
-          { status: 403, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      if (!isReadOnlyApiRoute(pathname)) {
-        return NextResponse.json(
-          { error: '该路径不在只读 API 令牌访问范围内', code: 'ENDPOINT_FORBIDDEN' },
-          { status: 403, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      if (setup.mustChangePassword) {
-        return NextResponse.json(
-          { error: '请先在网页端修改初始登录密码', setupStep: 'password' },
-          { status: 428, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      if (!setup.dbConfigured) {
-        return NextResponse.json(
-          { error: '请先在网页端配置 TeslaMate 数据库连接', setupStep: 'db' },
-          { status: 428, headers: { 'Cache-Control': 'no-store' } }
-        )
-      }
-      const response = NextResponse.next()
-      response.headers.set('Cache-Control', 'no-store')
-      response.headers.set('X-MateDrive-Auth', 'read-only-token')
-      return response
-    }
-
     if (isApiLike(pathname)) {
       return NextResponse.json({ error: '未登录' }, { status: 401 })
     }

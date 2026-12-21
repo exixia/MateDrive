@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { withBasePath } from '@/lib/base-path'
 
@@ -52,56 +52,28 @@ function buildAgentGuide(
   const isZh = locale === 'zh' || locale === 'zh-TW'
   if (isZh) {
     return [
-      '# MateDrive 只读数据 API 对接说明',
+      '请作为我的 MateDrive 车辆数据分析助手接入我的自托管 MateDrive 实例（严格只读）：',
       '',
-      `- 服务地址：${baseUrl}`,
       `- 鉴权请求头：Authorization: Bearer ${token}`,
-      '- 权限边界：严格只读（仅允许 GET/HEAD），禁止修改配置或写入数据。',
-      `- 坐标系说明：/api/trips/{id} 默认跟随当前地图源输出 ${defaultCoord.toUpperCase()}（可通过 ?coord=wgs84 或 ?coord=gcj02 显式覆盖，响应顶层会返回 coordSystem 字段）。`,
+      `- 参考入口：${baseUrl}（如你通过 Tailscale、反向代理或其他网络环境访问，请使用你实际可连通的 MateDrive 入口地址 <BASE_URL> 拼接路径）`,
+      `- 默认坐标系：${defaultCoord.toUpperCase()}（可通过 ?coord=gcj02|wgs84 覆盖）`,
       '',
-      '## 可用只读接口（全部返回 JSON，可选 ?carId=<id> 切换车辆）',
-      `- GET ${baseUrl}/api/vehicles                # 车辆列表（id / 车型 / 车漆）`,
-      `- GET ${baseUrl}/api/status                  # 实时状态（电量 / 续航 / 胎压 / 温度 / 驻车掉电）`,
-      `- GET ${baseUrl}/api/charges?preset=all      # 充电汇总与记录（preset: month|3m|year|all 或 from/to）`,
-      `- GET ${baseUrl}/api/charges/{id}            # 单次充电详情、功率/电量曲线与分时账单`,
-      `- GET ${baseUrl}/api/trips?preset=month      # 行程列表`,
-      `- GET ${baseUrl}/api/trips/{id}?maxPoints=160&coord=${defaultCoord} # 单次行程详情与逐点经纬度/速度/海拔/功率轨迹（maxPoints 最高 1000）`,
-      `- GET ${baseUrl}/api/trips/{id}/score        # 单次行程驾驶效率评分`,
-      `- GET ${baseUrl}/api/analytics?preset=month  # 周期能耗、温区分布与驾驶评分汇总`,
-      `- GET ${baseUrl}/api/footprint?preset=all    # 城市足迹与跨城路线统计`,
-      `- GET ${baseUrl}/api/battery-health          # 电池健康 SOH 与历史衰减样本`,
-      `- GET ${baseUrl}/api/recap?period=last_12m   # 年度/阶段用车回顾（period: YYYY|last_12m|all）`,
-      `- GET ${baseUrl}/api/geofences               # 地理围栏列表`,
-      '',
-      '## 快速验证示例',
-      `curl -H "Authorization: Bearer ${token}" "${baseUrl}/api/status"`,
+      '接入步骤：',
+      '1. 请先请求 GET <BASE_URL>/api/docs 读取最新的完整只读接口文档（共 16 个只读接口，含日期范围 from/to、日汇总、驻车/哨兵掉电、软件更新、行程与充电坐标等全部参数与返回字段；传 ?format=json 可获取 JSON 版）；',
+      '2. 阅读文档后，直接按我的需求调用对应的只读 GET 接口进行分析。',
     ].join('\n')
   }
 
   return [
-    '# MateDrive Read-Only API Guide',
+    'Please connect to my self-hosted MateDrive instance as my read-only vehicle data analyst:',
     '',
-    `- Base URL: ${baseUrl}`,
     `- Auth Header: Authorization: Bearer ${token}`,
-    '- Scope: Strictly read-only (GET/HEAD only); config & write endpoints are blocked.',
-    `- Coordinates: /api/trips/{id} defaults to ${defaultCoord.toUpperCase()} (following your map provider; override with ?coord=wgs84 or ?coord=gcj02; response includes coordSystem).`,
+    `- Reference URL: ${baseUrl} (if you reach MateDrive via Tailscale, reverse proxy, or another network, substitute your actual reachable <BASE_URL> when building requests)`,
+    `- Default Coordinates: ${defaultCoord.toUpperCase()} (override via ?coord=gcj02|wgs84)`,
     '',
-    '## Available Read-Only Endpoints (JSON, optional ?carId=<id>)',
-    `- GET ${baseUrl}/api/vehicles                # Vehicle list (id / model / paint)`,
-    `- GET ${baseUrl}/api/status                  # Live status (SoC / range / TPMS / temps / drain)`,
-    `- GET ${baseUrl}/api/charges?preset=all      # Charging summary & sessions (preset: month|3m|year|all)`,
-    `- GET ${baseUrl}/api/charges/{id}            # Single charge detail, power/SoC curve & tariff breakdown`,
-    `- GET ${baseUrl}/api/trips?preset=month      # Trip list`,
-    `- GET ${baseUrl}/api/trips/{id}?maxPoints=160&coord=${defaultCoord} # Trip detail & per-point lat/lng/speed/elevation/power samples (maxPoints up to 1000)`,
-    `- GET ${baseUrl}/api/trips/{id}/score        # Driving efficiency score for a trip`,
-    `- GET ${baseUrl}/api/analytics?preset=month  # Period efficiency, temp buckets & driving scores`,
-    `- GET ${baseUrl}/api/footprint?preset=all    # City footprints & intercity routes`,
-    `- GET ${baseUrl}/api/battery-health          # Battery health (SoH) & degradation curve`,
-    `- GET ${baseUrl}/api/recap?period=last_12m   # Annual / period recap (period: YYYY|last_12m|all)`,
-    `- GET ${baseUrl}/api/geofences               # Geofence list`,
-    '',
-    '## Quick Test',
-    `curl -H "Authorization: Bearer ${token}" "${baseUrl}/api/status"`,
+    'Steps:',
+    '1. First call GET <BASE_URL>/api/docs to read the live read-only API specification (16 GET endpoints including from/to date filtering, daily summaries, parking/sentry drain, OTA updates, trip & charge coordinates; append ?format=json for JSON).',
+    '2. Then query the appropriate read-only endpoints to answer my questions.',
   ].join('\n')
 }
 
@@ -118,8 +90,31 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
   const [acknowledged, setAcknowledged] = useState(false)
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-  const [freshToken, setFreshToken] = useState<{ token: string; name: string } | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<PublicApiToken | null>(null)
+  const [freshToken, setFreshToken] = useState<{ id: string; token: string; name: string } | null>(null)
+  const freshTokenRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!pendingDelete) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && busyId !== pendingDelete.id) {
+        setPendingDelete(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pendingDelete, busyId])
+
+  useEffect(() => {
+    if (!freshToken || !freshTokenRef.current) return
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    freshTokenRef.current.scrollIntoView({
+      behavior: reducedMotion ? 'auto' : 'smooth',
+      block: 'nearest',
+    })
+  }, [freshToken])
 
   useEffect(() => {
     let cancelled = false
@@ -175,7 +170,11 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
         return
       }
       if (Array.isArray(data.tokens)) setTokens(data.tokens)
-      setFreshToken({ token: data.token, name: data.item?.name || trimmed })
+      setFreshToken({
+        id: data.item?.id || '',
+        token: data.token,
+        name: data.item?.name || trimmed,
+      })
       setNameInput('')
       setAcknowledged(false)
       onToast(t('settings.apiTokensCreated'))
@@ -223,7 +222,8 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
         return
       }
       if (Array.isArray(data.tokens)) setTokens(data.tokens)
-      setConfirmDeleteId(null)
+      setFreshToken((prev) => (prev && prev.id === id ? null : prev))
+      setPendingDelete(null)
       onToast(t('settings.apiTokensDeleted'))
     } finally {
       setBusyId(null)
@@ -274,46 +274,6 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
             </p>
           ) : (
             <>
-              {/* 单次明文展示区（仅刚生成时显示） */}
-              {freshToken ? (
-                <div
-                  className="space-y-2.5 rounded-xl px-3.5 py-3"
-                  style={{ background: 'var(--surface-tint)' }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-medium" style={{ color: 'var(--accent-amber-text)' }}>
-                      {t('settings.apiTokensOnceWarning', { name: freshToken.name })}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setFreshToken(null)}
-                      className="shrink-0 text-[12px] ink-muted active:opacity-60"
-                    >
-                      {t('common.close')}
-                    </button>
-                  </div>
-                  <div className="select-all break-all rounded-lg px-2.5 py-2 font-mono text-[12px] ink-primary" style={{ background: 'var(--canvas-bg)' }}>
-                    {freshToken.token}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyToken(freshToken.token)}
-                      className="btn-primary min-h-[34px] rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:opacity-80"
-                    >
-                      {t('settings.apiTokensCopyToken')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyGuide(freshToken.token)}
-                      className="btn-secondary min-h-[34px] rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:opacity-70"
-                    >
-                      {t('settings.apiTokensCopyGuide')}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
               {/* 坐标系规则与数据开放范围告知（生成前需确认） */}
               <div
                 className="space-y-2 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed"
@@ -379,6 +339,50 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
                 </div>
               </form>
 
+              {/* 单次明文展示区（紧贴生成表单下方并自动滚动可见，关闭或刷新前可随时复制） */}
+              {freshToken ? (
+                <div
+                  ref={freshTokenRef}
+                  className="space-y-2.5 rounded-xl px-3.5 py-3"
+                  style={{
+                    background: 'var(--surface-tint)',
+                    border: '1px solid var(--accent-sky)',
+                  }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-medium" style={{ color: 'var(--accent-amber-text)' }}>
+                      {t('settings.apiTokensOnceWarning', { name: freshToken.name })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFreshToken(null)}
+                      className="shrink-0 text-[12px] ink-muted active:opacity-60"
+                    >
+                      {t('common.close')}
+                    </button>
+                  </div>
+                  <div className="select-all break-all rounded-lg px-2.5 py-2 font-mono text-[12px] ink-primary" style={{ background: 'var(--canvas-bg)' }}>
+                    {freshToken.token}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyGuide(freshToken.token)}
+                      className="btn-primary min-h-[34px] rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:opacity-80"
+                    >
+                      {t('settings.apiTokensCopyGuide')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyToken(freshToken.token)}
+                      className="btn-secondary min-h-[34px] rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:opacity-70"
+                    >
+                      {t('settings.apiTokensCopyToken')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               {tokens.length >= maxTokens ? (
                 <p className="text-[12px] ink-muted">
                   {t('settings.apiTokensLimitHint', { max: maxTokens })}
@@ -392,7 +396,6 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
                 <div className="divide-y" style={{ borderColor: 'var(--hairline)' }}>
                   {tokens.map((item) => {
                     const isBusy = busyId === item.id
-                    const isDeleting = confirmDeleteId === item.id
                     return (
                       <div key={item.id} className="py-3 first:pt-1 last:pb-1">
                         <div className="flex items-start justify-between gap-3">
@@ -431,57 +434,32 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
                             </div>
                           </div>
 
-                          {isDeleting ? (
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[32px] rounded-full px-2.5 text-[12px] ink-muted active:opacity-60"
-                              >
-                                {t('common.cancel')}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleDelete(item.id)}
-                                className="min-h-[32px] rounded-full px-3 text-[12px] font-medium active:opacity-70"
-                                style={{
-                                  background: 'var(--accent-red-soft)',
-                                  color: 'var(--accent-red-text)',
-                                }}
-                              >
-                                {t('settings.apiTokensConfirmDelete')}
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex shrink-0 items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleToggleEnabled(item)}
-                                className="min-h-[32px] px-1.5 text-[12.5px] font-medium transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
-                                style={{
-                                  color: item.enabled
-                                    ? 'var(--ink-secondary)'
-                                    : 'var(--accent-green-text)',
-                                }}
-                              >
-                                {item.enabled
-                                  ? t('settings.apiTokensPauseBtn')
-                                  : t('settings.apiTokensResumeBtn')}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => setConfirmDeleteId(item.id)}
-                                className="min-h-[32px] px-1.5 text-[12.5px] transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
-                                style={{ color: 'var(--accent-red-text)' }}
-                              >
-                                {t('settings.apiTokensDeleteBtn')}
-                              </button>
-                            </div>
-                          )}
+                          <div className="flex shrink-0 items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleToggleEnabled(item)}
+                              className="min-h-[32px] px-1.5 text-[12.5px] font-medium transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
+                              style={{
+                                color: item.enabled
+                                  ? 'var(--ink-secondary)'
+                                  : 'var(--accent-green-text)',
+                              }}
+                            >
+                              {item.enabled
+                                ? t('settings.apiTokensPauseBtn')
+                                : t('settings.apiTokensResumeBtn')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setPendingDelete(item)}
+                              className="min-h-[32px] px-1.5 text-[12.5px] transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
+                              style={{ color: 'var(--accent-red-text)' }}
+                            >
+                              {t('settings.apiTokensDeleteBtn')}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )
@@ -503,6 +481,81 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
               </div>
             </>
           )}
+        </div>
+      ) : null}
+
+      {/* 删除接入令牌确认弹窗（防止移动端原位连点误删） */}
+      {pendingDelete ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-api-token-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-6 backdrop-blur-[2px]"
+          onClick={() => {
+            if (busyId !== pendingDelete.id) setPendingDelete(null)
+          }}
+        >
+          <div
+            className="w-full max-w-[340px] rounded-2xl p-5"
+            style={{
+              background: 'var(--canvas-bg)',
+              border: '1px solid var(--hairline)',
+              boxShadow: 'var(--sheet-highlight), 0 20px 44px rgba(0, 0, 0, 0.24)',
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="delete-api-token-title" className="text-[16px] font-semibold ink-primary">
+              {t('settings.apiTokensDeleteModalTitle')}
+            </h3>
+            <p className="mt-2 text-[13px] leading-relaxed ink-secondary">
+              {t('settings.apiTokensDeleteModalDesc', { name: pendingDelete.name })}
+            </p>
+            <div
+              className="mt-3 inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[12px] tabular-nums ink-muted"
+              style={{ background: 'var(--surface-tint)' }}
+            >
+              <span>{pendingDelete.name}</span>
+              <span aria-hidden="true">·</span>
+              <span>{pendingDelete.masked}</span>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={busyId === pendingDelete.id}
+                onClick={() => setPendingDelete(null)}
+                className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-70 disabled:opacity-45"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={busyId === pendingDelete.id}
+                onClick={() => handleDelete(pendingDelete.id)}
+                className="inline-grid min-h-[38px] place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-75 disabled:opacity-45"
+                style={{
+                  background: 'var(--accent-red-soft)',
+                  color: 'var(--accent-red-text)',
+                }}
+              >
+                <span
+                  className={`col-start-1 row-start-1 whitespace-nowrap ${
+                    busyId === pendingDelete.id ? 'invisible' : ''
+                  }`}
+                >
+                  {t('settings.apiTokensConfirmDelete')}
+                </span>
+                <span
+                  aria-hidden={busyId !== pendingDelete.id}
+                  className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    busyId === pendingDelete.id ? '' : 'invisible'
+                  }`}
+                >
+                  <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                  <span>{t('settings.apiTokensDeleting')}</span>
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </section>

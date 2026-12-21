@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { convertCoordPoint, resolveApiCoordSystem } from '@/lib/coord-system'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoChargeById, getDemoChargeSamples } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
@@ -20,7 +21,11 @@ export async function GET(
     )
   }
 
-  if (isDemoRequest(request)) {
+  const demo = isDemoRequest(request)
+  const searchParams = new URL(request.url).searchParams
+  const coordSystem = await resolveApiCoordSystem(searchParams.get('coord'), demo)
+
+  if (demo) {
     const locale = resolveDemoLocaleFromRequest(request)
     const charge = getDemoChargeById(chargeId, locale)
     if (!charge) {
@@ -29,9 +34,14 @@ export async function GET(
         { status: 404, headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' } }
       )
     }
+    const pt = convertCoordPoint(charge.latitude, charge.longitude, coordSystem)
     const samples = getDemoChargeSamples(chargeId)
     return NextResponse.json(
-      { charge, samples },
+      {
+        coordSystem,
+        charge: { ...charge, latitude: pt.latitude, longitude: pt.longitude },
+        samples,
+      },
       { headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' } }
     )
   }
@@ -51,9 +61,14 @@ export async function GET(
         { status: 404, headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    const pt = convertCoordPoint(charge.latitude, charge.longitude, coordSystem)
     const samples = await getChargeSamples(chargeId, Boolean(charge.endDate))
     return NextResponse.json(
-      { charge, samples },
+      {
+        coordSystem,
+        charge: { ...charge, latitude: pt.latitude, longitude: pt.longitude },
+        samples,
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     )
   } catch (error) {

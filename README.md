@@ -15,9 +15,9 @@
 
 ---
 
-MateDrive connects directly to your existing TeslaMate PostgreSQL database (**100% read-only and non-intrusive to TeslaMate tables**). Built with a clean, frameless gallery aesthetic, light/dark themes, and full PWA support, it offers **zero-`.env` deployment** with a 2-step web setup wizard and **API-key-free global maps** out of the box.
+MateDrive connects directly to your existing TeslaMate PostgreSQL database (**100% read-only to all TeslaMate tables — no separate vehicle database created**). Built with a clean, frameless gallery aesthetic, light/dark themes, and full PWA support, it features **native AI Agent read-only API access (16 endpoints + live `/api/docs`)**, **zero-`.env` deployment** with a 2-step web setup wizard, **4-language i18n** (`English` / `简体中文` / `繁體中文` / `Deutsch`), and **API-key-free global maps** out of the box.
 
-> **Open-Source Attribution**: Deeply refactored and expanded from [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT License). Upgraded to Next.js 16 + React 19 with completely redesigned mobile UI/UX, zero-`.env` local encrypted configuration, 2-step onboarding, dynamic vehicle paint rendering, AC/DC charging breakdown & time-of-use (TOU) electricity pricing, temperature-efficiency analytics, animated footprint arcs & heatmaps, bilingual i18n, automatic unit localization, dual map engines, lightweight update notifications, and full PWA experience.
+> **Open-Source Attribution**: Deeply refactored and expanded from [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT License). Upgraded to Next.js 16 + React 19 with completely redesigned mobile UI/UX, multi-token AI Agent read-only API & live `/api/docs`, zero-`.env` local encrypted configuration, 2-step onboarding, dynamic vehicle paint rendering, AC/DC charging breakdown & time-of-use (TOU) electricity pricing, temperature-efficiency analytics, province-linked footprint maps & heatmaps, 4-language i18n, automatic unit localization, 4 privacy-first share poster templates, dual map engines, lightweight update notifications, and full PWA experience.
 
 ## Screenshots
 
@@ -75,21 +75,18 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 
 ## Key Features
 
-- **Minimalist Gallery UI & Dual-Theme PWA**: Frameless layout separated by hairline dividers with WCAG AA calibrated light and dark themes. Supports iOS/Android home screen installation with synchronized status bar colors and an offline fallback page (sensitive APIs and auth routes are never cached).
-- **Live Vehicle Overview & Dynamic Paint**: Matches local 2D vehicle artwork to TeslaMate's `exterior_color` and model data with layered metallic paint shading. Includes a 5-segment color-coded battery bar, current parking drain indicator, silent low-TPMS alert (hidden when normal, expands all 4 tires when low), and multi-vehicle switching.
-- **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive dual-axis power/SoC curves, geofence-based time-of-use (TOU) electricity pricing, manual cost entry, and battery degradation trend estimation from high-SoC samples.
+- **Native AI Agent Read-Only Access (`/api/docs` Self-Discovery)**: Create up to 10 independently labeled read-only tokens under **Settings → AI Agent Access** (stored strictly as SHA-256 hashes, never in plaintext) with instant Pause, Resume, confirmed Delete, and last-used tracking. Exposes **16 strictly read-only `GET` endpoints** (live status, daily rollups, parking & sentry drain, trips with actual `energy_kwh`, per-point GPS tracks, charging coordinates & curves, OTA update history, geofence coordinates/radius, analytics, footprints, and battery health) plus a 1-click Agent prompt pointing to live `GET /api/docs` (`?format=json` supported).
+- **Minimalist Gallery UI & Dual-Theme PWA**: Frameless layout separated by hairline dividers with WCAG AA calibrated light and dark themes. Supports instant local-snapshot boot, iOS/Android home screen installation with synchronized status bar colors, and an offline fallback page (sensitive APIs and auth routes are never cached).
+- **Live Vehicle Overview & Dynamic Paint**: Matches local 2D vehicle artwork to TeslaMate's `exterior_color` and model data with 65-step metallic paint shading and true perspective contact shadows. Includes a 5-segment color-coded battery bar, current parking drain indicator, silent low-TPMS alert, and multi-vehicle switching.
+- **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive monotone-cubic power/SoC curves with silent peak callouts, geofence-based TOU electricity pricing, manual cost entry, honest priced/unpriced split stats, and battery degradation trend estimation.
 - **Temperature & Efficiency Analytics**: Filters short-trip noise to analyze average consumption and rated range efficiency across 6 temperature bands (`<-10°C` to `>30°C`, automatically converted for `°F`), paired with 4-axis driving scores and period highlights.
-- **Privacy-First Share Posters & Annual Recap**: Generate anonymized trip share posters and annual recap cards with 3x Retina PNG export and native mobile `navigator.share` support (with automatic download fallback on desktop).
+- **4 Privacy-First Share Posters & Annual Recap**: Choose from 4 frameless templates (Travel Poster, Pure Gallery, Dark Telemetry, Minimal Journal) with hide-map, city-only/hidden address, and hide-time toggles, plus 3x Retina PNG export and native mobile sharing.
 - **Dual Map Engines (Global Keyless + AMap)**:
-  - **Global Free Map (Default)**: Powered by Leaflet + OpenStreetMap with automatic light/dark theme styling — **zero API key required**;
+  - **Global Free Map (Default)**: Powered by Leaflet + OpenStreetMap with automatic light/dark styling — **zero API key required**;
   - **AMap / Gaode (Optional for Mainland China)**: Built-in `WGS-84 → GCJ-02` isolation and server-side security key proxy (`/_AMapService/*`);
-  - Supports both **City Footprints** (animated flight arcs + hub pulse) and **Trajectory Heatmap** (logarithmic city glow + amber corridor lines), plus an expandable trip drawer.
-- **Multi-Language i18n & Smart Unit Localization**: Seamless switching between `English`, `简体中文`, `繁體中文`, and `Deutsch` without URL prefixes, with instant browser language detection. Automatically inherits distance (`km` / `mi`), temperature (`°C` / `°F`), and tire pressure (`bar` / `psi`) units from TeslaMate's `settings` table, with manual overrides in Settings alongside currency symbols (`$` / `€` / `£` / `¥` / `NT$` / custom) and 12h/24h time formats.
-- **Read-Only API Tokens for AI Agents**: Create up to 10 independently labeled read-only tokens in Settings (stored strictly as SHA-256 hashes, never in plaintext) with instant Pause / Resume / Delete and last-used tracking. Exposes all 12 vehicle data endpoints (live status, charges & per-session curves, trips, analytics, footprints, battery health) with one-click Agent Guide copy.
-- **Zero-`.env` Deployment & Security**:
-  - Mount `/app/data` and start immediately—no `.env` file needed. Generates a local `.secret` key on first boot, enforces password change from the initial `matedrive` password, and guides you through PostgreSQL setup with built-in connection testing and hot-reload (no container restart needed);
-  - All sensitive credentials are encrypted at rest with **AES-256-GCM**;
-  - Subtle, dismissible update pill on the home screen when a newer GitHub release is available (6-hour server cache, 3-second timeout with silent fallback).
+  - Supports **City Footprints** and **Trajectory Heatmap**, province-linked viewport focusing, and an expandable trip drawer.
+- **4-Language i18n & Smart Unit Localization**: Seamless switching between `English`, `简体中文`, `繁體中文`, and `Deutsch` without URL prefixes. Automatically inherits distance, temperature, and tire pressure units from TeslaMate's `settings` table with optional overrides in Settings.
+- **Zero-`.env` Deployment & Hardened Security**: Mount `/app/data` and start immediately; auto-generates `.secret`, enforces changing the initial password, encrypts credentials at rest with **AES-256-GCM**, and checks GitHub releases quietly every 6 hours.
 
 ## Quick Start
 
@@ -148,7 +145,8 @@ Please add MateDrive to my existing TeslaMate Docker Compose stack with these co
    - environment: TZ=UTC (set to my server's local timezone)
    - If the compose file defines custom networks, attach matedrive to the same network as database.
 4. Run `docker compose up -d matedrive` and verify container health plus `http://127.0.0.1:3333/api/health`.
-5. Report the URL, initial password (`matedrive`), and the database hostname (usually `database`) to enter in the web setup wizard.
+5. (Optional hardening) If I approve, create a least-privilege PostgreSQL user `matedrive_ro` inside TeslaMate's PostgreSQL container with SELECT-only access on all TeslaMate tables (never altering TeslaMate tables).
+6. Report the URL, initial password (`matedrive`), and the database hostname (usually `database`) + credentials to enter in the web setup wizard.
 ```
 
 #### Option B: Deploy with a standalone `docker-compose.yml` (Decoupled from TeslaMate's folder)
@@ -157,10 +155,11 @@ Please add MateDrive to my existing TeslaMate Docker Compose stack with these co
 Please deploy MateDrive in its own standalone directory (e.g. ~/matedrive) with a dedicated docker-compose.yml without touching my existing TeslaMate files:
 1. Use image `ghcr.io/exixia/matedrive:latest`, container_name `matedrive`, `restart: always`, ports `"3333:3333"`, persistent volume `./matedrive-data:/app/data`, and my local `TZ`.
 2. Inspect how my existing TeslaMate PostgreSQL container is networked:
-   - Prefer joining its existing Docker network (`external: true`) so port 5432 stays private;
-   - Otherwise note the LAN IP and port 5432 required to connect.
+   - If MateDrive and TeslaMate are on the same host, prefer declaring TeslaMate's existing Docker network (`external: true`) in this standalone compose file so port 5432 stays private (use TeslaMate's DB container/service name as DB host);
+   - If deployed on a separate host, note the LAN IP and port 5432 required to connect.
 3. Start it with `docker compose up -d`, verify clean container logs and `http://127.0.0.1:3333/api/health`.
-4. Return the URL, initial password (`matedrive`), and the DB host to enter in the web setup wizard.
+4. (Optional hardening) Without modifying TeslaMate's compose/config, run `scripts/setup-readonly-db.sh` (or equivalent SQL) against TeslaMate's PostgreSQL container to create a least-privilege `matedrive_ro` user that is 100% read-only on all TeslaMate tables.
+5. Return the URL, initial password (`matedrive`), DB host, and read-only DB credentials for the web setup wizard.
 ```
 
 ### 3. Standalone Docker / Build from Source
@@ -197,24 +196,66 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-## AI Agent Read-Only API Access
+## AI Agent Access (Read-Only API Tokens)
 
 MateDrive includes built-in **multi-token read-only API authentication**, letting your AI agents, scripts, or mobile shortcuts safely query vehicle analytics without sharing your login password or exposing PostgreSQL directly:
 
-1. Open **Settings → Read-Only API Tokens** (collapsed by default) and create labeled tokens (e.g. `Analytics Agent`, `iOS Shortcut`, up to 10 tokens).
+1. Open **Settings → AI Agent Access** (collapsed by default), acknowledge the read-only data scope, and create labeled tokens (e.g. `Analytics Agent`, `iOS Shortcut`, up to 10 tokens).
 2. **Zero Plaintext at Rest**: Only the SHA-256 hash and masked suffix (`md_ro_••••XXXX`) are persisted; the full token is shown once upon creation.
-3. **Instant Pause / Resume / Delete**: Pause any token immediately (`401`) without losing it, resume anytime, or revoke permanently, with per-token last-used timestamps.
-4. **One-Click Agent Guide**: Click **Copy Agent Guide** after creating a token to paste ready-to-use base URL, headers, and all 12 endpoints straight into your AI agent.
+3. **Instant Pause / Resume / Confirmed Delete**: Pause any token immediately (`401`) without losing it, resume anytime, or revoke via a confirmation modal, with per-token last-used timestamps.
+4. **One-Click Agent Prompt (Self-Discovering `/api/docs`)**: Right below the form after creation, click **Copy Agent Prompt (with Token)** to paste a concise onboarding prompt straight into your AI agent; the agent calls `GET <BASE_URL>/api/docs` (or `?format=json`) to read all 16 read-only endpoints, parameters, and response schemas dynamically without hardcoded private IPs.
 
 Authenticate via `Authorization: Bearer <token>` (or `X-API-Key: <token>`):
 
 ```bash
 curl -H "Authorization: Bearer md_ro_your_token" \
-  "http://<your-host>:3333/api/analytics?preset=month"
+  "http://<your-host>:3333/api/docs"
 ```
 
-- **Strict Read-Only Allowlist (`GET` / `HEAD` only)**: `/api/vehicles`, `/api/status`, `/api/charges`, `/api/charges/[id]`, `/api/trips`, `/api/trips/[id]`, `/api/trips/[id]/score`, `/api/analytics`, `/api/footprint`, `/api/battery-health`, `/api/recap`, `/api/geofences`.
-- **Hard Security Boundary**: All write methods (`POST`/`PUT`/`PATCH`/`DELETE`), settings/password/token-management routes, and the AMap security proxy (`/_AMapService/*`) are rejected with `403`.
+- **Strict Read-Only Allowlist (`GET` / `HEAD` only, 16 endpoints)**: `/api/docs`, `/api/vehicles`, `/api/status`, `/api/daily`, `/api/charges`, `/api/charges/[id]`, `/api/trips`, `/api/trips/[id]`, `/api/trips/[id]/score`, `/api/parking`, `/api/updates`, `/api/analytics`, `/api/footprint`, `/api/battery-health`, `/api/recap`, `/api/geofences` (supports direct `?from=YYYY-MM-DD&to=YYYY-MM-DD` date filtering without requiring `preset=custom`, plus `?coord=gcj02|wgs84`).
+- **3-Layer Write Lockdown**: Any request carrying an API token is forced onto the lowest-privilege read-only path (even if cookies are also present); all write methods (`POST`/`PUT`/`PATCH`/`DELETE`), settings/password/token-management routes, Demo-mode writes, and the AMap security proxy (`/_AMapService/*`) are rejected with `403`.
+
+## Advanced Hardening: Least-Privilege PostgreSQL User (Database-Level Read-Only)
+
+MateDrive never modifies any TeslaMate table and intentionally omits any database-role mutation logic from the web app. If you want **PostgreSQL kernel-level enforcement** guaranteeing zero writes to TeslaMate's original tables (**works identically whether MateDrive shares TeslaMate's Compose stack or runs in its own standalone `docker-compose.yml`**), create a dedicated `matedrive_ro` user inside **TeslaMate's PostgreSQL container**:
+
+### Method 1: Automated One-Command Script (Recommended)
+
+Run the bundled [scripts/setup-readonly-db.sh](scripts/setup-readonly-db.sh) on the host running TeslaMate's PostgreSQL container (auto-detects the Postgres container, generates a strong random password, grants least privileges, and self-verifies zero write permissions on TeslaMate tables):
+
+```bash
+# Default (recommended): 100% SELECT-only on all TeslaMate tables,
+# keeping RW only on MateDrive's 3 helper tables if already present
+bash scripts/setup-readonly-db.sh
+
+# If multiple Postgres containers exist, specify the container explicitly:
+bash scripts/setup-readonly-db.sh --container teslamate-database-1
+
+# Extreme isolation: 100% SELECT-only across the entire DB (sets default_transaction_read_only = on)
+bash scripts/setup-readonly-db.sh --strict-readonly
+```
+
+Then open **Settings → TeslaMate Database** in MateDrive, switch the username and password to `matedrive_ro`, click **Test Connection**, and **Save & Hot Reload**.
+
+### Method 2: AI Agent Hardening Prompt (For Existing Standalone or Merged Deployments)
+
+```text
+Please harden my existing MateDrive PostgreSQL connection with a least-privilege read-only role (my MateDrive may be deployed in a standalone docker-compose.yml separate from TeslaMate):
+1. Locate my running TeslaMate PostgreSQL container, DB name, and admin user. Do NOT modify TeslaMate's docker-compose.yml, configuration, or any original tables.
+2. Inside that PostgreSQL container, create a dedicated user `matedrive_ro` with a random 24-char password:
+   - Grant SELECT-only on all current and future tables in schema public (`ALTER DEFAULT PRIVILEGES`);
+   - Only if MateDrive's 3 helper tables (`dashboard_settings`, `coordinate_addresses`, `trip_driving_scores`) already exist, grant RW strictly on those 3 tables (NEVER grant write privileges on any TeslaMate table).
+3. Verify as `matedrive_ro` that SELECT on `cars` succeeds while INSERT/UPDATE/DELETE privileges on `cars`, `drives`, and `charging_processes` are all false.
+4. Check if MateDrive and TeslaMate's PostgreSQL share a Docker network (for same-host standalone Compose, advise joining TeslaMate's `external` network so port 5432 stays private).
+5. Return the generated username, password, and DB host so I can update them in MateDrive Settings → TeslaMate Database.
+```
+
+## Data Privacy & Security Architecture
+
+- **No Separate Vehicle Database & Zero Cloud Telemetry**: All trips, charges, battery metrics, TPMS, and locations are queried live from your own TeslaMate PostgreSQL instance. Nothing is duplicated or sent to third-party servers.
+- **100% Non-Intrusive to TeslaMate Tables**: MateDrive never writes to any TeslaMate table. It only maintains 3 lightweight helper tables in your PostgreSQL database (`dashboard_settings` for tariffs/overrides, `coordinate_addresses` for geocode cache, and `trip_driving_scores` for cached scores) — and even with `--strict-readonly` disabling those writes, the dashboard remains fully readable.
+- **Zero Vehicle Data in `/app/data`**: The mounted volume stores only `.secret` (master key) and `config.json` (DB password & map keys encrypted with **AES-256-GCM**, salted login password hash, and **SHA-256** hashes of AI Agent tokens). In-memory LRU caches clear on container restart.
+- **3-Layer Gateway Isolation**: Signed `HttpOnly` + `SameSite=Lax` session cookies, strict read-only gateway lockdown for API tokens (never escalated even if cookies are present), and server-side proxy injection for AMap security keys so secrets never touch the browser or agents.
 
 ## Environment Variables (All Optional)
 

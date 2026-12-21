@@ -199,6 +199,13 @@ export function shanghaiDayKey(date = new Date()): string {
  * - 包含今日的近期动态窗口（today/7d/30d/month/last_12m 等）使用 5m 短 TTL。
  */
 export function resolveRangeQueryTtl(preset?: string | null, to?: string | null): number {
+  const trimmedTo = to?.trim() || ''
+  if (trimmedTo && /^\d{4}-\d{2}-\d{2}/.test(trimmedTo)) {
+    if (trimmedTo.slice(0, 10) < shanghaiDayKey()) {
+      return CACHE_TTL.HISTORICAL_QUERY_MS
+    }
+    return CACHE_TTL.RECENT_QUERY_MS
+  }
   const normalized = (preset || '').trim()
   if (
     normalized === 'all' ||
@@ -216,22 +223,23 @@ export function resolveRangeQueryTtl(preset?: string | null, to?: string | null)
     }
     return CACHE_TTL.RECENT_QUERY_MS
   }
-  if (normalized === 'custom' && to && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    if (to < shanghaiDayKey()) {
-      return CACHE_TTL.HISTORICAL_QUERY_MS
-    }
-    return CACHE_TTL.RECENT_QUERY_MS
-  }
   return CACHE_TTL.RECENT_QUERY_MS
 }
 
+function sanitizeRangeToken(raw?: string | null): string {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 35) return ''
+  return /^[0-9T:.+\-Z ]+$/i.test(trimmed) ? trimmed : ''
+}
+
 export function rangeCacheKey(preset: string, from?: string | null, to?: string | null): string {
-  const normalized = KNOWN_PRESETS.has(preset) ? preset : 'today'
-  if (normalized === 'all') return 'all'
-  if (normalized === 'custom') {
-    const safeFrom = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : ''
-    const safeTo = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : ''
+  const safeFrom = sanitizeRangeToken(from)
+  const safeTo = sanitizeRangeToken(to)
+  if (safeFrom || safeTo || preset === 'custom') {
     return `custom:${safeFrom}:${safeTo}`
   }
+  const normalized = KNOWN_PRESETS.has(preset) ? preset : 'today'
+  if (normalized === 'all') return 'all'
   return `${normalized}:${shanghaiDayKey()}`
 }

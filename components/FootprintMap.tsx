@@ -334,6 +334,38 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
     return cities.filter((c) => formatProvinceLabel(c.province) === effectiveProvince)
   }, [cities, effectiveProvince])
 
+  // 选中省份时：飞线/走廊保留所有「进出该省」及省内直连路线，点位保留本省城市与直连外省端点（防止飞线悬空），
+  // 但地图视野聚焦与热力核心严格锁定在本省城市（mapFocusCities）避免被跨省长飞线拉回全国。
+  const { mapCities, mapFocusCities, mapConnections, mapFitKey } = useMemo(() => {
+    if (!effectiveProvince) {
+      return {
+        mapCities: cities,
+        mapFocusCities: cities,
+        mapConnections: fpData.connections,
+        mapFitKey: scopeKey,
+      }
+    }
+    const provinceCitySet = new Set(visibleCities.map((c) => c.city))
+    const filteredConnections = (fpData.connections || []).filter(
+      (conn) => provinceCitySet.has(conn.from) || provinceCitySet.has(conn.to)
+    )
+    const neededCitySet = new Set(provinceCitySet)
+    for (const conn of filteredConnections) {
+      neededCitySet.add(conn.from)
+      neededCitySet.add(conn.to)
+    }
+    // 本省城市排在前（优先获得标签与中心枢纽权重），直连外省端点跟在后（仅承接跨省飞线落地）
+    const linkedOutsideCities = cities.filter(
+      (c) => !provinceCitySet.has(c.city) && neededCitySet.has(c.city)
+    )
+    return {
+      mapCities: [...visibleCities, ...linkedOutsideCities],
+      mapFocusCities: visibleCities,
+      mapConnections: filteredConnections,
+      mapFitKey: `${scopeKey}:p:${effectiveProvince}`,
+    }
+  }, [effectiveProvince, cities, visibleCities, fpData.connections, scopeKey])
+
   // 桌面端滚轮转横向滚动（非 passive 监听以阻止垂直页面抖动）
   useEffect(() => {
     const strip = cityStripRef.current
@@ -484,13 +516,14 @@ export default function FootprintMap({ selectedCarId, preset = 'month', from = '
       <div className="absolute inset-0 z-0 isolate">
         <FootprintMapCanvas
           positions={positions}
-          cities={cities}
-          connections={fpData.connections}
+          cities={mapCities}
+          focusCities={mapFocusCities}
+          connections={mapConnections}
           viewMode={viewMode}
           selectedCity={selectedCity}
           onSelectCity={handleSelectCity}
           loaded={fpLoaded}
-          fitKey={scopeKey}
+          fitKey={mapFitKey}
         />
       </div>
 

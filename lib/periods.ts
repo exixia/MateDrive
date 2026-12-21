@@ -23,8 +23,10 @@ function startOfDay(year: number, month: number, day: number) {
 }
 
 function parseDay(value: string | null | undefined): { year: number; month: number; day: number } | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const [year, month, day] = value.split('-').map(Number)
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null
+  const [year, month, day] = trimmed.split('-').map(Number)
   if (!year || !month || !day || month < 1 || month > 12 || day < 1 || day > 31) return null
   // 校验真实日历日期，防止 2025-02-31 静默溢出
   const probe = new Date(Date.UTC(year, month - 1, day))
@@ -38,9 +40,51 @@ function parseDay(value: string | null | undefined): { year: number; month: numb
   return { year, month: month - 1, day }
 }
 
+/**
+ * 解析日期/时间边界：
+ * - YYYY-MM-DD：按本地自然日整天（start=当天 00:00:00，end=次日 00:00:00 排他上界，覆盖 to 当天全天）
+ * - ISO 8601 时间戳（支持带时区 Z / +08:00 或无时区默认东八区）：start=精确时刻，end=+1ms 实现闭区间语义
+ */
+export function parseRangeBound(value: string | null | undefined, edge: 'start' | 'end'): Date | null {
+  if (!value) return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+
+  const day = parseDay(trimmed)
+  if (day) {
+    return edge === 'start'
+      ? startOfDay(day.year, day.month, day.day)
+      : startOfDay(day.year, day.month, day.day + 1)
+  }
+
+  // 支持 ISO 8601 时间戳（如 2026-12-01T08:00:00Z / 2026-12-01T08:00:00+08:00 / 2026-12-01 08:00:00）
+  const isoCandidate = trimmed.includes(' ') && !trimmed.includes('T')
+    ? trimmed.replace(' ', 'T')
+    : trimmed
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?$/i.test(isoCandidate)) {
+    return null
+  }
+  const hasOffset = /(Z|[+-]\d{2}:?\d{2})$/i.test(isoCandidate)
+  const parsed = new Date(hasOffset ? isoCandidate : `${isoCandidate}+08:00`)
+  if (Number.isNaN(parsed.getTime())) return null
+  return edge === 'end' ? new Date(parsed.getTime() + 1) : parsed
+}
+
+export function hasExplicitDateBounds(from?: string | null, to?: string | null): boolean {
+  return Boolean(from?.trim() || to?.trim())
+}
+
 export function resolveHomeRange(preset: string, from?: string | null, to?: string | null): TimeRange {
   const now = new Date()
   const { year, month, day } = parts(now)
+
+  // 只要显式传入 from 或 to，即按自定义区间过滤（无需强行搭配 preset=custom，兼容单边过滤与 ISO 时间）
+  if (hasExplicitDateBounds(from, to) || preset === 'custom') {
+    const start = parseRangeBound(from, 'start')
+    const end = parseRangeBound(to, 'end')
+    return { start, end }
+  }
+
   if (preset === 'all') return { start: null, end: null }
   if (preset === 'yesterday') {
     return { start: startOfDay(year, month, day - 1), end: startOfDay(year, month, day) }
@@ -53,19 +97,13 @@ export function resolveHomeRange(preset: string, from?: string | null, to?: stri
   if (preset === 'lastMonth') {
     return { start: startOfDay(year, month - 1, 1), end: startOfDay(year, month, 1) }
   }
-  if (preset === 'custom') {
-    const startDay = parseDay(from)
-    const endDay = parseDay(to)
-    if (!startDay || !endDay) return { start: null, end: null }
-    return {
-      start: startOfDay(startDay.year, startDay.month, startDay.day),
-      end: startOfDay(endDay.year, endDay.month, endDay.day + 1),
-    }
-  }
   return { start: startOfDay(year, month, day), end: now }
 }
 
 export function resolveFootprintRange(preset: string, from?: string | null, to?: string | null): TimeRange {
+  if (hasExplicitDateBounds(from, to)) {
+    return resolveHomeRange('custom', from, to)
+  }
   const now = new Date()
   const { year, month, day } = parts(now)
   if (preset === 'year') return { start: startOfDay(year, 0, 1), end: now }

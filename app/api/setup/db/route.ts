@@ -7,9 +7,16 @@ import {
   saveLocalPreferencesConfig,
 } from '@/lib/app-config'
 import { ensureMateDriveTables, resetPool, testDbConnection } from '@/lib/database'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { ensureSettingsTable, resetSettingsTableState } from '@/lib/settings'
 
 export async function POST(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { error: '演示模式禁止修改数据库配置', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   const body = await request.json().catch(() => null)
   if (!body || typeof body !== 'object') {
     return NextResponse.json({ error: '参数无效' }, { status: 400 })

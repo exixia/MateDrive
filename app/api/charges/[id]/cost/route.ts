@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { parsePositiveInt32, serverCaches } from '@/lib/server-cache'
 import { setManualChargeCost } from '@/lib/tariff'
 import { getChargeById } from '@/lib/vehicle-data'
@@ -7,6 +8,12 @@ export async function PUT(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { error: '演示模式禁止修改充电费用', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   const { id } = await context.params
   const chargeId = parsePositiveInt32(id)
   if (chargeId == null) {

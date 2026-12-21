@@ -89,11 +89,46 @@ export async function PUT(request: Request) {
   }
 
   try {
-    try {
-      saveLocalPreferencesConfig(patch)
-    } catch (fsErr) {
-      if (!isDemoRequest(request)) throw fsErr
+    if (isDemoRequest(request)) {
+      // 演示模式下绝不写入服务端 config.json，仅返回内存合并后的偏好快照并更新浏览器语言 Cookie
+      const currentSnapshot = await getServerPreferencesSnapshot({
+        ignoreCookieLocale: patch.locale === 'auto',
+      })
+      const mergedPrefs = {
+        ...currentSnapshot.preferences,
+        ...patch,
+      }
+      const nextLocale =
+        patch.locale === 'auto'
+          ? currentSnapshot.locale
+          : patch.locale && isSupportedLocale(patch.locale)
+            ? (normalizeLocaleCode(patch.locale) ?? currentSnapshot.locale)
+            : currentSnapshot.locale
+      const { resolveUnits } = await import('@/lib/units')
+      const resolvedSnapshot = {
+        ...currentSnapshot,
+        locale: nextLocale,
+        preferences: mergedPrefs,
+        units: resolveUnits({
+          locale: nextLocale,
+          distanceUnitPref: mergedPrefs.distanceUnit,
+          temperatureUnitPref: mergedPrefs.temperatureUnit,
+          currencyPref: mergedPrefs.currency,
+          timeFormatPref: mergedPrefs.timeFormat,
+          mapProvider: mergedPrefs.mapProvider,
+          teslamateDefaults: currentSnapshot.teslamateDefaults,
+        }),
+      }
+      const response = NextResponse.json(resolvedSnapshot, {
+        headers: { 'Cache-Control': 'no-store', 'X-MateDrive-Demo': '1' },
+      })
+      if (patch.locale !== undefined) {
+        attachLocaleCookie(response, request, patch.locale)
+      }
+      return response
     }
+
+    saveLocalPreferencesConfig(patch)
     const snapshot = await getServerPreferencesSnapshot({
       ignoreCookieLocale: patch.locale === 'auto',
     })

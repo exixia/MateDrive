@@ -313,6 +313,8 @@ export interface Trip {
   ascent?: number | null
   descent?: number | null
   car_efficiency?: number | null
+  /** 估算实际行驶耗电（kWh）：基于表显/理想续航消耗 × 车辆标定能耗系数 */
+  energy_kwh?: number | null
   overall_score?: number | null
   // 新增详细地址字段（从高德地图API批量获取）
   start_detailed_address?: string | null
@@ -919,7 +921,10 @@ export async function getTripsPaginated(
   ])
 
   const total = parseInt(countResult.rows[0].total, 10)
-  const trips: Trip[] = result.rows
+  const trips: Trip[] = result.rows.map((row) => ({
+    ...row,
+    energy_kwh: computeTripEnergyKwh(row),
+  }))
   
   // 批量获取详细地址
   if (trips.length > 0) {
@@ -1008,6 +1013,35 @@ export async function getTripsPaginated(
   }
 }
 
+export function computeTripEnergyKwh(trip: {
+  start_rated_range_km?: number | string | null
+  end_rated_range_km?: number | string | null
+  start_ideal_range_km?: number | string | null
+  end_ideal_range_km?: number | string | null
+  car_efficiency?: number | string | null
+}): number | null {
+  const eff = trip.car_efficiency != null ? Number(trip.car_efficiency) : NaN
+  if (!Number.isFinite(eff) || eff <= 0) return null
+
+  const startRated = trip.start_rated_range_km != null ? Number(trip.start_rated_range_km) : NaN
+  const endRated = trip.end_rated_range_km != null ? Number(trip.end_rated_range_km) : NaN
+  let deltaKm: number | null = null
+
+  if (Number.isFinite(startRated) && Number.isFinite(endRated)) {
+    deltaKm = startRated - endRated
+  } else {
+    const startIdeal = trip.start_ideal_range_km != null ? Number(trip.start_ideal_range_km) : NaN
+    const endIdeal = trip.end_ideal_range_km != null ? Number(trip.end_ideal_range_km) : NaN
+    if (Number.isFinite(startIdeal) && Number.isFinite(endIdeal)) {
+      deltaKm = startIdeal - endIdeal
+    }
+  }
+
+  if (deltaKm == null || !Number.isFinite(deltaKm)) return null
+  const kwh = Math.max(0, deltaKm * eff)
+  return Number(kwh.toFixed(2))
+}
+
 // 根据ID获取行程详情（已完成行程写入 24h 内存 LRU 缓存）
 export async function getTripById(id: number): Promise<Trip | null> {
   // 构建时返回null
@@ -1015,7 +1049,7 @@ export async function getTripById(id: number): Promise<Trip | null> {
     return null;
   }
 
-  const cacheKey = `trip-v2:${id}`
+  const cacheKey = `trip-v3:${id}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
@@ -1080,7 +1114,12 @@ export async function getTripById(id: number): Promise<Trip | null> {
       LEFT JOIN positions end_pos ON end_pos.id = d.end_position_id
       WHERE d.id = $1
     `, [id])
-      return (result.rows[0] as Trip | undefined) || null
+      const row = (result.rows[0] as Trip | undefined) || null
+      if (!row) return null
+      return {
+        ...row,
+        energy_kwh: computeTripEnergyKwh(row),
+      }
     },
     { shouldCache: (trip) => Boolean((trip as Trip | null)?.end_date) }
   )

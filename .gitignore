@@ -6,6 +6,7 @@ node_modules
 .env
 data/
 docs/handoff/
-scripts/
+scripts/*
+!scripts/setup-readonly-db.sh
 .DS_Store
 *.tsbuildinfo

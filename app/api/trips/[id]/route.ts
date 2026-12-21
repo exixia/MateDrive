@@ -1,16 +1,14 @@
 import { NextResponse } from 'next/server'
-import { getLocalPreferencesConfig } from '@/lib/app-config'
-import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
+import { convertCoordPoint, resolveApiCoordSystem, type CoordSystem } from '@/lib/coord-system'
 import { getTripById, getTripPositions, isPgTimeoutError, type Position, type Trip } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
-import { resolveEffectiveMapProvider } from '@/lib/preferences-server'
 import { parsePositiveInt32 } from '@/lib/server-cache'
 import { downsampleTelemetryEnvelope } from '@/lib/trajectory'
 
 export const dynamic = 'force-dynamic'
 
-export type TripCoordSystem = 'wgs84' | 'gcj02'
+export type TripCoordSystem = CoordSystem
 
 export interface TripTelemetrySample {
   time: string
@@ -28,27 +26,10 @@ function numOrNull(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function roundCoord(value: number): number {
-  return Number(value.toFixed(6))
-}
-
-function convertPoint(
-  lat: number | null,
-  lng: number | null,
-  coordSystem: TripCoordSystem
-): { latitude: number | null; longitude: number | null } {
-  if (lat == null || lng == null) return { latitude: null, longitude: null }
-  if (coordSystem === 'gcj02') {
-    const [gcjLng, gcjLat] = wgs84ToGcj02(lat, lng)
-    return { latitude: roundCoord(gcjLat), longitude: roundCoord(gcjLng) }
-  }
-  return { latitude: roundCoord(lat), longitude: roundCoord(lng) }
-}
-
 function convertTripEndpoints(trip: Trip, coordSystem: TripCoordSystem): Trip {
   if (coordSystem !== 'gcj02') return trip
-  const start = convertPoint(numOrNull(trip.start_latitude), numOrNull(trip.start_longitude), 'gcj02')
-  const end = convertPoint(numOrNull(trip.end_latitude), numOrNull(trip.end_longitude), 'gcj02')
+  const start = convertCoordPoint(trip.start_latitude, trip.start_longitude, 'gcj02')
+  const end = convertCoordPoint(trip.end_latitude, trip.end_longitude, 'gcj02')
   return {
     ...trip,
     start_latitude: start.latitude,
@@ -65,22 +46,6 @@ function parseMaxPoints(raw: string | null): number {
   return Math.max(10, Math.min(1000, Math.round(n)))
 }
 
-async function resolveTripCoordSystem(
-  rawCoord: string | null,
-  isDemo: boolean
-): Promise<TripCoordSystem> {
-  const normalized = rawCoord?.trim().toLowerCase()
-  if (normalized === 'gcj02' || normalized === 'gcj-02') return 'gcj02'
-  if (normalized === 'wgs84' || normalized === 'wgs-84') return 'wgs84'
-  if (isDemo) return 'wgs84'
-  try {
-    const provider = await resolveEffectiveMapProvider(getLocalPreferencesConfig())
-    return provider === 'amap' ? 'gcj02' : 'wgs84'
-  } catch {
-    return 'wgs84'
-  }
-}
-
 function downsamplePositions(
   positions: Position[],
   maxPoints: number,
@@ -88,7 +53,7 @@ function downsamplePositions(
 ): TripTelemetrySample[] {
   if (positions.length === 0) return []
   const toSample = (p: Position): TripTelemetrySample => {
-    const coords = convertPoint(numOrNull(p.latitude), numOrNull(p.longitude), coordSystem)
+    const coords = convertCoordPoint(p.latitude, p.longitude, coordSystem)
     return {
       time: new Date(p.date).toISOString(),
       latitude: coords.latitude,
@@ -125,7 +90,7 @@ export async function GET(
   const searchParams = new URL(request.url).searchParams
   const maxPoints = parseMaxPoints(searchParams.get('maxPoints'))
   const demo = isDemoRequest(request)
-  const coordSystem = await resolveTripCoordSystem(searchParams.get('coord'), demo)
+  const coordSystem = await resolveApiCoordSystem(searchParams.get('coord'), demo)
 
   if (demo) {
     const demoLocale = resolveDemoLocaleFromRequest(request)

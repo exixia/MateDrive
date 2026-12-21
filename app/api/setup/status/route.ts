@@ -5,6 +5,7 @@ import {
   getPublicDbConfigInfo,
   getSetupState,
 } from '@/lib/app-config'
+import { isDemoRequest } from '@/lib/demo-mode'
 import { resolveEffectiveMapProvider } from '@/lib/preferences-server'
 import { getSetting } from '@/lib/settings'
 
@@ -14,7 +15,13 @@ function mask(value: string | null): string | null {
   return `${value.slice(0, 4)}••••${value.slice(-4)}`
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (isDemoRequest(request)) {
+    return NextResponse.json(
+      { error: '演示模式禁止读取初始化配置', code: 'DEMO_READ_ONLY' },
+      { status: 403, headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   try {
     const setup = getSetupState()
     const db = getPublicDbConfigInfo()

@@ -15,9 +15,9 @@
 
 ---
 
-MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Datenbank (**100 % lesend und nicht-invasiv gegenüber allen TeslaMate-Originaltabellen**). Im reduzierten, rahmenlosen Galerie-Design mit Hell-/Dunkelmodus und vollwertiger PWA-Unterstützung bietet es ein **Zero-`.env`-Deployment** mit 2-stufigem Web-Einrichtungsassistenten sowie **API-Key-freie Weltkarten** direkt ab dem Start.
+MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Datenbank (**100 % lesend gegenüber allen TeslaMate-Originaltabellen — keine eigene Fahrzeugdatenbank**). Im reduzierten, rahmenlosen Galerie-Design mit Hell-/Dunkelmodus und vollwertiger PWA-Unterstützung bietet es **nativen Nur-Lese-API-Zugang für KI-Agenten (16 Endpunkte + Live-`/api/docs`)**, ein **Zero-`.env`-Deployment** mit 2-stufigem Web-Assistenten, **4 Sprachen** (`English` / `简体中文` / `繁體中文` / `Deutsch`) sowie **API-Key-freie Weltkarten** direkt ab dem Start.
 
-> **Open-Source-Hinweis**: Grundlegend überarbeitet und erweitert auf Basis von [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT-Lizenz). Aktualisiert auf Next.js 16 + React 19 mit komplett neu gestalteter mobiler UI/UX, lokaler verschlüsselter Zero-`.env`-Konfiguration, 2-stufigem Onboarding, dynamischer Fahrzeuglack-Darstellung, AC/DC-Ladeauswertung & Zeittarif-Abrechnung (TOU), Temperatur-Verbrauchs-Analyse, animierten Karten-Fluglinien & Heatmaps, Fahrten-Sortierung, Mehrsprachigkeit (EN / ZH / ZH-TW / DE), automatischer Einheiten-Lokalisierung, Dual-Karten-Engine, schlanker Update-Prüfung und vollwertigem PWA-Erlebnis.
+> **Open-Source-Hinweis**: Grundlegend überarbeitet und erweitert auf Basis von [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT-Lizenz). Aktualisiert auf Next.js 16 + React 19 mit komplett neu gestalteter mobiler UI/UX, Multi-Token-KI-Agent-API & Live-`/api/docs`, lokaler verschlüsselter Zero-`.env`-Konfiguration, 2-stufigem Onboarding, dynamischer Fahrzeuglack-Darstellung, AC/DC-Ladeauswertung & Zeittarif-Abrechnung (TOU), Temperatur-Verbrauchs-Analyse, Provinz-Fokus & animierten Karten-Fluglinien/Heatmaps, 4 Sprachen (EN / ZH / ZH-TW / DE), automatischer Einheiten-Lokalisierung, 4 datenschutzfreundlichen Poster-Vorlagen, Dual-Karten-Engine, schlanker Update-Prüfung und vollwertigem PWA-Erlebnis.
 
 ## Screenshots
 
@@ -75,21 +75,18 @@ MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Daten
 
 ## Hauptfunktionen
 
-- **Minimalistische Galerie-UI & Dual-Theme-PWA**: Rahmenloses Layout mit feinen Trennlinien sowie WCAG-AA-kalibriertem Hell- und Dunkelmodus. Unterstützt iOS-/Android-Startbildschirm-Installation mit angepasster Statusleistenfarbe und Offline-Fallback-Seite (sensible APIs und Login-Routen werden niemals zwischengespeichert).
-- **Live-Fahrzeugübersicht & dynamische Lackierung**: Ordnet lokale 2D-Fahrzeugillustrationen anhand von TeslaMates `exterior_color` (inkl. neuer & älterer Lackcodes) und Modellinformationen mit mehrschichtiger Metallic-Darstellung zu. Enthält 5-stufige Batterieanzeige, Parkverlust-Anzeige, stille Reifendruck-Warnung (bei Normaldruck ausgeblendet, bei Unterdruck mit allen 4 Reifen ausklappbar) und Mehrfahrzeug-Wechsel.
-- **Laden, Batteriezustand & Zeittarife (TOU)**: Globale Zeitraum-Auswertung für geladene Energie, Anzahl, Dauer und AC/DC-Verhältnis. Interaktive Zwei-Achsen-Kurven (Leistung/SoC), Geofence-basierte Strom-Zeittarife, manuelle Kostenerfassung sowie Degradationsverlauf aus Hoch-SoC-Ladevorgängen.
-- **Temperatur- & Verbrauchsanalyse**: Filtert Kurzstreckenrauschen heraus und analysiert Durchschnittsverbrauch und Reichweitenquote über 6 Temperaturbereiche (`<-10 °C` bis `>30 °C`, automatisch in `°F` umgerechnet), kombiniert mit 4-Achsen-Fahrstil-Score und Zeitraum-Highlights.
-- **Datenschutzfreundliche Share-Poster & Jahresrückblick**: Erstellt anonymisierte Fahrt-Poster und Jahresrückblick-Karten mit 3x-HD-PNG-Export sowie nativem mobilem Teilen (`navigator.share`, mit Download-Fallback am Desktop).
+- **Nativer KI-Agent-Zugriff (`/api/docs` Self-Discovery)**: Erstellen Sie unter **Einstellungen → KI-Agent-Zugriff** bis zu 10 benannte Nur-Lese-Tokens (nur als SHA-256-Hash gespeichert, nie im Klartext) mit sofortigem Pausieren, Fortsetzen, bestätigtem Löschen und Nutzungszeitstempel. Bietet **16 strikte `GET`-Endpunkte** (Live-Status, Tagesübersicht, Park-/Wächterverbrauch, Fahrten inkl. `energy_kwh`, punktgenaue GPS-Tracks, Ladekoordinaten & Kurven, OTA-Verlauf, Geofence-Koordinaten/-Radius, Analyse, Orte und Akku-Gesundheit) sowie 1-Klick-Prompt auf die Live-Doku `GET /api/docs` (`?format=json`).
+- **Minimalistische Galerie-UI & Dual-Theme-PWA**: Rahmenloses Layout mit feinen Trennlinien sowie WCAG-AA-kalibriertem Hell- und Dunkelmodus. Sofortiger Start per lokalem Snapshot, Startbildschirm-Installation und Offline-Fallback-Seite (sensible APIs werden nie gecacht).
+- **Live-Fahrzeugübersicht & dynamische Lackierung**: Lokale 2D-Fahrzeugillustrationen mit 65-stufiger Metallic-Lackierung und realistischem Perspektiv-Schatten, 5-stufiger Batterieanzeige, Parkverlust-Anzeige, stiller Reifendruck-Warnung und Mehrfahrzeug-Wechsel.
+- **Laden, Batteriezustand & Zeittarife (TOU)**: Globale Zeitraum-Auswertung, glatte monotone kubische Leistungs-/SoC-Kurven mit Peak-Markierung, Geofence-Zeittarife, manuelle Kostenerfassung, ehrliche Trennung bepreister/unbepreister Ladevorgänge sowie Degradationsverlauf.
+- **Temperatur- & Verbrauchsanalyse**: Filtert Kurzstreckenrauschen heraus und analysiert 6 Temperaturbereiche (`<-10 °C` bis `>30 °C`), 4-Achsen-Fahrstil-Score und Zeitraum-Highlights.
+- **4 Datenschutz-Poster & Jahresrückblick**: 4 rahmenlose Vorlagen (Reiseposter, Galerie, Dunkle Telemetrie, Minimal-Journal) mit Karte-/Adress-/Zeit-Anonymisierung, 3x-HD-PNG-Export und nativem mobilem Teilen.
 - **Dual-Karten-Engine (Kostenlose Weltkarte + AMap)**:
-  - **Freie Weltkarte (Standard)**: Basiert auf Leaflet + OpenStreetMap mit automatischer Hell-/Dunkel-Darstellung — **kein API-Key erforderlich**;
-  - **AMap / Gaode (optional für Festlandchina)**: Integrierte `WGS-84 → GCJ-02`-Isolierung und serverseitiger Security-Key-Proxy (`/_AMapService/*`);
-  - Unterstützt **Städte-Ansicht** (animierte Fluglinien + Hub-Puls) und **Heatmap** (logarithmischer Städte-Glow + leuchtende Korridore) sowie eine ausklappbare Fahrtenliste mit SQL-Sortierung (Neueste / Längste / Älteste).
-- **Mehrsprachigkeit & automatische Einheiten**: Nahtloser Wechsel zwischen `English`, `简体中文`, `繁體中文` und `Deutsch` ohne URL-Präfixe, inkl. automatischer Browser-Spracherkennung. Übernimmt Distanz- (`km`/`mi`), Temperatur- (`°C`/`°F`) und Reifendruckeinheiten (`bar`/`psi`) direkt aus TeslaMates `settings`-Tabelle, jederzeit überschreibbar samt Währungssymbol (`€` / `$` / `£` / `¥` / benutzerdefiniert) und 12h/24h-Format.
-- **Nur-Lese-API-Tokens für KI-Agenten**: Erstellen Sie in den Einstellungen bis zu 10 benannte Nur-Lese-Tokens (nur als SHA-256-Hash gespeichert, nie im Klartext) mit sofortigem Pausieren, Fortsetzen, Löschen und Nutzungszeitstempel. Deckt alle 12 Fahrzeugdaten-Endpunkte inkl. Einzellade-Details ab, samt 1-Klick-Agent-Anleitung.
-- **Zero-`.env`-Deployment & Sicherheit**:
-  - Einfach `/app/data` einbinden und starten — keine `.env`-Datei erforderlich. Erzeugt beim ersten Start automatisch einen `.secret`-Schlüssel, erzwingt den Wechsel des Startpassworts `matedrive` und führt mit integriertem Verbindungstest und Hot-Reload durch die PostgreSQL-Einrichtung (ohne Container-Neustart);
-  - Alle sensiblen Zugangsdaten werden mit **AES-256-GCM** verschlüsselt gespeichert;
-  - Dezenter, ausblendbarer Update-Hinweis auf der Startseite bei neuen GitHub-Releases (6h Server-Cache, 3s Timeout mit lautlosem Fallback).
+  - **Freie Weltkarte (Standard)**: Leaflet + OpenStreetMap mit automatischer Hell-/Dunkel-Darstellung — **kein API-Key erforderlich**;
+  - **AMap / Gaode (optional für Festlandchina)**: `WGS-84 → GCJ-02`-Isolierung und serverseitiger Security-Key-Proxy (`/_AMapService/*`);
+  - **Städte-Ansicht**, **Heatmap**, Provinz-Fokus-Filterung und ausklappbare Fahrtenliste.
+- **4 Sprachen & automatische Einheiten**: Nahtloser Wechsel zwischen `English`, `简体中文`, `繁體中文` und `Deutsch`; Einheiten werden aus TeslaMates `settings`-Tabelle übernommen und lassen sich überschreiben.
+- **Zero-`.env`-Deployment & 3-stufige Sicherheit**: `/app/data` mounten und starten; automatischer `.secret`-Schlüssel, erzwungener Passwortwechsel, **AES-256-GCM**-Verschlüsselung und stille Update-Prüfung alle 6 Stunden.
 
 ## Schnellstart
 
@@ -148,7 +145,8 @@ Bitte integriere MateDrive in meinen bestehenden TeslaMate-Docker-Compose-Stack:
    - environment: TZ=Europe/Berlin
    - Falls benutzerdefinierte Netzwerke existieren, verbinde matedrive mit demselben Netzwerk wie database.
 4. Starte per `docker compose up -d matedrive` und prüfe Container-Status sowie `http://127.0.0.1:3333/api/health`.
-5. Nenne mir anschließend URL, Startpasswort (`matedrive`) und den DB-Hostnamen (meist `database`) für den Web-Assistenten.
+5. (Optionale Härtung) Falls ich zustimme, lege im TeslaMate-PostgreSQL-Container den Minimalrechte-Benutzer `matedrive_ro` an (nur SELECT auf alle TeslaMate-Tabellen, keine Änderungen an Originaltabellen).
+6. Nenne mir anschließend URL, Startpasswort (`matedrive`), DB-Hostnamen (meist `database`) und Zugangsdaten für den Web-Assistenten.
 ```
 
 #### Option B: Eigenständige `docker-compose.yml` (Unabhängig vom TeslaMate-Ordner)
@@ -156,11 +154,12 @@ Bitte integriere MateDrive in meinen bestehenden TeslaMate-Docker-Compose-Stack:
 ```text
 Bitte deploye MateDrive in einem eigenen Verzeichnis (z. B. ~/matedrive) mit einer separaten docker-compose.yml, ohne meine TeslaMate-Dateien anzufassen:
 1. Image `ghcr.io/exixia/matedrive:latest`, container_name `matedrive`, `restart: always`, Port `"3333:3333"`, Volume `./matedrive-data:/app/data`, Zeitzone `TZ=Europe/Berlin`.
-2. Prüfe das Netzwerk meines TeslaMate-database-Containers:
-   - Bevorzugt Beitritt zum bestehenden Docker-Netzwerk (`external: true`), sodass Port 5432 nicht nach außen geöffnet werden muss;
-   - Andernfalls gib die benötigte LAN-IP mit Port 5432 an.
+2. Prüfe das Netzwerk meines TeslaMate-PostgreSQL-Containers:
+   - Auf demselben Host bevorzugt Beitritt zum bestehenden Docker-Netzwerk (`external: true`), sodass Port 5432 privat bleibt (DB-Host ist der TeslaMate-DB-Container-/Dienstname);
+   - Bei getrenntem Host gib die benötigte LAN-IP mit Port 5432 an.
 3. Starte mit `docker compose up -d`, prüfe Logs sowie `http://127.0.0.1:3333/api/health`.
-4. Gib mir URL, Startpasswort (`matedrive`) und den DB-Host für den Web-Assistenten zurück.
+4. (Optionale Härtung) Führe ohne Änderung an der TeslaMate-Konfiguration `scripts/setup-readonly-db.sh` (oder das entsprechende SQL) im TeslaMate-PostgreSQL-Container aus, um den strikt lesenden Benutzer `matedrive_ro` anzulegen.
+5. Gib mir URL, Startpasswort (`matedrive`), DB-Host und die Nur-Lese-Zugangsdaten für den Web-Assistenten zurück.
 ```
 
 ### 3. Standalone Docker / Aus dem Quellcode bauen
@@ -197,24 +196,66 @@ proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $scheme;
 ```
 
-## Nur-Lese-API-Zugang für KI-Agenten
+## KI-Agent-Zugriff (Nur-Lese-API-Tokens)
 
 MateDrive bietet **Multi-Token-Nur-Lese-Authentifizierung**, damit KI-Agenten, Skripte oder Kurzbefehle Fahrzeugdaten sicher analysieren können — ohne Ihr Login-Passwort oder einen direkten PostgreSQL-Zugang preiszugeben:
 
-1. Öffnen Sie **Einstellungen → Nur-Lese-API-Tokens** (standardmäßig eingeklappt) und erstellen Sie benannte Tokens (bis zu 10 Stück).
+1. Öffnen Sie **Einstellungen → KI-Agent-Zugriff** (standardmäßig eingeklappt), bestätigen Sie den Datenzugriff und erstellen Sie benannte Tokens (bis zu 10 Stück).
 2. **Kein Klartext auf der Festplatte**: Gespeichert werden ausschließlich der SHA-256-Hash sowie eine Maske (`md_ro_••••XXXX`); der Klartext erscheint nur einmalig bei der Erstellung.
-3. **Sofort pausieren / fortsetzen / löschen**: Jedes Token lässt sich sofort pausieren (`401`), wieder aktivieren oder dauerhaft widerrufen, inkl. Zeitstempel der letzten Nutzung.
-4. **1-Klick-Agent-Anleitung**: Kopieren Sie Base-URL, Header und alle 12 Endpunkte direkt für Ihren KI-Agenten.
+3. **Sofort pausieren / fortsetzen / bestätigt löschen**: Jedes Token lässt sich sofort pausieren (`401`), wieder aktivieren oder über einen Bestätigungsdialog dauerhaft widerrufen, inkl. Zeitstempel der letzten Nutzung.
+4. **1-Klick-Agent-Prompt (Live-Doku unter `/api/docs`)**: Direkt unter dem Formular kopieren Sie einen kompakten Prompt für Ihren KI-Agenten; dieser ruft `GET <BASE_URL>/api/docs` (oder `?format=json`) ab und erhält dynamisch alle 16 Nur-Lese-Endpunkte, Parameter und Felder — ganz ohne hartcodierte interne IPs.
 
 Authentifizierung via `Authorization: Bearer <token>` (oder `X-API-Key: <token>`):
 
 ```bash
 curl -H "Authorization: Bearer md_ro_your_token" \
-  "http://<Ihr-Host>:3333/api/analytics?preset=month"
+  "http://<Ihr-Host>:3333/api/docs"
 ```
 
-- **Strikte Nur-Lese-Allowlist (nur `GET` / `HEAD`)**: `/api/vehicles`, `/api/status`, `/api/charges`, `/api/charges/[id]`, `/api/trips`, `/api/trips/[id]`, `/api/trips/[id]/score`, `/api/analytics`, `/api/footprint`, `/api/battery-health`, `/api/recap`, `/api/geofences`.
-- **Harte Sicherheitsgrenze**: Alle Schreibmethoden (`POST`/`PUT`/`PATCH`/`DELETE`), Einstellungs-/Passwort-/Token-Endpunkte sowie der AMap-Proxy (`/_AMapService/*`) werden mit `403` abgelehnt.
+- **Strikte Nur-Lese-Allowlist (nur `GET` / `HEAD`, 16 Endpunkte)**: `/api/docs`, `/api/vehicles`, `/api/status`, `/api/daily`, `/api/charges`, `/api/charges/[id]`, `/api/trips`, `/api/trips/[id]`, `/api/trips/[id]/score`, `/api/parking`, `/api/updates`, `/api/analytics`, `/api/footprint`, `/api/battery-health`, `/api/recap`, `/api/geofences` (unterstützt direkte `?from=YYYY-MM-DD&to=YYYY-MM-DD`-Filterung ohne `preset=custom` sowie `?coord=gcj02|wgs84`).
+- **3-stufiger Schreibschutz**: Anfragen mit API-Token laufen zwingend im minimalen Nur-Lese-Pfad (selbst bei vorhandenen Cookies); alle Schreibmethoden (`POST`/`PUT`/`PATCH`/`DELETE`), Einstellungs-/Passwort-/Token-Endpunkte, Demo-Schreibzugriffe sowie der AMap-Proxy (`/_AMapService/*`) werden mit `403` abgelehnt.
+
+## Erweiterte Härtung: PostgreSQL-Minimalrechte-Benutzer (Datenbank-Nur-Lese-Schutz)
+
+MateDrive verändert keinerlei TeslaMate-Tabellen und enthält bewusst keine Logik zur Änderung von Datenbankrollen in der Web-App. Wenn Sie **auf PostgreSQL-Kernel-Ebene** jegliches Schreiben in TeslaMate-Originaltabellen ausschließen möchten (**funktioniert identisch bei integriertem oder eigenständigem `docker-compose.yml`**), legen Sie im **TeslaMate-PostgreSQL-Container** den dedizierten Benutzer `matedrive_ro` an:
+
+### Methode 1: Automatisiertes 1-Befehl-Skript (Empfohlen)
+
+Führen Sie das mitgelieferte Skript [scripts/setup-readonly-db.sh](scripts/setup-readonly-db.sh) auf dem Host des TeslaMate-PostgreSQL-Containers aus (erkennt den Container automatisch, erzeugt ein starkes Zufallspasswort, setzt Minimalrechte und prüft den Schreibschutz):
+
+```bash
+# Standard (empfohlen): 100 % SELECT-only auf alle TeslaMate-Tabellen,
+# Schreibrechte nur auf die 3 MateDrive-Hilfstabellen (falls vorhanden)
+bash scripts/setup-readonly-db.sh
+
+# Bei mehreren Postgres-Containern explizit angeben:
+bash scripts/setup-readonly-db.sh --container teslamate-database-1
+
+# Striktes Nur-Lese-Limit für die gesamte DB (default_transaction_read_only = on):
+bash scripts/setup-readonly-db.sh --strict-readonly
+```
+
+Tragen Sie anschließend unter **Einstellungen → TeslaMate-Datenbank** den Benutzer `matedrive_ro` samt Passwort ein, testen Sie die Verbindung und speichern Sie per Hot Reload.
+
+### Methode 2: KI-Agent-Prompt zur Datenbank-Härtung (Für bestehende Standalone- oder Compose-Setups)
+
+```text
+Bitte härte meine bestehende MateDrive-PostgreSQL-Verbindung mit einem Minimalrechte-Nur-Lese-Benutzer (MateDrive läuft ggf. in einer separaten docker-compose.yml getrennt von TeslaMate):
+1. Finde meinen laufenden TeslaMate-PostgreSQL-Container, DB-Namen und Admin-Benutzer. Ändere weder TeslaMates docker-compose.yml noch Konfiguration oder Originaltabellen.
+2. Lege in diesem PostgreSQL-Container den dedizierten Benutzer `matedrive_ro` mit einem zufälligen 24-Zeichen-Passwort an:
+   - Gewähre ausschließlich SELECT auf alle bestehenden und künftigen Tabellen im Schema public (`ALTER DEFAULT PRIVILEGES`);
+   - Nur falls MateDrives 3 Hilfstabellen (`dashboard_settings`, `coordinate_addresses`, `trip_driving_scores`) bereits existieren, gewähre Lese-/Schreibrechte strikt auf diese 3 Tabellen (NIEMALS Schreibrechte auf TeslaMate-Tabellen).
+3. Prüfe als `matedrive_ro`, dass SELECT auf `cars` funktioniert und INSERT/UPDATE/DELETE auf `cars`, `drives` und `charging_processes` sämtlich false sind.
+4. Prüfe, ob MateDrive und TeslaMate-PostgreSQL ein Docker-Netzwerk teilen (bei eigenständigem Compose auf demselben Host empfiehl den Beitritt zum `external`-Netzwerk, damit Port 5432 privat bleibt).
+5. Gib mir Benutzername, Passwort und DB-Host zurück, damit ich sie unter Einstellungen → TeslaMate-Datenbank per Hot Reload übernehmen kann.
+```
+
+## Datenschutz & Sicherheitsarchitektur
+
+- **Keine eigene Fahrzeugdatenbank & keine Cloud-Telemetrie**: Alle Fahrten, Ladevorgänge, Akkudaten, Reifendrücke und Standorte werden direkt aus Ihrer eigenen TeslaMate-PostgreSQL-Datenbank gelesen — nichts wird kopiert oder an Dritte übertragen.
+- **100 % nicht-invasiv für TeslaMate-Tabellen**: MateDrive schreibt niemals in TeslaMate-Originaltabellen und pflegt lediglich 3 schlanke Hilfstabellen (`dashboard_settings`, `coordinate_addresses`, `trip_driving_scores`) — selbst bei `--strict-readonly` bleibt das Dashboard voll lesbar.
+- **Keine Fahrzeugdaten in `/app/data`**: Das Volume enthält ausschließlich `.secret` und `config.json` (DB-Passwort & Karten-Keys per **AES-256-GCM** verschlüsselt, gesalzener Passwort-Hash, **SHA-256**-Hashes der API-Tokens). Speicher-Caches werden beim Neustart geleert.
+- **3-stufige Gateway-Isolation**: Signierte `HttpOnly` + `SameSite=Lax`-Cookies, strikter Nur-Lese-Pfad für API-Tokens (keine Rechteausweitung trotz Cookies) sowie serverseitige Proxy-Injektion für AMap-Sicherheitsschlüssel.
 
 ## Umgebungsvariablen (Alle optional)
 

@@ -25,6 +25,7 @@ declare global {
 export default function AmapCanvas({
   positions,
   cities,
+  focusCities,
   connections = [],
   viewMode,
   selectedCity,
@@ -434,10 +435,12 @@ export default function AmapCanvas({
         })
       }
 
+      const heatSourceCities =
+        focusCities && focusCities.length > 0 ? focusCities : cities
       const heatPoints: Array<{ lng: number; lat: number; count: number }> = []
       let maxWeight = 1
 
-      for (const city of cities) {
+      for (const city of heatSourceCities) {
         if (!Number.isFinite(city.latitude) || !Number.isFinite(city.longitude)) continue
         const [gcjLng, gcjLat] = wgs84ToGcj02(city.latitude, city.longitude)
         const weight = Math.log1p(Math.max(1, city.visit_count)) * 12
@@ -455,7 +458,7 @@ export default function AmapCanvas({
     return () => {
       cancelled = true
     }
-  }, [mapReady, loaded, viewMode, cities])
+  }, [mapReady, loaded, viewMode, cities, focusCities])
 
   useEffect(() => {
     const map = mapInstance.current
@@ -515,6 +518,7 @@ export default function AmapCanvas({
         content: el,
         anchor: 'center',
         offset: new window.AMap.Pixel(0, 0),
+        extData: { city: city.city },
         zIndex: isSel ? 240 : isHub ? 200 : 180 - Math.min(i, 60),
       })
       marker.on('click', () => onSelectCityRef.current(city.city))
@@ -534,14 +538,30 @@ export default function AmapCanvas({
     const clearedCity = prevSelectedCityRef.current !== null && selectedCity === null
     prevSelectedCityRef.current = selectedCity
 
-    const allOverlays = [...markersRef.current, ...heatLinesRef.current]
-    if (allOverlays.length === 0) return
+    const targetCities = (
+      focusCities && focusCities.length > 0 ? focusCities : cities
+    ).filter((c) => Number.isFinite(c.latitude) && Number.isFinite(c.longitude))
 
     if (selectedCity == null && (lastFitKeyRef.current !== fitKey || clearedCity)) {
+      if (targetCities.length === 0) return
       lastFitKeyRef.current = fitKey
-      map.setFitView(allOverlays, false, [84, 240, 28, 28])
+      if (targetCities.length === 1) {
+        const [gcjLng, gcjLat] = wgs84ToGcj02(targetCities[0].latitude, targetCities[0].longitude)
+        map.setZoomAndCenter(8.5, [gcjLng, gcjLat], false, 300)
+        return
+      }
+      const focusNameSet = new Set(targetCities.map((c) => c.city))
+      const focusMarkers = markersRef.current.filter((m) => {
+        const name = m?.getExtData?.()?.city
+        return typeof name === 'string' && focusNameSet.has(name)
+      })
+      const overlaysToFit =
+        focusMarkers.length > 0 ? focusMarkers : [...markersRef.current, ...heatLinesRef.current]
+      if (overlaysToFit.length > 0) {
+        map.setFitView(overlaysToFit, false, [84, 240, 28, 28])
+      }
     }
-  }, [mapReady, loaded, fitKey, selectedCity, positions.length, cities.length])
+  }, [mapReady, loaded, fitKey, selectedCity, positions.length, cities, focusCities])
 
   useEffect(() => {
     if (!mapReady || !mapInstance.current || !selectedCity) return
