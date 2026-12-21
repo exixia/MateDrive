@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { usePreferences } from '@/components/PreferencesProvider'
 import { withBasePath } from '@/lib/base-path'
 
@@ -87,6 +88,7 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
   const [demoDisabled, setDemoDisabled] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [nameInput, setNameInput] = useState('')
+  const [pendingCreateName, setPendingCreateName] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -94,16 +96,27 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
   const [freshToken, setFreshToken] = useState<{ id: string; token: string; name: string } | null>(null)
   const freshTokenRef = useRef<HTMLDivElement | null>(null)
 
+  const modalOpen = Boolean(pendingDelete || pendingCreateName)
+
   useEffect(() => {
-    if (!pendingDelete) return
+    if (!modalOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && busyId !== pendingDelete.id) {
+      if (event.key !== 'Escape') return
+      if (pendingDelete && busyId !== pendingDelete.id) {
         setPendingDelete(null)
+      } else if (pendingCreateName && !creating) {
+        setPendingCreateName(null)
+        setAcknowledged(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pendingDelete, busyId])
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [modalOpen, pendingDelete, pendingCreateName, busyId, creating])
 
   useEffect(() => {
     if (!freshToken || !freshTokenRef.current) return
@@ -141,13 +154,24 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
     }
   }, [])
 
-  async function handleCreate(event: React.FormEvent) {
+  function handleOpenCreateModal(event: React.FormEvent) {
     event.preventDefault()
     const trimmed = nameInput.trim()
     if (!trimmed) {
       onToast(t('settings.apiTokensNameRequired'))
       return
     }
+    if (tokens.length >= maxTokens) {
+      onToast(t('settings.apiTokensLimitHint', { max: maxTokens }))
+      return
+    }
+    setAcknowledged(false)
+    setPendingCreateName(trimmed)
+  }
+
+  async function handleConfirmCreate() {
+    const trimmed = pendingCreateName?.trim() || ''
+    if (!trimmed) return
     if (!acknowledged) {
       onToast(t('settings.apiTokensAckRequired'))
       return
@@ -176,6 +200,7 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
         name: data.item?.name || trimmed,
       })
       setNameInput('')
+      setPendingCreateName(null)
       setAcknowledged(false)
       onToast(t('settings.apiTokensCreated'))
     } finally {
@@ -266,77 +291,32 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
 
       {expanded ? (
         <div className="space-y-4 pt-2.5 text-[13px]">
-          <p className="leading-relaxed ink-muted">{t('settings.apiTokensDesc')}</p>
-
           {demoDisabled ? (
             <p className="rounded-xl px-3.5 py-2.5 leading-relaxed ink-secondary" style={{ background: 'var(--surface-tint)' }}>
               {t('settings.apiTokensDemoHint')}
             </p>
           ) : (
             <>
-              {/* 坐标系规则与数据开放范围告知（生成前需确认） */}
-              <div
-                className="space-y-2 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed"
-                style={{ background: 'var(--surface-tint)' }}
-              >
-                <div className="font-medium ink-primary">{t('settings.apiTokensScopeTitle')}</div>
-                <ul className="space-y-1 pl-4 list-disc ink-secondary">
-                  <li>{t('settings.apiTokensScopeLive')}</li>
-                  <li>{t('settings.apiTokensScopeTrips')}</li>
-                  <li>{t('settings.apiTokensScopeCharges')}</li>
-                </ul>
-                <p className="ink-muted">
-                  {mapProvider === 'amap'
-                    ? t('settings.apiTokensCoordAmap')
-                    : t('settings.apiTokensCoordOsm')}
-                </p>
-                <p className="ink-muted">{t('settings.apiTokensScopeBlocked')}</p>
-              </div>
-
-              {/* 新建命名令牌表单（需勾选知情确认后方可生成） */}
-              <form className="space-y-2.5" onSubmit={handleCreate}>
-                <label className="flex cursor-pointer items-start gap-2.5 select-none">
-                  <input
-                    type="checkbox"
-                    checked={acknowledged}
-                    disabled={creating || tokens.length >= maxTokens}
-                    onChange={(event) => setAcknowledged(event.target.checked)}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--accent-sky)]"
-                  />
-                  <span className="text-[12.5px] leading-snug ink-secondary">
-                    {t('settings.apiTokensAckLabel')}
-                  </span>
-                </label>
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    maxLength={32}
-                    value={nameInput}
-                    disabled={creating || tokens.length >= maxTokens}
-                    onChange={(event) => setNameInput(event.target.value)}
-                    placeholder={t('settings.apiTokensNamePlaceholder')}
-                    aria-label={t('settings.apiTokensNameLabel')}
-                    className="min-w-0 flex-1 rounded-lg px-3 py-2 text-[14px] outline-none ink-primary disabled:opacity-50"
-                    style={{ background: 'var(--surface-tint)' }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={creating || !acknowledged || !nameInput.trim() || tokens.length >= maxTokens}
-                    className="btn-primary inline-grid min-h-[38px] shrink-0 place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-80 disabled:opacity-45"
-                  >
-                    <span className={`col-start-1 row-start-1 whitespace-nowrap ${creating ? 'invisible' : ''}`}>
-                      {t('settings.apiTokensCreateBtn')}
-                    </span>
-                    <span
-                      aria-hidden={!creating}
-                      className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${creating ? '' : 'invisible'}`}
-                    >
-                      <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
-                      <span>{t('settings.apiTokensCreating')}</span>
-                    </span>
-                  </button>
-                </div>
+              {/* 极简新建表单：输入备注名后点击生成，在居中弹窗中展示数据权限与知情确认 */}
+              <form className="flex gap-2" onSubmit={handleOpenCreateModal}>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={nameInput}
+                  disabled={creating || tokens.length >= maxTokens}
+                  onChange={(event) => setNameInput(event.target.value)}
+                  placeholder={t('settings.apiTokensNamePlaceholder')}
+                  aria-label={t('settings.apiTokensNameLabel')}
+                  className="min-w-0 flex-1 rounded-lg px-3 py-2 text-[14px] outline-none ink-primary disabled:opacity-50"
+                  style={{ background: 'var(--surface-tint)' }}
+                />
+                <button
+                  type="submit"
+                  disabled={creating || !nameInput.trim() || tokens.length >= maxTokens}
+                  className="btn-primary min-h-[38px] shrink-0 rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-80 disabled:opacity-45"
+                >
+                  {t('settings.apiTokensCreateBtn')}
+                </button>
               </form>
 
               {/* 单次明文展示区（紧贴生成表单下方并自动滚动可见，关闭或刷新前可随时复制） */}
@@ -484,80 +464,186 @@ export default function ApiTokensSection({ onToast }: ApiTokensSectionProps) {
         </div>
       ) : null}
 
-      {/* 删除接入令牌确认弹窗（防止移动端原位连点误删） */}
-      {pendingDelete ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-api-token-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-6 backdrop-blur-[2px]"
-          onClick={() => {
-            if (busyId !== pendingDelete.id) setPendingDelete(null)
-          }}
-        >
-          <div
-            className="w-full max-w-[340px] rounded-2xl p-5"
-            style={{
-              background: 'var(--canvas-bg)',
-              border: '1px solid var(--hairline)',
-              boxShadow: 'var(--sheet-highlight), 0 20px 44px rgba(0, 0, 0, 0.24)',
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3 id="delete-api-token-title" className="text-[16px] font-semibold ink-primary">
-              {t('settings.apiTokensDeleteModalTitle')}
-            </h3>
-            <p className="mt-2 text-[13px] leading-relaxed ink-secondary">
-              {t('settings.apiTokensDeleteModalDesc', { name: pendingDelete.name })}
-            </p>
+      {/* 生成接入令牌知情确认弹窗（经 Portal 挂载到 body，避免父级 transform 导致 fixed 偏移） */}
+      {pendingCreateName && typeof document !== 'undefined'
+        ? createPortal(
             <div
-              className="mt-3 inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[12px] tabular-nums ink-muted"
-              style={{ background: 'var(--surface-tint)' }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-api-token-title"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-5 backdrop-blur-[2px]"
+              onClick={() => {
+                if (!creating) {
+                  setPendingCreateName(null)
+                  setAcknowledged(false)
+                }
+              }}
             >
-              <span>{pendingDelete.name}</span>
-              <span aria-hidden="true">·</span>
-              <span>{pendingDelete.masked}</span>
-            </div>
-            <div className="mt-5 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={busyId === pendingDelete.id}
-                onClick={() => setPendingDelete(null)}
-                className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-70 disabled:opacity-45"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={busyId === pendingDelete.id}
-                onClick={() => handleDelete(pendingDelete.id)}
-                className="inline-grid min-h-[38px] place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-75 disabled:opacity-45"
+              <div
+                className="max-h-[85dvh] w-full max-w-[380px] overflow-y-auto rounded-2xl p-5"
                 style={{
-                  background: 'var(--accent-red-soft)',
-                  color: 'var(--accent-red-text)',
+                  background: 'var(--canvas-bg)',
+                  border: '1px solid var(--hairline)',
+                  boxShadow: 'var(--sheet-highlight), 0 20px 44px rgba(0, 0, 0, 0.24)',
                 }}
+                onClick={(event) => event.stopPropagation()}
               >
-                <span
-                  className={`col-start-1 row-start-1 whitespace-nowrap ${
-                    busyId === pendingDelete.id ? 'invisible' : ''
-                  }`}
+                <h3 id="create-api-token-title" className="text-[16px] font-semibold ink-primary">
+                  {t('settings.apiTokensCreateModalTitle', { name: pendingCreateName })}
+                </h3>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed ink-muted">
+                  {t('settings.apiTokensScopeTitle')}
+                </p>
+
+                <div
+                  className="mt-3 space-y-2 rounded-xl px-3.5 py-3 text-[12.5px] leading-relaxed"
+                  style={{ background: 'var(--surface-tint)' }}
                 >
-                  {t('settings.apiTokensConfirmDelete')}
-                </span>
-                <span
-                  aria-hidden={busyId !== pendingDelete.id}
-                  className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
-                    busyId === pendingDelete.id ? '' : 'invisible'
-                  }`}
+                  <ul className="space-y-1.5 pl-4 list-disc ink-secondary">
+                    <li>{t('settings.apiTokensScopeLive')}</li>
+                    <li>{t('settings.apiTokensScopeTrips')}</li>
+                    <li>{t('settings.apiTokensScopeCharges')}</li>
+                  </ul>
+                  <p className="pt-1 text-[12px] ink-muted">
+                    {mapProvider === 'amap'
+                      ? t('settings.apiTokensCoordAmap')
+                      : t('settings.apiTokensCoordOsm')}
+                  </p>
+                  <p className="text-[12px] ink-muted">{t('settings.apiTokensScopeBlocked')}</p>
+                </div>
+
+                <label className="mt-4 flex cursor-pointer items-start gap-2.5 select-none">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    disabled={creating}
+                    onChange={(event) => setAcknowledged(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--accent-sky)]"
+                  />
+                  <span className="text-[12.5px] leading-snug ink-primary">
+                    {t('settings.apiTokensAckLabel')}
+                  </span>
+                </label>
+
+                <div className="mt-5 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    disabled={creating}
+                    onClick={() => {
+                      setPendingCreateName(null)
+                      setAcknowledged(false)
+                    }}
+                    className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-70 disabled:opacity-45"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creating || !acknowledged}
+                    onClick={handleConfirmCreate}
+                    className="btn-primary inline-grid min-h-[38px] place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-80 disabled:opacity-45"
+                  >
+                    <span
+                      className={`col-start-1 row-start-1 whitespace-nowrap ${
+                        creating ? 'invisible' : ''
+                      }`}
+                    >
+                      {t('settings.apiTokensConfirmCreate')}
+                    </span>
+                    <span
+                      aria-hidden={!creating}
+                      className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        creating ? '' : 'invisible'
+                      }`}
+                    >
+                      <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                      <span>{t('settings.apiTokensCreating')}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
+
+      {/* 删除接入令牌确认弹窗（经 Portal 挂载到 body，始终居中锁定在当前视口） */}
+      {pendingDelete && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-api-token-title"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-6 backdrop-blur-[2px]"
+              onClick={() => {
+                if (busyId !== pendingDelete.id) setPendingDelete(null)
+              }}
+            >
+              <div
+                className="w-full max-w-[340px] rounded-2xl p-5"
+                style={{
+                  background: 'var(--canvas-bg)',
+                  border: '1px solid var(--hairline)',
+                  boxShadow: 'var(--sheet-highlight), 0 20px 44px rgba(0, 0, 0, 0.24)',
+                }}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <h3 id="delete-api-token-title" className="text-[16px] font-semibold ink-primary">
+                  {t('settings.apiTokensDeleteModalTitle')}
+                </h3>
+                <p className="mt-2 text-[13px] leading-relaxed ink-secondary">
+                  {t('settings.apiTokensDeleteModalDesc', { name: pendingDelete.name })}
+                </p>
+                <div
+                  className="mt-3 inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 font-mono text-[12px] tabular-nums ink-muted"
+                  style={{ background: 'var(--surface-tint)' }}
                 >
-                  <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
-                  <span>{t('settings.apiTokensDeleting')}</span>
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+                  <span>{pendingDelete.name}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{pendingDelete.masked}</span>
+                </div>
+                <div className="mt-5 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    disabled={busyId === pendingDelete.id}
+                    onClick={() => setPendingDelete(null)}
+                    className="btn-secondary min-h-[38px] rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-70 disabled:opacity-45"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === pendingDelete.id}
+                    onClick={() => handleDelete(pendingDelete.id)}
+                    className="inline-grid min-h-[38px] place-items-center rounded-full px-4 py-2 text-[13px] font-medium transition-opacity duration-150 active:opacity-75 disabled:opacity-45"
+                    style={{
+                      background: 'var(--accent-red-soft)',
+                      color: 'var(--accent-red-text)',
+                    }}
+                  >
+                    <span
+                      className={`col-start-1 row-start-1 whitespace-nowrap ${
+                        busyId === pendingDelete.id ? 'invisible' : ''
+                      }`}
+                    >
+                      {t('settings.apiTokensConfirmDelete')}
+                    </span>
+                    <span
+                      aria-hidden={busyId !== pendingDelete.id}
+                      className={`col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        busyId === pendingDelete.id ? '' : 'invisible'
+                      }`}
+                    >
+                      <span className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
+                      <span>{t('settings.apiTokensDeleting')}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </section>
   )
 }
