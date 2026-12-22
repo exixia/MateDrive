@@ -32,12 +32,15 @@ function normalizeBasePath(raw) {
 }
 
 const basePath = normalizeBasePath(process.env.NEXT_PUBLIC_BASE_PATH || process.env.BASE_PATH || '')
+const buildTime =
+  process.env.NEXT_PUBLIC_BUILD_TIME || String(Math.floor(Date.now() / 1000))
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   ...(basePath ? { basePath } : {}),
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
+    NEXT_PUBLIC_BUILD_TIME: buildTime,
   },
   allowedDevOrigins,
   turbopack: {

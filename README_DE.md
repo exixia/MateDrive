@@ -322,6 +322,6 @@ Weitere Details zu Architektur, Caching und Sicherheitsgrenzen finden Sie in [do
 
 - **Lizenz**: Veröffentlicht unter der [MIT-Lizenz](LICENSE). Copyright (c) 2026 **MateDrive Contributors (mima)**. Vollständige Urheberrechts- und Herkunftshinweise finden Sie in [NOTICE](NOTICE).
 - **Hinweis zum Docker-Image**: Der gesamte Quellcode in diesem Repository steht zu 100 % unter der MIT-Lizenz und lässt sich als reine Community Edition selbst bauen; offizielle vorgefertigte `ghcr.io/exixia/matedrive`-Images enthalten zusätzlich proprietäre Pro-Module, die per Offline-Lizenzschlüssel freigeschaltet werden.
-- **Markenhinweis**: Der Name **MateDrive** und das benutzerdefinierte Logo sind dem offiziellen Projekt vorbehalten. Wenn Sie eine modifizierte Version forken oder weiterverbreiten, verwenden Sie bitte einen eigenen Projektnamen und ein eigenes Icon, um Verwechslungen mit der offiziellen Version zu vermeiden.
+- **Marken- & Logo-Hinweis (Alle Rechte vorbehalten)**: Die MIT-Lizenz gilt ausschließlich für den Quellcode. Die Namen **MateDrive** / **MateDrive.app**, das benutzerdefinierte Logo sowie Marken-Grafiken sind dem Projektautor vorbehalten (**nicht unter der MIT-Lizenz lizenziert**). Forks, eigene Builds oder Weiterverbreitungen müssen einen eigenen Projektnamen und ein eigenes Icon verwenden, um Verwechslungen mit der offiziellen Version auszuschließen.
 - **Danksagungen**: Frühe grundlegende Module wurden von [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT-Lizenz) inspiriert.
 

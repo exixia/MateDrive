@@ -345,6 +345,8 @@
   "tripShare.addressHideAll": "完全隐藏地点",
   "tripShare.hideDateTime": "隐藏出行日期时间",
   "tripShare.hideDateTimeDesc": "隐藏具体日期与时刻，仅展示行驶时长",
+  "tripShare.hideWatermark": "隐藏品牌水印",
+  "tripShare.hideWatermarkDesc": "Pro 权益：导出无 MateDrive 底部角标海报",
   "tripShare.cityOrigin": "出发城市",
   "tripShare.cityDestination": "到达城市",
   "tripShare.privateTitle": "行程轨迹记录",

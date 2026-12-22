@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { useProLicense } from '@/hooks/use-pro-license'
 import { withBasePath } from '@/lib/base-path'
 import { traceMonotoneCubicCanvas } from '@/lib/chart-path'
 import { wgs84ToGcj02 } from '@/lib/coordinate-transform'
@@ -16,6 +17,7 @@ import {
   triggerBlobDownload,
   waitForFontsReady,
 } from '@/lib/share-image'
+import { drawPosterWatermark } from '@/lib/share-watermark'
 import { formatDuration } from '@/lib/utils'
 
 interface TripShareModalProps {
@@ -421,11 +423,14 @@ export default function TripShareModal({
   endTimeText,
 }: TripShareModalProps) {
   const { t, units } = usePreferences()
+  const { isPro } = useProLicense()
   const tileProvider: 'amap' | 'osm' = units.mapProvider === 'amap' ? 'amap' : 'osm'
   const [template, setTemplate] = useState<ShareCardTemplate>('flight')
   const [hideBasemap, setHideBasemap] = useState(true)
   const [addressPrivacy, setAddressPrivacy] = useState<AddressPrivacyMode>('city')
   const [hideDateTime, setHideDateTime] = useState(false)
+  const [showWatermarkInPro, setShowWatermarkInPro] = useState(false)
+  const hideWatermark = isPro && !showWatermarkInPro
   const [previewUrl, setPreviewUrl] = useState<string>('')
   const [rendering, setRendering] = useState(false)
   const [exporting, setExporting] = useState<'share' | 'download' | null>(null)
@@ -460,7 +465,8 @@ export default function TripShareModal({
       if (cancelled) return
 
       const pixelRatio = getExportPixelRatio()
-      const cardHeight = template === 'flight' ? FLIGHT_CARD_H : CARD_H
+      const cardHeight =
+        (template === 'flight' ? FLIGHT_CARD_H : CARD_H) - (hideWatermark ? 32 : 0)
       const canvas = document.createElement('canvas')
       canvas.width = Math.round(CARD_W * pixelRatio)
       canvas.height = Math.round(cardHeight * pixelRatio)
@@ -808,12 +814,15 @@ export default function TripShareModal({
           ctx.fillText(truncateText(ctx, metric.value, colW - 8), mx, my + 21)
         })
 
-        const footerY = cardHeight - 22
-        drawHairline(footerY - 18)
-        ctx.font = `600 11.5px ${fontSans}`
-        ctx.fillStyle = inkMuted
-        ctx.textAlign = 'right'
-        ctx.fillText('MateDrive', padX + contentW, footerY)
+        if (!hideWatermark) {
+          drawHairline(cardHeight - 40)
+          drawPosterWatermark(ctx, {
+            rightX: padX + contentW,
+            centerY: cardHeight - 20,
+            color: inkPrimary,
+            isDark: false,
+          })
+        }
 
         if (cancelled) return
         canvasRef.current = canvas
@@ -856,7 +865,7 @@ export default function TripShareModal({
 
       // 卡片纯色画布背景
       ctx.fillStyle = bg
-      ctx.fillRect(0, 0, CARD_W, CARD_H)
+      ctx.fillRect(0, 0, CARD_W, cardHeight)
 
       // 暗夜遥测顶部极淡微光 / 极简纪事顶部编号栏
       if (template === 'telemetry') {
@@ -1095,14 +1104,16 @@ export default function TripShareModal({
         ctx.fillText(truncateText(ctx, metric.value, colW - 10), mx, my + 25)
       })
 
-      // 4. 底部极简水印（仅右对齐 MateDrive，不冗余展示模板名称）
-      const footerY = CARD_H - 26
-      drawRule(contentX, footerY - 22, contentW)
-
-      ctx.font = `600 12px ${fontSans}`
-      ctx.fillStyle = inkMuted
-      ctx.textAlign = 'right'
-      ctx.fillText('MateDrive', contentX + contentW, footerY)
+      // 4. 底部极简水印（Community 保留矢量 Logo + 版权落款，Pro 激活后可隐藏）
+      if (!hideWatermark) {
+        drawRule(contentX, cardHeight - 48, contentW)
+        drawPosterWatermark(ctx, {
+          rightX: contentX + contentW,
+          centerY: cardHeight - 24,
+          color: inkPrimary,
+          isDark,
+        })
+      }
 
       if (cancelled) return
       canvasRef.current = canvas
@@ -1127,6 +1138,7 @@ export default function TripShareModal({
     tileProvider,
     addressPrivacy,
     hideDateTime,
+    hideWatermark,
     geoPoints,
     trip,
     distanceDisplay,
@@ -1277,7 +1289,9 @@ export default function TripShareModal({
             <div
               className="relative overflow-hidden rounded-2xl transition-[aspect-ratio] duration-200"
               style={{
-                aspectRatio: `${CARD_W} / ${template === 'flight' ? FLIGHT_CARD_H : CARD_H}`,
+                aspectRatio: `${CARD_W} / ${
+                  (template === 'flight' ? FLIGHT_CARD_H : CARD_H) - (hideWatermark ? 32 : 0)
+                }`,
                 background: 'var(--surface-tint)',
                 boxShadow: '0 10px 30px rgba(0, 0, 0, 0.12)',
                 transitionTimingFunction: 'var(--ease-spring-soft)',
@@ -1347,6 +1361,18 @@ export default function TripShareModal({
                 description={t('tripShare.hideDateTimeDesc')}
               />
             </div>
+
+            {/* 4. Pro 专属：隐藏底部品牌水印（默认开启） */}
+            {isPro ? (
+              <div style={{ borderColor: 'var(--hairline)' }}>
+                <PrivacyToggle
+                  checked={hideWatermark}
+                  onChange={(next) => setShowWatermarkInPro(!next)}
+                  label={t('tripShare.hideWatermark')}
+                  description={t('tripShare.hideWatermarkDesc')}
+                />
+              </div>
+            ) : null}
           </div>
 
           {feedback ? (

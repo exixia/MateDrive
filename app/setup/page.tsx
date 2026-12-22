@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, Suspense, useEffect, useState } from 'react'
-import Image from 'next/image'
+import BrandLogo from '@/components/BrandLogo'
 import { useRouter, useSearchParams } from 'next/navigation'
 import LanguageSwitch from '@/components/LanguageSwitch'
 import { usePreferences } from '@/components/PreferencesProvider'
@@ -256,14 +256,7 @@ function SetupWizardInner() {
       <header className="mx-auto flex w-full max-w-[440px] items-center justify-between py-2">
         <div className="flex items-center gap-2 text-[12px] tabular-nums ink-muted">
           <span className="inline-flex items-center gap-1.5 font-semibold ink-primary">
-            <Image
-              src={withBasePath('/logo.svg')}
-              alt=""
-              width={20}
-              height={20}
-              unoptimized
-              className="h-5 w-5 shrink-0"
-            />
+            <BrandLogo size={20} />
             <span>MateDrive</span>
           </span>
           <span>·</span>

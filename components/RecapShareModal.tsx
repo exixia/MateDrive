@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RecapResponse } from '@/app/api/recap/route'
 import { usePreferences } from '@/components/PreferencesProvider'
+import { useProLicense } from '@/hooks/use-pro-license'
 import { carAsset, type CarModelId } from '@/lib/car-models'
 import {
   canSharePngFiles,
@@ -13,6 +14,7 @@ import {
   triggerBlobDownload,
   waitForFontsReady,
 } from '@/lib/share-image'
+import { drawPosterWatermark } from '@/lib/share-watermark'
 import { getPaintCanvasLut256, paintPalette } from '@/lib/tesla-image'
 import { formatDuration } from '@/lib/utils'
 
@@ -340,8 +342,11 @@ export default function RecapShareModal({
     formatCurrency,
     formatDate,
   } = usePreferences()
+  const { isPro } = useProLicense()
   const [template, setTemplate] = useState<ShareCardTemplate>('flight')
   const [placePrivacy, setPlacePrivacy] = useState<PlacePrivacyMode>('city')
+  const [showWatermarkInPro, setShowWatermarkInPro] = useState(false)
+  const hideWatermark = isPro && !showWatermarkInPro
   const [previewUrl, setPreviewUrl] = useState('')
   const [rendering, setRendering] = useState(false)
   const [exporting, setExporting] = useState<'share' | 'download' | null>(null)
@@ -393,6 +398,7 @@ export default function RecapShareModal({
       if (hasLongest) cardH += 64
       if (hasTopPlaces) cardH += 54
       if (hasUnpriced) cardH += 20
+      if (hideWatermark) cardH -= 28
 
       const canvas = document.createElement('canvas')
       canvas.width = Math.round(CARD_W * pixelRatio)
@@ -762,13 +768,16 @@ export default function RecapShareModal({
         )
       }
 
-      // 底部极简水印（仅右对齐 MateDrive，不印模板名称）
-      const footerY = cardH - 22
-      drawDivider(footerY - 18)
-      ctx.font = `600 12px ${fontSans}`
-      ctx.fillStyle = inkMuted
-      ctx.textAlign = 'right'
-      ctx.fillText('MateDrive', padX + contentW, footerY)
+      // 底部极简水印（Community 保留矢量 Logo + 版权落款，Pro 激活后可隐藏）
+      if (!hideWatermark) {
+        drawDivider(cardH - 40)
+        drawPosterWatermark(ctx, {
+          rightX: padX + contentW,
+          centerY: cardH - 20,
+          color: inkPrimary,
+          isDark: template === 'telemetry',
+        })
+      }
 
       if (cancelled) return
       canvasRef.current = canvas
@@ -789,6 +798,7 @@ export default function RecapShareModal({
     open,
     template,
     placePrivacy,
+    hideWatermark,
     recap,
     periodTitle,
     carTitle,
@@ -1039,6 +1049,42 @@ export default function RecapShareModal({
                     {t('tripShare.addressHideAll')}
                   </button>
                 </div>
+              </div>
+            ) : null}
+
+            {/* Pro 专属：隐藏底部品牌水印（默认开启） */}
+            {isPro ? (
+              <div className="hairline-t">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={hideWatermark}
+                  onClick={() => setShowWatermarkInPro(hideWatermark)}
+                  className="flex w-full items-start justify-between gap-4 py-3 text-left transition-opacity focus:outline-none active:opacity-80"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[15px] font-medium leading-[22px] ink-primary">
+                      {t('tripShare.hideWatermark')}
+                    </div>
+                    <div className="mt-0.5 text-[13px] ink-muted">
+                      {t('tripShare.hideWatermarkDesc')}
+                    </div>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className="relative mt-[1px] inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200"
+                    style={{
+                      background: hideWatermark ? 'var(--accent-green)' : 'var(--surface-tint)',
+                    }}
+                  >
+                    <span
+                      className="block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform duration-200"
+                      style={{
+                        transform: hideWatermark ? 'translateX(16px)' : 'translateX(0px)',
+                      }}
+                    />
+                  </span>
+                </button>
               </div>
             ) : null}
           </div>

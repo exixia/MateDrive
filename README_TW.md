@@ -324,6 +324,6 @@ npm run build
 
 - **開源授權**：本專案基於 [MIT License](LICENSE) 開源，版權歸屬於 **MateDrive Contributors (mima)**，完整歸屬與署名說明見 [NOTICE](NOTICE)。
 - **映像檔說明**：本倉庫原始碼 100% 採用 MIT 授權開源，可自行建置純社群版；官方預建的 `ghcr.io/exixia/matedrive` 映像檔額外內建專有商業授權的 Pro 模組，需有效離線 License Key 解鎖。
-- **品牌提示**：**MateDrive** 名稱與客製化視覺識別歸官方專案所有。第三方基於本專案修改並二次散佈時，建議更換獨立的專案名稱與圖示，避免與官方版本混淆。
+- **品牌與 Logo 聲明（保留所有權利）**：MIT 授權僅適用於原始碼；**MateDrive** / **MateDrive.app** 名稱、客製化 Logo 與品牌視覺資產歸官方專案作者所有（**不適用 MIT 授權**）。第三方基於本專案修改、建置或二次散佈時，必須更換獨立的專案名稱與圖示，避免與官方版本混淆。
 - **致謝**：早期部分基礎資料模組受 [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard)（MIT License）啟發，特此致謝。
 

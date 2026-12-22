@@ -345,6 +345,8 @@
   "tripShare.addressHideAll": "Hide places",
   "tripShare.hideDateTime": "Hide date & time",
   "tripShare.hideDateTimeDesc": "Hide exact date and clock time, keep duration only",
+  "tripShare.hideWatermark": "Hide watermark",
+  "tripShare.hideWatermarkDesc": "Pro perk: export clean posters without the MateDrive footer",
   "tripShare.cityOrigin": "Origin City",
   "tripShare.cityDestination": "Destination City",
   "tripShare.privateTitle": "Trip Summary",

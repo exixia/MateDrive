@@ -345,6 +345,8 @@
   "tripShare.addressHideAll": "Orte ausblenden",
   "tripShare.hideDateTime": "Datum & Uhrzeit ausblenden",
   "tripShare.hideDateTimeDesc": "Nur die Fahrtdauer anzeigen",
+  "tripShare.hideWatermark": "Wasserzeichen ausblenden",
+  "tripShare.hideWatermarkDesc": "Pro-Vorteil: Poster ohne MateDrive-Fußzeile exportieren",
   "tripShare.cityOrigin": "Startort",
   "tripShare.cityDestination": "Zielort",
   "tripShare.privateTitle": "Fahrtübersicht",

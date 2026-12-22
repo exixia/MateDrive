@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, Suspense, useRef, useState } from 'react'
-import Image from 'next/image'
+import BrandLogo from '@/components/BrandLogo'
 import { useRouter, useSearchParams } from 'next/navigation'
 import CarIllustration from '@/components/CarIllustration'
 import LanguageSwitch from '@/components/LanguageSwitch'
@@ -93,14 +93,7 @@ function LoginForm() {
         {/* 极简品牌标题与副标题（28×28 Logo 与标题同行居中并排） */}
         <div className="text-center">
           <div className="inline-flex items-center justify-center gap-2">
-            <Image
-              src={withBasePath('/logo.svg')}
-              alt=""
-              width={28}
-              height={28}
-              unoptimized
-              className="h-7 w-7 shrink-0"
-            />
+            <BrandLogo size={28} />
             <h1 className="text-[22px] font-semibold leading-none tracking-[-0.02em] ink-primary">
               MateDrive
             </h1>

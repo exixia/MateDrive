@@ -1,11 +1,12 @@
 'use client'
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import Image from 'next/image'
+import BrandLogo from '@/components/BrandLogo'
 import { useRouter } from 'next/navigation'
 import ApiTokensSection from '@/components/ApiTokensSection'
 import InstallPrompt from '@/components/InstallPrompt'
 import { usePreferences } from '@/components/PreferencesProvider'
+import ProSlot from '@/components/ProSlot'
 import SecondaryTopBar from '@/components/SecondaryTopBar'
 import { useSelectedCar } from '@/hooks/use-selected-car'
 import { useVersionCheck } from '@/hooks/use-version-check'
@@ -1135,6 +1136,9 @@ export default function SettingsPage() {
         {/* 7. AI Agent 接入（只读 API 令牌，默认折叠） */}
         <ApiTokensSection cars={cars} onToast={showToast} />
 
+        {/* 7b. MateDrive Pro 离线授权管理（仅官方 Pro 镜像挂载，纯社区版静默零 DOM） */}
+        <ProSlot name="settings.pro" slotProps={{ onToast: showToast }} />
+
         {/* 8. 修改登录密码（可折叠） */}
         <section className="py-4 text-[15px] hairline-b">
           <button
@@ -1242,14 +1246,7 @@ export default function SettingsPage() {
         <section aria-label={t('settings.aboutAria')} className="pt-6 pb-2">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <Image
-                src={withBasePath('/logo.svg')}
-                alt=""
-                width={28}
-                height={28}
-                unoptimized
-                className="h-7 w-7 shrink-0"
-              />
+              <BrandLogo size={28} />
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-[15px] font-semibold ink-primary">MateDrive</span>

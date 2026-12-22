@@ -130,6 +130,7 @@ const DEMO_ALLOWED_READ_API = new Set([
   '/api/map-tile',
   '/api/version',
   '/api/api-tokens',
+  '/api/license',
 ])
 
 const DEMO_ALLOWED_STATELESS_WRITE_API = new Set([
