@@ -127,6 +127,7 @@ export interface ChargeSample {
 
 export interface ChargeRecord {
   id: number
+  carId?: number
   startDate: string
   endDate: string | null
   durationMin: number | null
@@ -1043,7 +1044,7 @@ export async function getCharges(carId: number, range: TimeRange): Promise<Charg
 
 export async function getChargeById(id: number): Promise<ChargeRecord | null> {
   if (process.env.SKIP_DB_CONNECTION === 'true') return null
-  const cacheKey = `charge-v2:${id}`
+  const cacheKey = `charge-v3:${id}`
   const { value } = await serverCaches.detail.getOrLoad(
     cacheKey,
     CACHE_TTL.IMMUTABLE_DETAIL_MS,
@@ -1114,6 +1115,7 @@ export async function getChargeById(id: number): Promise<ChargeRecord | null> {
       const dbCost = numberOrNull(row.cost)
       return {
         id: Number(row.id),
+        carId: numberOrNull(row.car_id) ?? undefined,
         startDate: new Date(row.start_date).toISOString(),
         endDate: row.end_date ? new Date(row.end_date).toISOString() : null,
         durationMin: numberOrNull(row.duration_min),

@@ -1132,8 +1132,8 @@ export default function SettingsPage() {
           </section>
         ) : null}
 
-        {/* 7. 只读 API 令牌（供 AI Agent / 脚本只读拉取车辆数据，默认折叠） */}
-        <ApiTokensSection onToast={showToast} />
+        {/* 7. AI Agent 接入（只读 API 令牌，默认折叠） */}
+        <ApiTokensSection cars={cars} onToast={showToast} />
 
         {/* 8. 修改登录密码（可折叠） */}
         <section className="py-4 text-[15px] hairline-b">

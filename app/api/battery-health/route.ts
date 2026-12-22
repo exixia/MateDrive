@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { resolveCarId } from '@/lib/car-info'
+import { resolveAuthorizedCarId } from '@/lib/car-auth'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoBatteryHealth, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest } from '@/lib/demo-mode'
@@ -15,9 +15,13 @@ export async function GET(request: Request) {
   }
   try {
     const forceRefresh = shouldBypassCache(request)
-    const carId = await resolveCarId(new URL(request.url).searchParams.get('carId'), {
-      forceRefresh,
-    })
+    const authCar = await resolveAuthorizedCarId(
+      request,
+      new URL(request.url).searchParams.get('carId'),
+      { forceRefresh }
+    )
+    if (!authCar.ok) return authCar.response
+    const { carId } = authCar
     if (carId == null) {
       return NextResponse.json({ error: '暂无可用车辆' }, { status: 404 })
     }

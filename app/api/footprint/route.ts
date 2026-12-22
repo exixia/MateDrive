@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { resolveCarId } from '@/lib/car-info'
+import { resolveAuthorizedCarId } from '@/lib/car-auth'
 import { isPgTimeoutError, normalizedCitySql, pool, type Position } from '@/lib/database'
 import { colOrNull, getTableColumns } from '@/lib/db-schema'
 import { getDemoFootprint, resolveDemoCarId } from '@/lib/demo-data'
@@ -191,7 +191,9 @@ export async function GET(request: Request) {
     }
 
     const forceRefresh = shouldBypassCache(request)
-    const carId = await resolveCarId(rawCarId, { forceRefresh })
+    const authCar = await resolveAuthorizedCarId(request, rawCarId, { forceRefresh })
+    if (!authCar.ok) return authCar.response
+    const { carId } = authCar
     if (carId == null) {
       return NextResponse.json(
         type === 'cities'

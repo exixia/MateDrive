@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { resolveActiveApiTokenFromRequest } from '@/lib/api-tokens'
 import { extractVinLast4, getAllCars } from '@/lib/car-info'
 import { isPgTimeoutError } from '@/lib/database'
 import { normalizeCarModelId } from '@/lib/car-models'
@@ -34,7 +35,14 @@ export async function GET(request: Request) {
       },
       { forceRefresh }
     )
-    return NextResponse.json(visible, {
+    const token = resolveActiveApiTokenFromRequest(request)
+    const allowedSet =
+      token?.allowedCarIds && token.allowedCarIds.length > 0
+        ? new Set(token.allowedCarIds)
+        : null
+    const list = Array.isArray(visible) ? (visible as Array<{ id: number }>) : []
+    const scoped = allowedSet ? list.filter((car) => allowedSet.has(car.id)) : list
+    return NextResponse.json(scoped, {
       headers: { 'X-MateDrive-Cache': hit ? 'HIT' : 'MISS' },
     })
   } catch (error: any) {

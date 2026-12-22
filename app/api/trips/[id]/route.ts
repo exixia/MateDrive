@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { checkTokenCarOwnership } from '@/lib/car-auth'
 import { convertCoordPoint, resolveApiCoordSystem, type CoordSystem } from '@/lib/coord-system'
 import { getTripById, getTripPositions, isPgTimeoutError, type Position, type Trip } from '@/lib/database'
 import { getDemoTripById, getDemoTripPositions } from '@/lib/demo-data'
@@ -132,6 +133,8 @@ export async function GET(
         { status: 404, headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    const denied = checkTokenCarOwnership(request, trip.car_id)
+    if (denied) return denied
 
     const positions = await getTripPositions(tripId, Boolean(trip.end_date), {
       carId: trip.car_id,

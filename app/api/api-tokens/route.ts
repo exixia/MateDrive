@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server'
 import {
   createReadOnlyApiToken,
+  isValidExpiryPreset,
   listReadOnlyApiTokens,
   MAX_API_TOKENS,
+  type ApiTokenExpiryPreset,
 } from '@/lib/api-tokens'
 import { isDemoRequest } from '@/lib/demo-mode'
 
@@ -39,9 +41,21 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = (await request.json().catch(() => ({}))) as { name?: unknown }
+    const body = (await request.json().catch(() => ({}))) as {
+      name?: unknown
+      scopes?: unknown
+      allowedCarIds?: unknown
+      expiryPreset?: unknown
+    }
     const name = typeof body.name === 'string' ? body.name : ''
-    const { token, item } = createReadOnlyApiToken(name)
+    const expiryPreset: ApiTokenExpiryPreset = isValidExpiryPreset(body.expiryPreset)
+      ? body.expiryPreset
+      : '30d'
+    const { token, item } = createReadOnlyApiToken(name, {
+      scopes: body.scopes,
+      allowedCarIds: body.allowedCarIds,
+      expiryPreset,
+    })
     const tokens = listReadOnlyApiTokens()
     return NextResponse.json(
       { ok: true, token, item, tokens, maxTokens: MAX_API_TOKENS },

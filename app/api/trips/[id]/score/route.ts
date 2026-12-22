@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { resolveActiveApiTokenFromRequest } from '@/lib/api-tokens'
+import { checkTokenCarOwnership } from '@/lib/car-auth'
 import {
   getTripPositions,
   getCachedTripScore,
@@ -62,6 +64,17 @@ export async function GET(
     }
 
     await ensureMateDriveTables().catch(() => {})
+
+    // 若携带受车辆范围限制的只读令牌，先校验该行程归属车辆权限（防止绕过评分缓存越权）
+    const activeToken = resolveActiveApiTokenFromRequest(request)
+    if (activeToken?.allowedCarIds && activeToken.allowedCarIds.length > 0) {
+      const ownedTrip = await getTripById(tripId)
+      if (!ownedTrip) {
+        return NextResponse.json({ error: '行程不存在' }, { status: 404 })
+      }
+      const denied = checkTokenCarOwnership(request, ownedTrip.car_id)
+      if (denied) return denied
+    }
 
     type ScorePayload = {
       tripId: number

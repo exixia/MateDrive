@@ -42,6 +42,8 @@ export interface StoredPreferencesConfig {
   mapProvider?: MapProvider
 }
 
+export type StoredApiTokenScope = 'base' | 'charging_parking' | 'location_trips'
+
 export interface StoredApiToken {
   id: string
   name: string
@@ -51,6 +53,12 @@ export interface StoredApiToken {
   enabled: boolean
   createdAt: string
   lastUsedAt?: string | null
+  /** 过期时间 ISO（null 或未设置表示永不过期） */
+  expiresAt?: string | null
+  /** 授权的数据分组（旧版未设置时默认全量兼容） */
+  scopes?: StoredApiTokenScope[]
+  /** 允许访问的车辆 car_id 列表（null 或未设置表示全部车辆） */
+  allowedCarIds?: number[] | null
 }
 
 export interface LocalAppConfig {

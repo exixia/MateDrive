@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import {
+  ALL_API_TOKEN_SCOPES,
   extractApiToken,
+  getRequiredScopeForRoute,
   isReadOnlyApiRoute,
+  scopeLabelEn,
+  scopeLabelZh,
+  tokenHasScope,
   verifyReadOnlyApiToken,
 } from '@/lib/api-tokens'
 import { getSetupState } from '@/lib/app-config'
@@ -236,15 +241,42 @@ export async function proxy(request: NextRequest) {
         { status: 401, headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    if (verification.status === 'expired') {
+      return NextResponse.json(
+        {
+          error: '该只读 API 令牌已过期，请向车主申请续期或重新生成。',
+          code: 'TOKEN_EXPIRED',
+          expiresAt: verification.token.expiresAt,
+        },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
     if (method !== 'GET' && method !== 'HEAD') {
       return NextResponse.json(
         { error: '只读 API 令牌禁止写入或修改操作', code: 'READ_ONLY_TOKEN' },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
       )
     }
-    if (!isReadOnlyApiRoute(pathname)) {
+    const requiredScope = getRequiredScopeForRoute(pathname)
+    if (!requiredScope) {
       return NextResponse.json(
         { error: '该路径不在只读 API 令牌访问范围内', code: 'ENDPOINT_FORBIDDEN' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+    if (!tokenHasScope(verification.token, requiredScope)) {
+      const deniedScopes = ALL_API_TOKEN_SCOPES.filter(
+        (scope) => !verification.token.scopes.includes(scope)
+      )
+      return NextResponse.json(
+        {
+          error: `该令牌未授权访问「${scopeLabelZh(requiredScope)}」(${scopeLabelEn(requiredScope)}) 数据，请勿重复尝试；如需访问请向车主申请开启对应权限。`,
+          code: 'SCOPE_FORBIDDEN',
+          requiredScope,
+          grantedScopes: verification.token.scopes,
+          deniedScopes,
+          hint: 'Call GET /api/docs to inspect the exact endpoints granted to this token, and stop probing disabled routes.',
+        },
         { status: 403, headers: { 'Cache-Control': 'no-store' } }
       )
     }

@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
-import { resolveCarId } from '@/lib/car-info'
+import { tokenHasScope } from '@/lib/api-tokens'
+import { resolveAuthorizedCarId } from '@/lib/car-auth'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoVehicleStatus, resolveDemoCarId } from '@/lib/demo-data'
 import { isDemoRequest, resolveDemoLocaleFromRequest } from '@/lib/demo-mode'
 import { CACHE_TTL, serverCaches, shouldBypassCache } from '@/lib/server-cache'
-import { getVehicleStatus } from '@/lib/vehicle-data'
+import { getVehicleStatus, type VehicleStatus } from '@/lib/vehicle-data'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -21,9 +22,13 @@ export async function GET(request: Request) {
   }
   try {
     const forceRefresh = shouldBypassCache(request)
-    const carId = await resolveCarId(new URL(request.url).searchParams.get('carId'), {
-      forceRefresh,
-    })
+    const authCar = await resolveAuthorizedCarId(
+      request,
+      new URL(request.url).searchParams.get('carId'),
+      { forceRefresh }
+    )
+    if (!authCar.ok) return authCar.response
+    const { carId, token } = authCar
     if (carId == null) {
       return NextResponse.json(
         { error: '暂无可用车辆' },
@@ -36,7 +41,24 @@ export async function GET(request: Request) {
       () => getVehicleStatus(carId, forceRefresh),
       { forceRefresh }
     )
-    return NextResponse.json(status, {
+    const typedStatus = status as VehicleStatus | null
+    // 若通过只读令牌访问且未勾选「实时位置与行程轨迹」权限，脱敏隐藏当前精确位置 place
+    if (typedStatus && token && !tokenHasScope(token, 'location_trips')) {
+      return NextResponse.json(
+        {
+          ...typedStatus,
+          place: null,
+          locationRedacted: true,
+        },
+        {
+          headers: {
+            'X-MateDrive-Cache': hit ? 'HIT' : 'MISS',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+          },
+        }
+      )
+    }
+    return NextResponse.json(typedStatus, {
       headers: {
         'X-MateDrive-Cache': hit ? 'HIT' : 'MISS',
         'Cache-Control': 'no-store, no-cache, must-revalidate',

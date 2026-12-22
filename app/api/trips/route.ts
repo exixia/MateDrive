@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { resolveCarId } from '@/lib/car-info'
+import { resolveAuthorizedCarId } from '@/lib/car-auth'
 import { convertCoordPoint, resolveApiCoordSystem, type CoordSystem } from '@/lib/coord-system'
 import { getTripsPaginated, isPgTimeoutError, type PaginatedTrips, type TripSortOrder } from '@/lib/database'
 import { getDemoTripsPaginated, resolveDemoCarId } from '@/lib/demo-data'
@@ -84,7 +84,9 @@ export async function GET(request: Request) {
       })
     }
     const forceRefresh = shouldBypassCache(request)
-    const carId = await resolveCarId(parsed.carId, { forceRefresh })
+    const authCar = await resolveAuthorizedCarId(request, parsed.carId, { forceRefresh })
+    if (!authCar.ok) return authCar.response
+    const { carId } = authCar
     if (carId == null) {
       return NextResponse.json({ trips: [], total: 0, page, limit, hasMore: false, coordSystem })
     }

@@ -75,7 +75,7 @@ MateDrive verbindet sich direkt mit Ihrer bestehenden TeslaMate-PostgreSQL-Daten
 
 ## Hauptfunktionen
 
-- **Nativer KI-Agent-Zugriff (`/api/docs` Self-Discovery)**: Erstellen Sie unter **Einstellungen → KI-Agent-Zugriff** bis zu 10 benannte Nur-Lese-Tokens (nur als SHA-256-Hash gespeichert, nie im Klartext) mit sofortigem Pausieren, Fortsetzen, bestätigtem Löschen und Nutzungszeitstempel. Bietet **16 strikte `GET`-Endpunkte** (Live-Status, Tagesübersicht, Park-/Wächterverbrauch, Fahrten inkl. `energy_kwh`, punktgenaue GPS-Tracks, Ladekoordinaten & Kurven, OTA-Verlauf, Geofence-Koordinaten/-Radius, Analyse, Orte und Akku-Gesundheit) sowie 1-Klick-Prompt auf die Live-Doku `GET /api/docs` (`?format=json`).
+- **Nativer KI-Agent-Zugriff (`/api/docs` Self-Discovery & Datenschutz-Gruppen)**: Erstellen Sie unter **Einstellungen → KI-Agent-Zugriff** bis zu 10 benannte Nur-Lese-Tokens (nur SHA-256-Hash gespeichert) mit **Minimalprinzip-Standard (nur Basis-Statistiken)**, optionalen Gruppen für Laden/Parken sowie Standort/Fahrten, Fahrzeug-Auswahl bei mehreren Autos, wählbarer Laufzeit (`24 Std.` / `7 T.` / `30 T.` Standard / `90 T.` / `Unbegrenzt`) und direkter Verlängerung ohne Token-Wechsel. Bietet **16 strikte `GET`-Endpunkte** samt dynamisch gefilterter Live-Doku unter `GET /api/docs`.
 - **Minimalistische Galerie-UI & Dual-Theme-PWA**: Rahmenloses Layout mit feinen Trennlinien sowie WCAG-AA-kalibriertem Hell- und Dunkelmodus. Sofortiger Start per lokalem Snapshot, Startbildschirm-Installation und Offline-Fallback-Seite (sensible APIs werden nie gecacht).
 - **Live-Fahrzeugübersicht & dynamische Lackierung**: Lokale 2D-Fahrzeugillustrationen mit 65-stufiger Metallic-Lackierung und realistischem Perspektiv-Schatten, 5-stufiger Batterieanzeige, Parkverlust-Anzeige, stiller Reifendruck-Warnung und Mehrfahrzeug-Wechsel.
 - **Laden, Batteriezustand & Zeittarife (TOU)**: Globale Zeitraum-Auswertung, glatte monotone kubische Leistungs-/SoC-Kurven mit Peak-Markierung, Geofence-Zeittarife, manuelle Kostenerfassung, ehrliche Trennung bepreister/unbepreister Ladevorgänge sowie Degradationsverlauf.
@@ -200,10 +200,10 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 MateDrive bietet **Multi-Token-Nur-Lese-Authentifizierung**, damit KI-Agenten, Skripte oder Kurzbefehle Fahrzeugdaten sicher analysieren können — ohne Ihr Login-Passwort oder einen direkten PostgreSQL-Zugang preiszugeben:
 
-1. Öffnen Sie **Einstellungen → KI-Agent-Zugriff** (standardmäßig eingeklappt), bestätigen Sie den Datenzugriff und erstellen Sie benannte Tokens (bis zu 10 Stück).
-2. **Kein Klartext auf der Festplatte**: Gespeichert werden ausschließlich der SHA-256-Hash sowie eine Maske (`md_ro_••••XXXX`); der Klartext erscheint nur einmalig bei der Erstellung.
-3. **Sofort pausieren / fortsetzen / bestätigt löschen**: Jedes Token lässt sich sofort pausieren (`401`), wieder aktivieren oder über einen Bestätigungsdialog dauerhaft widerrufen, inkl. Zeitstempel der letzten Nutzung.
-4. **1-Klick-Agent-Prompt (Live-Doku unter `/api/docs`)**: Direkt unter dem Formular kopieren Sie einen kompakten Prompt für Ihren KI-Agenten; dieser ruft `GET <BASE_URL>/api/docs` (oder `?format=json`) ab und erhält dynamisch alle 16 Nur-Lese-Endpunkte, Parameter und Felder — ganz ohne hartcodierte interne IPs.
+1. Öffnen Sie **Einstellungen → KI-Agent-Zugriff** (standardmäßig eingeklappt), geben Sie einen Namen ein und wählen Sie im Dialog **Gültigkeit** (`24 Std.` / `7 T.` / `30 T.` Standard / `90 T.` / `Unbegrenzt`), **freigegebene Fahrzeuge** (bei mehreren Autos) und **3 Datenschutz-Gruppen** (Standard: nur Basis-Statistiken; Laden/Parken und Standort/Fahrten sind optional).
+2. **Kein Klartext auf der Festplatte**: Gespeichert werden ausschließlich SHA-256-Hash und Maske (`md_ro_••••XXXX`); bei Netzwerkabbruch prüft die Oberfläche automatisch, ob ein unzugestelltes Token erstellt wurde, und bietet direkten Widerruf an.
+3. **Verlängern / Pausieren / Bestätigt löschen**: Laufzeit jederzeit direkt verlängern (ohne das Token in Ihren Agenten neu einzutragen), sofort pausieren (`401`) oder per Bestätigungsdialog dauerhaft löschen.
+4. **1-Klick-Agent-Prompt (dynamisches `/api/docs`)**: `GET <BASE_URL>/api/docs` (auch `?format=json`) passt sich automatisch den Berechtigungen des Tokens an, blendet deaktivierte Routen aus, anonymisiert `place` in `/api/status` ohne Standort-Freigabe und liefert `403 SCOPE_FORBIDDEN`.
 
 Authentifizierung via `Authorization: Bearer <token>` (oder `X-API-Key: <token>`):
 
@@ -310,6 +310,7 @@ npm run build
 ├── lib/                        # Verschlüsselte Konfiguration, dynamischer PG-Pool, Cache, Zeittarife, Score, i18n & Einheiten
 ├── locales/                    # Schlanke JSON-Wörterbücher (en.json / zh.json / zh-TW.json / de.json)
 ├── public/                     # Marken-SVG-Logo, PWA-Icons, 2D-Fahrzeuggrafiken & Service Worker
+├── scripts/setup-readonly-db.sh # 1-Befehl-Skript für PostgreSQL-Minimalrechte-Benutzer
 ├── docs/ARCHITECTURE.md        # Detaillierte Architektur-, Cache- & Sicherheitsdokumentation
 ├── Dockerfile
 └── docker-compose.yml
@@ -320,6 +321,7 @@ Weitere Details zu Architektur, Caching und Sicherheitsgrenzen finden Sie in [do
 ## Lizenz & Danksagungen
 
 - **Lizenz**: Veröffentlicht unter der [MIT-Lizenz](LICENSE). Copyright (c) 2026 **MateDrive Contributors (mima)**. Vollständige Urheberrechts- und Herkunftshinweise finden Sie in [NOTICE](NOTICE).
+- **Hinweis zum Docker-Image**: Der gesamte Quellcode in diesem Repository steht zu 100 % unter der MIT-Lizenz und lässt sich als reine Community Edition selbst bauen; offizielle vorgefertigte `ghcr.io/exixia/matedrive`-Images enthalten zusätzlich proprietäre Pro-Module, die per Offline-Lizenzschlüssel freigeschaltet werden.
 - **Markenhinweis**: Der Name **MateDrive** und das benutzerdefinierte Logo sind dem offiziellen Projekt vorbehalten. Wenn Sie eine modifizierte Version forken oder weiterverbreiten, verwenden Sie bitte einen eigenen Projektnamen und ein eigenes Icon, um Verwechslungen mit der offiziellen Version zu vermeiden.
 - **Danksagungen**: Frühe grundlegende Module wurden von [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT-Lizenz) inspiriert.
 

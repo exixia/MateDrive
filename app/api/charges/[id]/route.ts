@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { checkTokenCarOwnership } from '@/lib/car-auth'
 import { convertCoordPoint, resolveApiCoordSystem } from '@/lib/coord-system'
 import { isPgTimeoutError } from '@/lib/database'
 import { getDemoChargeById, getDemoChargeSamples } from '@/lib/demo-data'
@@ -61,6 +62,8 @@ export async function GET(
         { status: 404, headers: { 'Cache-Control': 'no-store' } }
       )
     }
+    const denied = checkTokenCarOwnership(request, charge.carId)
+    if (denied) return denied
     const pt = convertCoordPoint(charge.latitude, charge.longitude, coordSystem)
     const samples = await getChargeSamples(chargeId, Boolean(charge.endDate))
     return NextResponse.json(

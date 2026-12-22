@@ -75,7 +75,7 @@ MateDrive connects directly to your existing TeslaMate PostgreSQL database (**10
 
 ## Key Features
 
-- **Native AI Agent Read-Only Access (`/api/docs` Self-Discovery)**: Create up to 10 independently labeled read-only tokens under **Settings → AI Agent Access** (stored strictly as SHA-256 hashes, never in plaintext) with instant Pause, Resume, confirmed Delete, and last-used tracking. Exposes **16 strictly read-only `GET` endpoints** (live status, daily rollups, parking & sentry drain, trips with actual `energy_kwh`, per-point GPS tracks, charging coordinates & curves, OTA update history, geofence coordinates/radius, analytics, footprints, and battery health) plus a 1-click Agent prompt pointing to live `GET /api/docs` (`?format=json` supported).
+- **Native AI Agent Read-Only Access (`/api/docs` Self-Discovery & Scoped Privacy)**: Create up to 10 independently labeled read-only tokens under **Settings → AI Agent Access** (stored strictly as SHA-256 hashes, never in plaintext) with **privacy-by-default base-only permissions**, optional Charging & Parking / Live Location & Trips groups, per-vehicle scoping on multi-car setups, configurable expiry (`24h` / `7d` / `30d` default / `90d` / `Never`), and in-place renewal. Exposes **16 strictly read-only `GET` endpoints** with a 1-click prompt pointing agents to dynamically tailored `GET /api/docs` (disabled routes are hidden and rejected with `403`).
 - **Minimalist Gallery UI & Dual-Theme PWA**: Frameless layout separated by hairline dividers with WCAG AA calibrated light and dark themes. Supports instant local-snapshot boot, iOS/Android home screen installation with synchronized status bar colors, and an offline fallback page (sensitive APIs and auth routes are never cached).
 - **Live Vehicle Overview & Dynamic Paint**: Matches local 2D vehicle artwork to TeslaMate's `exterior_color` and model data with 65-step metallic paint shading and true perspective contact shadows. Includes a 5-segment color-coded battery bar, current parking drain indicator, silent low-TPMS alert, and multi-vehicle switching.
 - **Charging, Battery Health & TOU Pricing**: Global period summaries for total energy added, session count, duration, and AC/DC split. Interactive monotone-cubic power/SoC curves with silent peak callouts, geofence-based TOU electricity pricing, manual cost entry, honest priced/unpriced split stats, and battery degradation trend estimation.
@@ -200,10 +200,10 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 MateDrive includes built-in **multi-token read-only API authentication**, letting your AI agents, scripts, or mobile shortcuts safely query vehicle analytics without sharing your login password or exposing PostgreSQL directly:
 
-1. Open **Settings → AI Agent Access** (collapsed by default), acknowledge the read-only data scope, and create labeled tokens (e.g. `Analytics Agent`, `iOS Shortcut`, up to 10 tokens).
-2. **Zero Plaintext at Rest**: Only the SHA-256 hash and masked suffix (`md_ro_••••XXXX`) are persisted; the full token is shown once upon creation.
-3. **Instant Pause / Resume / Confirmed Delete**: Pause any token immediately (`401`) without losing it, resume anytime, or revoke via a confirmation modal, with per-token last-used timestamps.
-4. **One-Click Agent Prompt (Self-Discovering `/api/docs`)**: Right below the form after creation, click **Copy Agent Prompt (with Token)** to paste a concise onboarding prompt straight into your AI agent; the agent calls `GET <BASE_URL>/api/docs` (or `?format=json`) to read all 16 read-only endpoints, parameters, and response schemas dynamically without hardcoded private IPs.
+1. Open **Settings → AI Agent Access** (collapsed by default), enter a label, and click **Create Token** to configure **expiration** (`24h` / `7d` / `30d` default / `90d` / `Never`), **vehicle scope** (on multi-car setups), and **3 privacy permission groups** (Base Stats only by default; Charging & Parking and Live Location & Trip Tracks are opt-in).
+2. **Zero Plaintext at Rest**: Only the SHA-256 hash and masked suffix (`md_ro_••••XXXX`) are persisted; the full token is shown once upon creation, with automatic network-interruption reconciliation if plaintext delivery fails.
+3. **In-Place Renewal, Pause & Confirmed Delete**: Renew or adjust expiration anytime without rotating the token string in your agents, pause immediately (`401`), or revoke via a confirmation modal with last-used tracking.
+4. **One-Click Agent Prompt (Scope-Aware `/api/docs`)**: Click **Copy Agent Prompt (with Token)** right below the form; when agents call `GET <BASE_URL>/api/docs` (or `?format=json`), MateDrive dynamically tailors the spec to the token's granted scopes and vehicles, hides disabled endpoints, redacts live `place` on `/api/status` when location scope is off, and returns `403 SCOPE_FORBIDDEN` to stop blind probing.
 
 Authenticate via `Authorization: Bearer <token>` (or `X-API-Key: <token>`):
 
@@ -310,6 +310,7 @@ npm run build
 ├── lib/                        # Encrypted config, dynamic PG pool, cache, TOU pricing, scoring, i18n & units
 ├── locales/                    # Lightweight JSON dictionaries (en.json / zh.json / zh-TW.json / de.json)
 ├── public/                     # Brand SVG logo, PWA icons, 2D vehicle artwork & Service Worker
+├── scripts/setup-readonly-db.sh # One-command PostgreSQL least-privilege read-only user setup
 ├── docs/ARCHITECTURE.md        # Detailed architecture, caching & security boundaries
 ├── Dockerfile
 └── docker-compose.yml
@@ -320,5 +321,6 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed architecture and s
 ## License & Acknowledgments
 
 - **License**: Released under the [MIT License](LICENSE). Copyright (c) 2026 **MateDrive Contributors (mima)**. See [NOTICE](NOTICE) for full copyright and attribution details.
+- **Docker Image Notice**: All source code in this repository is 100% MIT-licensed and can be built as a pure Community Edition; official prebuilt `ghcr.io/exixia/matedrive` images additionally bundle proprietary Pro modules that require a valid offline License Key to unlock.
 - **Brand Notice**: The **MateDrive** name and custom logo are reserved for the official project. If you fork or redistribute a modified version, please use a distinct project name and icon to avoid confusion with the official release.
 - **Acknowledgments**: Early foundational modules were inspired by [FelixHsp/tesla-dashboard](https://github.com/FelixHsp/tesla-dashboard) (MIT License).
